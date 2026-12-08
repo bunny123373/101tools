@@ -1,0 +1,63 @@
+{
+  "name": "balu-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Balu Tools — Everything you need. One simple toolbox.",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "next dev -p 3000 -H 0.0.0.0",
+    "build": "next build",
+    "start": "next start -p 3000 -H 0.0.0.0",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "typecheck": "tsc --noEmit",
+    "icons": "node scripts/generate-icons.mjs",
+    "sync:workspaces": "node scripts/sync-workspaces.mjs --write",
+    "check:workspaces": "node scripts/sync-workspaces.mjs --check",
+    "check:readme": "node scripts/check-readme-links.mjs",
+    "check:mobile": "node scripts/check-mobile.mjs",
+    "check:mobile:scroll": "node scripts/check-mobile-scroll.mjs 375",
+    "check:assistant": "node scripts/check-assistant-mobile.mjs 320",
+    "check:seo": "node scripts/check-seo.mjs",
+    "check:focus": "node scripts/check-composer-focus.mjs",
+    "check:static": "node scripts/check-readme-links.mjs && node scripts/check-mobile.mjs && node scripts/check-composer-focus.mjs && node scripts/sync-workspaces.mjs --check",
+    "check": "npm run typecheck && npm run lint && npm run build"
+  },
+  "dependencies": {
+    "@breezystack/lamejs": "1.2.7",
+    "@ffmpeg/ffmpeg": "^0.12.15",
+    "@ffmpeg/util": "^0.12.2",
+    "@noble/hashes": "2.4.0",
+    "@zip.js/zip.js": "^2.23.0",
+    "clsx": "^2.1.1",
+    "gifenc": "1.0.3",
+    "jszip": "3.10.2",
+    "lucide-react": "1.48.0",
+    "mongodb": "^7.7.0",
+    "next": "16.3.8",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.3.289",
+    "qrcode": "1.5.4",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "server-only": "^0.0.1",
+    "sonner": "2.0.8",
+    "stripe": "^23.0.0",
+    "tailwind-merge": "^3.3.1",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
+    "@tailwindcss/postcss": "4.3.3",
+    "@types/node": "^24.3.0",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.37.0",
+    "eslint-config-next": "16.3.8",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Balu Tools",
+  "description": "Fast, private, browser-based tools for images, PDFs, video, audio, text, AI and developers. No sign-up required.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

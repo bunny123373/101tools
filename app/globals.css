@@ -1,0 +1,339 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------ */
+/*  Balu Tools design tokens                                          */
+/*  Pure black canvas, red accent, dark gray cards, subtle borders.    */
+/* ------------------------------------------------------------------ */
+
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Menlo", "Consolas",
+    "Liberation Mono", monospace;
+
+  /* Brand */
+  --color-brand-50: #fff1f0;
+  --color-brand-100: #ffe0de;
+  --color-brand-200: #ffc5c2;
+  --color-brand-300: #ff9a95;
+  --color-brand-400: #ff6b64;
+  --color-brand-500: #ff3b30;
+  --color-brand-600: #e02419;
+  --color-brand-700: #b81b12;
+  --color-brand-800: #8f170f;
+  --color-brand-900: #6b120c;
+
+  /* Surfaces */
+  --color-canvas: #050505;
+  --color-card: #0d0d0d;
+  --color-card-2: #121212;
+  --color-line: #242424;
+  --color-line-strong: #333333;
+
+  /* Type */
+  --color-ink: #ffffff;
+  --color-ink-muted: #8a8a8a;
+  --color-ink-dim: #6b6b6b;
+
+  /* Radii */
+  --radius-card: 14px;
+
+  /* Motion */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-fade-up: fade-up 0.5s var(--ease-out-soft) both;
+  --animate-fade-in: fade-in 0.35s var(--ease-out-soft) both;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-pulse-ring: pulse-ring 2.4s var(--ease-out-soft) infinite;
+
+  /*
+   * Safe-area insets.
+   *
+   * The layout sets `viewport-fit=cover`, which lets content draw under the
+   * notch and the home indicator on iOS. Without these, a fixed bottom-right
+   * button sits half off the screen. `max()` keeps a sensible minimum on
+   * devices that report zero, and `env()` degrades to 0 where unsupported, so
+   * these are safe to use unconditionally.
+   */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-brand-500) 45%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Base                                                               */
+/* ------------------------------------------------------------------ */
+
+@layer base {
+  /*
+   * Dark is the product default and lives here, on :root, so it applies before
+   * any JavaScript runs. The inline theme script in the root layout only sets
+   * `data-theme`; every actual colour comes from these tokens.
+   *
+   * These previously held the LIGHT values while this block declared
+   * `color-scheme: dark`, and `[data-theme="light"]` set no colours at all. The
+   * toggle flipped `data-theme` and swapped the sun/moon icon, so it looked
+   * alive, but every page stayed light in both themes while native UI
+   * (scrollbars, date pickers, the file input) rendered dark-on-light.
+   *
+   * Light now lives under `[data-theme="light"]`, which is what the
+   * `.dark-only` / `.light-only` rules below already assumed.
+   */
+  :root {
+    color-scheme: dark;
+    --surface-canvas: #050505;
+    --surface-card: #0d0d0d;
+    --surface-card-2: #121212;
+    --surface-line: #242424;
+    --surface-line-strong: #333333;
+    --text-ink: #ffffff;
+    --text-muted: #8a8a8a;
+    --text-ink-dim: #6b6b6b;
+  }
+
+  [data-theme="light"] {
+    color-scheme: light;
+    --surface-canvas: #f7f7f8;
+    --surface-card: #ffffff;
+    --surface-card-2: #f2f2f4;
+    --surface-line: #e2e2e6;
+    --surface-line-strong: #d2d2d8;
+    --text-ink: #0a0a0a;
+    --text-muted: #5c5c66;
+    --text-ink-dim: #8e8e96;
+  }
+
+  * {
+    border-color: var(--surface-line);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+
+    /*
+     * No `overflow-x` guard here, deliberately.
+     *
+     * There was one — `overflow-x: clip` — added as a band-aid for a page that
+     * was 22px too wide on a phone. It made the symptom disappear while leaving
+     * the cause, and worse, it made `documentElement.scrollWidth` report
+     * `clientWidth`, so the overflow became invisible to measurement. A guard
+     * that hides regressions is worth less than none when a real detector
+     * exists.
+     *
+     * The cause was the favourite-button tooltip on every tool card: an
+     * absolutely positioned `w-max` bubble that was laid out even while
+     * invisible, so it contributed to the page width. It is fixed at the source
+     * in `components/ui/tooltip.tsx`.
+     *
+     * `npm run check:mobile:scroll` measures it properly, in headless Chrome,
+     * across the page types at three widths. Run that instead of trusting a
+     * declaration in this file.
+     */
+  }
+
+  body {
+    background-color: var(--surface-canvas);
+    color: var(--text-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    min-height: 100dvh;
+  }
+
+  /* Visible, consistent focus ring everywhere. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-brand-500) 35%, transparent);
+    color: #fff;
+  }
+
+  [data-theme="light"] ::selection {
+    background: color-mix(in srgb, var(--color-brand-500) 25%, transparent);
+    color: #0a0a0a;
+  }
+
+  /* Scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--surface-line-strong) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: var(--surface-line-strong);
+    border-radius: 99px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--text-ink) 30%, transparent);
+    background-clip: content-box;
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+  }
+
+  /* iOS zoom-on-focus guard for form controls at small widths. */
+  @media (max-width: 640px) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Utilities                                                          */
+/* ------------------------------------------------------------------ */
+
+@utility surface-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--surface-line);
+}
+
+@utility surface-card-2 {
+  background-color: var(--surface-card-2);
+  border: 1px solid var(--surface-line);
+}
+
+/* Subtle top highlight used on hero + feature cards. */
+@utility ring-hairline {
+  box-shadow: inset 0 1px 0 0 color-mix(in srgb, var(--text-ink) 6%, transparent);
+}
+
+@utility text-gradient-brand {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--text-ink) 100%, transparent) 30%,
+    color-mix(in srgb, var(--text-ink) 62%, transparent) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Reveals transparent pixels in image previews. */
+@utility checkerboard {
+  background-image:
+    linear-gradient(45deg, var(--surface-line) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--surface-line) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--surface-line) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--surface-line) 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+}
+
+@utility grid-auto-fill-tools {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+}
+
+@utility grid-auto-fill-cats {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+}
+
+/* ------------------------------------------------------------------ */
+/*  Theme-conditional visibility                                      */
+/*  Both icons are always rendered; the active theme reveals one.      */
+/* ------------------------------------------------------------------ */
+
+[data-theme="light"] .dark-only {
+  display: none !important;
+}
+
+[data-theme="dark"] .light-only {
+  display: none !important;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Print: only the tool workspace should matter. */
+@media print {
+  header,
+  footer,
+  nav {
+    display: none !important;
+  }
+}
