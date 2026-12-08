@@ -9,6 +9,7 @@ import { CopyButton, DownloadButton } from "@/components/tools/DownloadButton";
 import { Notice, ToolEmptyState } from "@/components/tools/states";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
+import { useMounted } from "@/lib/hooks";
 import {
   CRON_FIELDS,
   CRON_FIELDS_WITH_SECONDS,
@@ -23,6 +24,7 @@ const SAMPLE = "0 9 * * 1-5";
 type Builder = "presets" | "fields" | "paste";
 
 export default function CronGeneratorWorkspace() {
+  const mounted = useMounted();
   const [mode, setMode] = React.useState<Builder>("presets");
   const [expression, setExpression] = React.useState(SAMPLE);
   const [hasSeconds, setHasSeconds] = React.useState(false);
@@ -61,8 +63,11 @@ export default function CronGeneratorWorkspace() {
 
   const parsed = React.useMemo(() => parseCron(expression), [expression]);
   const runs = React.useMemo(
-    () => cronNextRuns(expression, 10, new Date()),
-    [expression],
+    () =>
+      mounted
+        ? cronNextRuns(expression, 10, new Date())
+        : { ok: true as const, runs: [], truncated: false },
+    [mounted, expression],
   );
   const description = React.useMemo(() => describeCron(expression), [expression]);
 

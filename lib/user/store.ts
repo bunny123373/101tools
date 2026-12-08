@@ -345,7 +345,7 @@ export interface LocalStats {
   lastActivityAt: number | null;
 }
 
-const EMPTY_LOCAL_STATS: LocalStats = {
+export const EMPTY_LOCAL_STATS: LocalStats = {
   toolsUsed: 0,
   totalOpens: 0,
   favorites: 0,

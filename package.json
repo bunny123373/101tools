@@ -37,6 +37,7 @@
     "@breezystack/lamejs": "1.2.7",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
+    "@google/genai": "^3.7.0",
     "@noble/hashes": "2.4.0",
     "@zip.js/zip.js": "^2.23.0",
     "clsx": "^2.1.1",

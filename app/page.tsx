@@ -68,22 +68,15 @@ export default function HomePage() {
         <ClosingCta />
       </div>
 
-      <script
-        type="application/ld+json"
-        // Structured data for the category landing pages, emitted once here so
-        // crawlers can see the full collection without visiting each page.
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify(
-            CATEGORIES.map((category) => ({
-              "@context": "https://schema.org",
-              "@type": "CollectionPage",
-              name: category.name,
-              description: category.description,
-              url: `${SITE.url}${category.route}`,
-              isPartOf: { "@id": `${SITE.url}/#website` },
-            })),
-          ),
-        }}
+      <JsonLd
+        data={CATEGORIES.map((category) => ({
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          name: category.name,
+          description: category.description,
+          url: `${SITE.url}${category.route}`,
+          isPartOf: { "@id": `${SITE.url}/#website` },
+        }))}
       />
     </>
   );

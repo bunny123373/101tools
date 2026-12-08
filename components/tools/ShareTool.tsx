@@ -4,6 +4,7 @@ import * as React from "react";
 import { Check, Link2, Share2 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
+import { useMounted } from "@/lib/hooks";
 import { Button } from "@/components/ui/button";
 import { Dropdown, type DropdownItem } from "@/components/ui/dropdown";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -28,15 +29,16 @@ export interface ShareToolProps {
  */
 export function ShareTool({ path, title, text, className, compact }: ShareToolProps) {
   const [copied, setCopied] = React.useState(false);
+  const mounted = useMounted();
   const shareUrl = React.useMemo(() => {
-    if (typeof window === "undefined") return path;
+    if (!mounted) return path;
     return new URL(path, window.location.origin).toString();
-  }, [path]);
+  }, [mounted, path]);
 
   const shareText = text ?? `Check out ${title} — a free browser-based tool on Balu Tools.`;
 
   const canNativeShare =
-    typeof navigator !== "undefined" && typeof navigator.share === "function";
+    mounted && typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   const copyLink = async () => {
     try {

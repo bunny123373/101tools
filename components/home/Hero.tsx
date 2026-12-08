@@ -100,13 +100,12 @@ export function Hero() {
               key={stat.label}
               className="flex flex-col items-center gap-0.5 bg-[var(--surface-card)] px-4 py-4"
             >
-              <dt className="sr-only">{stat.label}</dt>
-              <dd className="font-mono text-xl font-semibold tabular-nums text-[var(--text-ink)] sm:text-2xl">
+              <dt className="order-2 text-[11px] uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                {stat.label}
+              </dt>
+              <dd className="order-1 font-mono text-xl font-semibold tabular-nums text-[var(--text-ink)] sm:text-2xl">
                 {stat.value}
               </dd>
-              <p className="text-[11px] uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                {stat.label}
-              </p>
             </div>
           ))}
         </dl>

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import Script from "next/script";
 import "./globals.css";
 
 import { ThemeProvider, THEME_INIT_SCRIPT } from "@/components/layout/theme-provider";
@@ -89,12 +90,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" data-theme="dark" suppressHydrationWarning className={inter.variable}>
-      <head>
-        {/* Applies the stored theme before first paint, so dark users never
-            see a white flash. Intentionally inline and tiny. */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-      </head>
-      <body className="flex min-h-dvh flex-col font-sans antialiased">
+      <body suppressHydrationWarning className="flex min-h-dvh flex-col font-sans antialiased">
+        <Script id="theme-init" strategy="beforeInteractive">
+          {THEME_INIT_SCRIPT}
+        </Script>
         <ThemeProvider>
           <a
             href="#main"

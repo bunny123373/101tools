@@ -4,6 +4,9 @@ import * as React from "react";
 import { toast } from "@/lib/utils/toast";
 import {
   EMPTY_FAVORITES,
+  EMPTY_HISTORY,
+  EMPTY_LOCAL_STATS,
+  EMPTY_RECENT,
   STORAGE_KEYS,
   clearAll,
   clearHistory,
@@ -28,21 +31,22 @@ import {
  *
  * `useSyncExternalStore` keeps the server HTML and the first client render
  * identical, which is what stops a favourite button from flashing or
- * mismatching during hydration. The store's selectors are memoised, so the
- * snapshot identity only changes when the data actually changes.
+ * mismatching during hydration. The server snapshot must be a constant empty
+ * reference (not `select`), otherwise client hydration reads `localStorage`.
  */
-function useStoreValue<T>(key: string, select: () => T): T {
+function useStoreValue<T>(key: string, select: () => T, serverValue: T): T {
   const subscribe = React.useCallback(
     (onChange: () => void) => subscribeStore(key, onChange),
     [key],
   );
-  return React.useSyncExternalStore(subscribe, select, select);
+  const getServerSnapshot = React.useCallback(() => serverValue, [serverValue]);
+  return React.useSyncExternalStore(subscribe, select, getServerSnapshot);
 }
 
 /* ------------------------------------------------------------------ */
 
 export function useFavorites() {
-  const favorites = useStoreValue(STORAGE_KEYS.favorites, getFavorites);
+  const favorites = useStoreValue(STORAGE_KEYS.favorites, getFavorites, EMPTY_FAVORITES);
 
   const isFavorite = React.useCallback(
     (toolId: string) => favorites.some((entry) => entry.toolId === toolId),
@@ -77,7 +81,7 @@ export function useFavorites() {
 }
 
 export function useRecent() {
-  const recent = useStoreValue(STORAGE_KEYS.recent, getRecent);
+  const recent = useStoreValue(STORAGE_KEYS.recent, getRecent, EMPTY_RECENT);
   const [sample, setSample] = React.useState(0);
 
   // Recompute the sample size whenever the list changes.
@@ -93,7 +97,7 @@ export function useRecent() {
 }
 
 export function useHistory() {
-  const history = useStoreValue(STORAGE_KEYS.history, getHistory);
+  const history = useStoreValue(STORAGE_KEYS.history, getHistory, EMPTY_HISTORY);
   return {
     history,
     count: history.length,
@@ -103,7 +107,7 @@ export function useHistory() {
 }
 
 export function useLocalStats() {
-  return useStoreValue(STORAGE_KEYS.usage, getLocalStats);
+  return useStoreValue(STORAGE_KEYS.usage, getLocalStats, EMPTY_LOCAL_STATS);
 }
 
 export { clearAll };
