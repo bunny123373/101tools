@@ -31,7 +31,7 @@ function isExcluded(url) {
   if (url.pathname.startsWith("/admin")) return true;
   if (url.pathname.startsWith("/_next/webpack-hmr")) return true;
   // Never cache a user's own data pages.
-  return ["/dashboard", "/favorites", "/recent", "/gmail", "/drive"].includes(url.pathname);
+  return ["/dashboard", "/favorites", "/recent", "/gmail", "/drive", "/calendar"].includes(url.pathname);
 }
 
 self.addEventListener("install", (event) => {

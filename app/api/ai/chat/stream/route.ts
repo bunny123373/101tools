@@ -27,7 +27,7 @@ import { AiError, isAiConfigured } from "@/lib/ai/provider";
 import { isGeminiConfigured, streamGeminiChat } from "@/lib/ai/gemini-stream";
 import { streamChat, type StreamChatMessage } from "@/lib/ai/stream";
 import { CHAT_SYSTEM_PROMPT as CHAT_SYSTEM_PROMPTS_BASE, buildSiteContext } from "@/lib/ai/prompt";
-import { streamChatRequestSchema } from "@/lib/ai/schemas";
+import { AI_MAX_STREAM_MULTIMODAL_BODY_BYTES, streamChatRequestSchema } from "@/lib/ai/schemas";
 import { CATEGORIES, TOOLS } from "@/lib/tools/registry";
 import { guardRateLimit, handleAiFailure, readJsonBody } from "../../lib/http";
 
@@ -39,7 +39,11 @@ export async function POST(request: Request): Promise<Response> {
     const limited = guardRateLimit(request, "stream");
     if (limited) return limited;
 
-    const body = await readJsonBody(request, streamChatRequestSchema);
+    const body = await readJsonBody(
+      request,
+      streamChatRequestSchema,
+      AI_MAX_STREAM_MULTIMODAL_BODY_BYTES,
+    );
 
     const hasCustomProvider = isAiConfigured();
     const hasGemini = isGeminiConfigured();
@@ -60,6 +64,7 @@ export async function POST(request: Request): Promise<Response> {
     const turns: StreamChatMessage[] = body.messages.map((turn) => ({
       role: turn.role,
       content: turn.content,
+      ...(turn.images && turn.images.length > 0 ? { images: turn.images } : {}),
     }));
 
     // A client that navigates away must abort the upstream call, not merely stop

@@ -31,8 +31,8 @@ export function ChatMarkdown({
   return (
     <div
       className={cn(
-        "min-w-0 max-w-full text-[15px] text-[var(--text-ink)] [overflow-wrap:anywhere]",
-        isDocs ? "space-y-4 leading-[1.78]" : "space-y-3 leading-[1.7]",
+        "min-w-0 max-w-full text-[14.5px] text-[var(--text-ink)] [overflow-wrap:anywhere] sm:text-[15px]",
+        isDocs ? "space-y-3.5 leading-[1.72] sm:space-y-4 sm:leading-[1.78]" : "space-y-2.5 leading-[1.66] sm:space-y-3 sm:leading-[1.7]",
         className,
       )}
     >
@@ -103,15 +103,15 @@ export function ChatMarkdown({
             return (
               <div
                 key={index}
-                className="w-full max-w-full overflow-x-auto rounded-xl border border-[var(--surface-line)]"
+                className="w-full min-w-0 max-w-full overflow-x-auto rounded-xl border border-[var(--surface-line)]"
               >
-                <table className="w-full border-collapse text-left text-[13px] leading-relaxed">
+                <table className="w-full border-collapse text-left text-[12.5px] leading-relaxed sm:text-[13px]">
                   <thead>
                     <tr className="border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]">
                       {block.headers.map((header, hIdx) => (
                         <th
                           key={hIdx}
-                          className="whitespace-nowrap px-3 py-2 font-semibold text-[var(--text-ink)]"
+                          className="whitespace-nowrap px-2.5 py-2 font-semibold text-[var(--text-ink)] sm:px-3"
                         >
                           {renderInline(header)}
                         </th>
@@ -124,7 +124,7 @@ export function ChatMarkdown({
                         {block.headers.map((_, cIdx) => (
                           <td
                             key={cIdx}
-                            className="px-3 py-2 align-top text-[var(--text-ink)]/90"
+                            className="break-words px-2.5 py-2 align-top text-[var(--text-ink)]/90 [overflow-wrap:anywhere] sm:px-3"
                           >
                             {renderInline(row[cIdx] ?? "")}
                           </td>
@@ -189,8 +189,8 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
           )}
         </button>
       </div>
-      <div className="w-full max-w-full overflow-x-auto">
-        <pre className="p-3 font-mono text-[12.5px] leading-[1.6] text-[var(--text-ink)] sm:text-[13px]">
+      <div className="w-full min-w-0 max-w-full overflow-x-auto">
+        <pre className="p-2.5 font-mono text-[12px] leading-[1.6] text-[var(--text-ink)] sm:p-3 sm:text-[13px]">
           <code>{code}</code>
         </pre>
       </div>

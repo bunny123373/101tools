@@ -57,10 +57,16 @@ export const GOOGLE_DOCS_SCOPES = [
   "https://www.googleapis.com/auth/documents.readonly",
 ] as const;
 
+export const GOOGLE_CALENDAR_SCOPES = [
+  "https://www.googleapis.com/auth/calendar.events",
+  "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+] as const;
+
 export const GOOGLE_WORKSPACE_SCOPES = [
   ...GOOGLE_DRIVE_SCOPES,
   ...GOOGLE_GMAIL_SCOPES,
   ...GOOGLE_DOCS_SCOPES,
+  ...GOOGLE_CALENDAR_SCOPES,
 ] as const;
 
 const DEFAULT_PROVISIONED_DB_ID = "ai-studio-balutools-600afdf6-cc26-49ee-9192-7f1d9211f14e";
@@ -68,22 +74,17 @@ const firestoreDatabaseId =
   (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
   DEFAULT_PROVISIONED_DB_ID;
 
-type BrowserFirestoreSettings = FirestoreSettings & {
-  useFetchStreams?: boolean;
-};
-
 function createFirestoreInstance(): Firestore {
   if (typeof window === "undefined") {
     return getFirestore(app, firestoreDatabaseId);
   }
   try {
-    // Firebase 13.4+ enables Fetch streaming (`useFetchStreams: true`) by default in browsers.
-    // Pairing `experimentalForceLongPolling: true` with `useFetchStreams: false` forces classic
-    // XHR long-polling so buffering proxies, mobile networks, and preview iframes do not stall
-    // the Firestore Listen stream for 10 seconds.
-    const settings: BrowserFirestoreSettings = {
+    // Use Fetch-based long-polling (SDK default `useFetchStreams: true`) with an 8s poll
+    // timeout (below Firestore's 10s OnlineStateTracker threshold) so preview iframes,
+    // buffering proxies, and mobile networks connect reliably without stalling.
+    const settings: FirestoreSettings = {
       experimentalForceLongPolling: true,
-      useFetchStreams: false,
+      experimentalLongPollingOptions: { timeoutSeconds: 8 },
       ignoreUndefinedProperties: true,
     };
     return initializeFirestore(app, settings, firestoreDatabaseId);
@@ -92,25 +93,23 @@ function createFirestoreInstance(): Firestore {
   }
 }
 
-export const db = createFirestoreInstance();
 export const auth = getAuth(app);
+export const db = createFirestoreInstance();
 
-// Explicitly persist the user's Firebase Google identity across routes, reloads, and tabs.
+// Persists the user's Firebase Google identity across routes, reloads, and tabs.
 // Note: OAuth Workspace access tokens remain strictly in memory (never written to storage).
+// Avoid mutating Auth persistence during initial module load so `auth.authStateReady()`
+// and Firestore's initial token fetch never race on startup.
 let persistenceReadyPromise: Promise<void> | null = null;
 
 export function ensureAuthPersistence(): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve();
   if (!persistenceReadyPromise) {
     persistenceReadyPromise = setPersistence(auth, browserLocalPersistence).catch(() => {
-      // Fallback gracefully in restricted/private iframe contexts where IndexedDB/localStorage may be limited.
+      // Fallback gracefully in restricted/private iframe contexts where storage may be limited.
     });
   }
   return persistenceReadyPromise;
-}
-
-if (typeof window !== "undefined") {
-  void ensureAuthPersistence();
 }
 
 /** Builds the unified Google Sign-In provider requesting Drive, Gmail, and Docs together. */
@@ -229,11 +228,9 @@ export function handleFirestoreError(
 
 async function testConnection() {
   try {
-    // Wait briefly for Auth persistence/session restore to settle so the initial
-    // Firestore connection check does not race with IndexedDB auth startup.
     await Promise.race([
-      ensureAuthPersistence().then(() => auth.authStateReady()),
-      new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+      auth.authStateReady(),
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
     ]);
     await getDocFromServer(doc(db, "test", "connection"));
   } catch (error) {

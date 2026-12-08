@@ -46,7 +46,7 @@ export async function GET(request: Request): Promise<Response> {
             model: GEMINI_ASSISTANT_MODEL,
             imageModel: null,
             editModel: null,
-            features: { chat: true, image: false, edit: false, vision: false },
+            features: { chat: true, image: false, edit: false, vision: true },
           },
           { status: 200, headers: NO_STORE },
         );

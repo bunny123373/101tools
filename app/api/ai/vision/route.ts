@@ -18,6 +18,7 @@
  */
 
 import { AiError, isAiConfigured, resolveProvider } from "@/lib/ai/provider";
+import { isGeminiConfigured, runGeminiVision } from "@/lib/ai/gemini-stream";
 import { HttpError, NO_STORE, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
 import {
   IMAGE_SYSTEM_PROMPTS,
@@ -36,25 +37,49 @@ export async function POST(request: Request): Promise<Response> {
 
     const body = await readJsonBody(request, visionRequestSchema, AI_MAX_IMAGE_BODY_BYTES);
 
-    if (!isAiConfigured()) {
+    const hasCustomProvider = isAiConfigured();
+    const hasGemini = isGeminiConfigured();
+
+    if (!hasCustomProvider && !hasGemini) {
       throw new HttpError(
         "not_configured",
-        "No AI provider is configured on this deployment. Set AI_API_KEY, AI_BASE_URL and AI_MODEL, then restart the server.",
+        "No AI provider is configured on this deployment. Set GEMINI_API_KEY or AI_API_KEY, then restart the server.",
+      );
+    }
+
+    // The visitor's own words, when they gave any, become the question; the
+    // system prompt sets the rules and the image travels as a content part.
+    const taskInstruction = body.prompt ?? "Describe what is in this image.";
+    const systemPrompt = [
+      IMAGE_SYSTEM_PROMPTS.analysis ?? "",
+      ...(IMAGE_TASK_DIRECTIVES[body.task] ?? []),
+    ].join("\n");
+    const userPrompt = buildImageUserMessage(taskInstruction, body.options);
+
+    if (!hasCustomProvider && hasGemini) {
+      const geminiResult = await runGeminiVision({
+        systemInstruction: systemPrompt,
+        prompt: userPrompt,
+        mime: body.image.mime,
+        base64: body.image.base64,
+        maxOutputTokens: 1_500,
+      });
+
+      return Response.json(
+        {
+          ok: true as const,
+          output: geminiResult.text,
+          model: geminiResult.model,
+        },
+        { status: 200, headers: NO_STORE },
       );
     }
 
     const provider = resolveProvider();
 
-    // The visitor's own words, when they gave any, become the question; the
-    // system prompt sets the rules and the image travels as a content part.
-    const taskInstruction = body.prompt ?? "Describe what is in this image.";
-
     const result = await provider.chat({
-      system: [
-        IMAGE_SYSTEM_PROMPTS.analysis ?? "",
-        ...(IMAGE_TASK_DIRECTIVES[body.task] ?? []),
-      ].join("\n"),
-      prompt: buildImageUserMessage(taskInstruction, body.options),
+      system: systemPrompt,
+      prompt: userPrompt,
       images: [{ mime: body.image.mime, base64: body.image.base64 }],
       // Vision models are slower and cost more per token; a tight budget keeps
       // both the latency and the cost honest for a one-shot description.

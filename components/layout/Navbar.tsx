@@ -2,7 +2,19 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Clock, HardDrive, LogIn, LogOut, Mail, Menu, Moon, Search, Sun, X } from "lucide-react";
+import {
+  Calendar,
+  Clock,
+  HardDrive,
+  LogIn,
+  LogOut,
+  Mail,
+  Menu,
+  Moon,
+  Search,
+  Sun,
+  X,
+} from "lucide-react";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils/cn";
 import { CATEGORIES } from "@/lib/tools/categories";
@@ -195,6 +207,21 @@ export function Navbar() {
               </Button>
             </Tooltip>
 
+            <Tooltip content="Google Calendar">
+              <Button
+                variant="ghost"
+                size="icon"
+                href="/calendar"
+                aria-label="Open Google Calendar"
+                className="hidden sm:inline-flex"
+              >
+                <Calendar
+                  className={cn("size-4", isActive("/calendar") && "text-brand-500")}
+                  aria-hidden="true"
+                />
+              </Button>
+            </Tooltip>
+
             <Tooltip content={mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
               <Button
                 variant="ghost"
@@ -211,10 +238,10 @@ export function Navbar() {
             <Tooltip
               content={
                 authReady && workspaceConnected
-                  ? `Signed in as ${user?.email ?? "Google user"} (Drive, Gmail & Docs active) — click to sign out`
+                  ? `Signed in as ${user?.email ?? "Google user"} (Drive, Gmail, Calendar & Docs active) — click to sign out`
                   : authReady && user
-                    ? `Click to connect Drive, Gmail & Docs for ${user.email ?? "your account"}`
-                    : "Sign in once with Google (Drive, Gmail & Docs)"
+                    ? `Click to connect Drive, Gmail, Calendar & Docs for ${user.email ?? "your account"}`
+                    : "Sign in once with Google (Drive, Gmail, Calendar & Docs)"
               }
             >
               <Button
@@ -296,6 +323,7 @@ export function Navbar() {
                 {[
                   { label: "Google Drive", href: "/drive" },
                   { label: "Gmail", href: "/gmail" },
+                  { label: "Google Calendar", href: "/calendar" },
                   { label: "Favourites", href: "/favorites" },
                   { label: "Recently used", href: "/recent" },
                   { label: "History", href: "/dashboard" },
@@ -344,10 +372,10 @@ export function Navbar() {
                     </span>
                     <span className="block truncate text-xs text-[var(--text-muted)]">
                       {authReady && workspaceConnected
-                        ? `${user?.email ?? "Connected"} · Drive, Gmail & Docs active`
+                        ? `${user?.email ?? "Connected"} · Drive, Gmail, Calendar & Docs active`
                         : authReady && user
-                          ? "Tap once to activate Drive, Gmail & Docs"
-                          : "One login for Drive, Gmail, Docs & Cloud Sync"}
+                          ? "Tap once to activate Drive, Gmail, Calendar & Docs"
+                          : "One login for Drive, Gmail, Calendar, Docs & Sync"}
                     </span>
                   </span>
                   {authReady && workspaceConnected ? (

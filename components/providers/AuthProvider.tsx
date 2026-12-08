@@ -37,6 +37,7 @@ export interface ConnectedServices {
   drive: boolean;
   gmail: boolean;
   docs: boolean;
+  calendar: boolean;
   cloudSync: boolean;
 }
 
@@ -157,10 +158,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setTokenExpiresAt(null);
   }, []);
 
-  // Subscribe to Firebase Auth state (persisted via browserLocalPersistence).
+  // Subscribe to Firebase Auth state (persisted across reloads and routes by Firebase Auth).
   React.useEffect(() => {
-    void ensureAuthPersistence();
-
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       if (nextUser) {
@@ -238,7 +237,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             toast.success(
               "Signed in",
               token
-                ? `Connected Google Drive, Gmail & Docs for ${result.user.email ?? "your account"}.`
+                ? `Connected Drive, Gmail, Calendar & Docs for ${result.user.email ?? "your account"}.`
                 : `Signed in as ${result.user.email ?? "your Google account"}.`,
             );
           }
@@ -285,7 +284,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       "Google session expired",
       serviceLabel
         ? `Continue with Google to refresh access to ${serviceLabel} and your connected services.`
-        : "Continue with Google to refresh access to Drive, Gmail, and Docs.",
+        : "Continue with Google to refresh access to Drive, Gmail, Calendar, and Docs.",
     );
   }, []);
 
@@ -319,7 +318,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await signOut(auth);
       clearTokenState();
       channelRef.current?.postMessage({ type: "signed-out" });
-      toast.info("Signed out", "Disconnected Google Drive, Gmail, Docs, and cloud sync.");
+      toast.info("Signed out", "Disconnected Google Drive, Gmail, Calendar, Docs, and cloud sync.");
     } catch {
       toast.error("Sign-out failed", "Please try again.");
     }
@@ -337,6 +336,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       drive: workspaceConnected,
       gmail: workspaceConnected,
       docs: workspaceConnected,
+      calendar: workspaceConnected,
       cloudSync: Boolean(user && user.emailVerified),
     }),
     [workspaceConnected, user],

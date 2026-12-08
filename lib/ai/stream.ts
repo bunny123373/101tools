@@ -34,9 +34,16 @@ import {
   type ProviderConfig,
 } from "./provider";
 
+export interface StreamChatImage {
+  mime: string;
+  base64: string;
+  name?: string;
+}
+
 export interface StreamChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  images?: readonly StreamChatImage[];
 }
 
 export interface StreamChatOptions {
@@ -177,10 +184,24 @@ async function openStream(
         stream: true,
         ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
         ...(maxTokens !== null ? { max_tokens: maxTokens } : {}),
-        messages: messages.map((message) => ({
-          role: message.role,
-          content: message.content,
-        })),
+        messages: messages.map((message) => {
+          if (message.role === "user" && message.images && message.images.length > 0) {
+            return {
+              role: message.role,
+              content: [
+                { type: "text", text: message.content },
+                ...message.images.map((image) => ({
+                  type: "image_url",
+                  image_url: { url: `data:${image.mime};base64,${image.base64}` },
+                })),
+              ],
+            };
+          }
+          return {
+            role: message.role,
+            content: message.content,
+          };
+        }),
       }),
       signal: controller.signal,
       cache: "no-store",

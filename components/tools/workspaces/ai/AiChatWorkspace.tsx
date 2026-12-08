@@ -11,12 +11,16 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Calendar,
+  CalendarPlus,
   Download,
   FileText,
   FileUp,
+  HardDrive,
   Image as ImageIcon,
   Info,
   Loader2,
+  Mail,
   Paperclip,
   Plus,
   RefreshCw,
@@ -33,18 +37,29 @@ import { Field, Textarea } from "@/components/ui/form";
 import { StreamingTypingTail, TypingIndicator } from "@/components/ui/TypingIndicator";
 import { GoogleDocsExportDialog } from "@/components/docs/GoogleDocsExportDialog";
 import { GoogleDocsPickerDialog } from "@/components/docs/GoogleDocsPickerDialog";
+import { GoogleDrivePickerDialog } from "@/components/drive/GoogleDrivePickerDialog";
+import { GmailPickerDialog } from "@/components/gmail/GmailPickerDialog";
+import { GoogleCalendarPickerDialog } from "@/components/calendar/GoogleCalendarPickerDialog";
+import { CalendarQuickEventDialog } from "@/components/calendar/CalendarQuickEventDialog";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
 import { formatNumber } from "@/lib/utils/format";
 import { getTool } from "@/lib/tools/registry";
 import {
-  AI_ALLOWED_IMAGE_MIME,
   AI_MAX_STREAM_CHARS,
+  AI_MAX_STREAM_IMAGES_TOTAL,
   AI_MAX_STREAM_MESSAGES,
   AI_MAX_TURN_CHARS,
+  type AiAllowedImageMime,
 } from "@/lib/ai/schemas";
 import type { Tool } from "@/lib/tools/types";
-import { AiRequestError, runVision, streamChatTurn } from "./ai-client";
+import {
+  AiRequestError,
+  prepareChatImage,
+  streamChatTurn,
+  type PreparedChatImage,
+  type StreamChatImageInput,
+} from "./ai-client";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { extractPdfTextInBrowser, PdfExtractError } from "./pdf-text";
 import { AiCheckingState, AiSetupState, useAiStatus } from "./useAiStatus";
@@ -56,10 +71,17 @@ const SUGGESTIONS = [
   "Write a project proposal document with executive summary, goals, timeline, and budget table",
   "Turn my rough notes into a clean meeting brief with action items and owners",
   "Draft a technical architecture specification for a modern web application",
-  "Summarize an attached PDF or Google Doc into an executive one-pager",
+  "Read text, tables, or handwritten notes from an attached photo or screenshot",
 ];
 
 const PROMPT_TEMPLATES = [
+  {
+    id: "ocr",
+    label: "Read text from image",
+    hint: "Transcribe visible text, tables, receipts, or notes from an image",
+    prefix:
+      "Read the attached image carefully and transcribe all visible text, preserving headings, lists, and tables:\n\n",
+  },
   {
     id: "doc",
     label: "Full document",
@@ -77,6 +99,20 @@ const PROMPT_TEMPLATES = [
     label: "Step-by-step guide",
     hint: "Clear numbered procedure ready for Google Docs",
     prefix: "Write a clear step-by-step SOP document for:\n\n",
+  },
+  {
+    id: "reply",
+    label: "Draft email reply",
+    hint: "Write a clear reply to an attached Gmail message",
+    prefix:
+      "Read the attached email carefully and draft a clear, polite reply addressing every point:\n\n",
+  },
+  {
+    id: "schedule",
+    label: "Plan & schedule",
+    hint: "Review attached Google Calendar events, find free slots, or build a meeting agenda",
+    prefix:
+      "Review my attached Google Calendar schedule, highlight priorities or conflicts, and suggest a clear action plan:\n\n",
   },
   {
     id: "rewrite",
@@ -105,14 +141,76 @@ const MAX_COMPOSER_PX = MAX_COMPOSER_ROWS * 24 + 24;
 const MAX_ATTACHMENT_CHARS = 14_000;
 const MAX_ATTACHMENTS = 3;
 
+const IMAGE_FILE_EXTENSION_RE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|heif)$/i;
+
+function isImageFile(file: File): boolean {
+  return file.type.startsWith("image/") || IMAGE_FILE_EXTENSION_RE.test(file.name);
+}
+
+function formatBytesCompact(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${Math.round(kb)} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
+}
+
 type OutputStyle = "docs" | "chat";
+
+type ChatAttachmentKind =
+  | "pdf"
+  | "text"
+  | "image"
+  | "google-doc"
+  | "google-drive"
+  | "gmail"
+  | "calendar";
 
 interface ChatAttachment {
   id: string;
   name: string;
-  kind: "pdf" | "text" | "image" | "google-doc";
+  kind: ChatAttachmentKind;
   text: string;
   truncated?: boolean;
+  image?: PreparedChatImage;
+}
+
+function formatAttachmentSourceLabel(kind: ChatAttachmentKind): string {
+  switch (kind) {
+    case "google-doc":
+      return "Google Doc";
+    case "google-drive":
+      return "Google Drive file";
+    case "gmail":
+      return "Gmail email";
+    case "calendar":
+      return "Google Calendar";
+    default:
+      return kind.toUpperCase();
+  }
+}
+
+function AttachmentKindIcon({ kind }: { kind: ChatAttachmentKind }) {
+  if (kind === "image") {
+    return <ImageIcon className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />;
+  }
+  if (kind === "google-drive") {
+    return <HardDrive className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />;
+  }
+  if (kind === "gmail") {
+    return <Mail className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />;
+  }
+  if (kind === "calendar") {
+    return <Calendar className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />;
+  }
+  return <FileText className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />;
+}
+
+interface MessageAttachmentDisplay {
+  name: string;
+  kind: ChatAttachment["kind"];
+  previewUrl?: string;
+  width?: number;
+  height?: number;
 }
 
 interface Message {
@@ -122,8 +220,10 @@ interface Message {
   content: string;
   /** Full prompt sent to the model (includes attached file excerpts for user turns). */
   modelContent?: string;
-  /** Attachment metadata badges shown on user turns. */
-  attachments?: { name: string; kind: ChatAttachment["kind"] }[];
+  /** Attachment metadata and image thumbnails shown on user turns. */
+  attachments?: MessageAttachmentDisplay[];
+  /** Multimodal image payloads sent to the model on this user turn. */
+  images?: (StreamChatImageInput & { previewUrl?: string; width?: number; height?: number; bytes?: number })[];
   /** Output style active when this assistant turn was created. */
   style?: OutputStyle;
   /** True while this reply is still arriving. */
@@ -259,9 +359,20 @@ function ChatInterface({ tool }: { tool: Tool }) {
   const [attaching, setAttaching] = React.useState(false);
   const [showAttachMenu, setShowAttachMenu] = React.useState(false);
   const [docsPickerOpen, setDocsPickerOpen] = React.useState(false);
+  const [drivePickerOpen, setDrivePickerOpen] = React.useState(false);
+  const [gmailPickerOpen, setGmailPickerOpen] = React.useState(false);
+  const [calendarPickerOpen, setCalendarPickerOpen] = React.useState(false);
   const [exportTarget, setExportTarget] = React.useState<{ title: string; content: string } | null>(
     null,
   );
+  const [calendarTarget, setCalendarTarget] = React.useState<{
+    title: string;
+    content: string;
+  } | null>(null);
+  const [lightboxImage, setLightboxImage] = React.useState<{ src: string; name: string } | null>(
+    null,
+  );
+  const [dragActive, setDragActive] = React.useState(false);
 
   const [outputStyle, setOutputStyle] = React.useState<OutputStyle>("docs");
   const [persona, setPersona] = React.useState("");
@@ -279,6 +390,8 @@ function ChatInterface({ tool }: { tool: Tool }) {
   const endRef = React.useRef<HTMLDivElement | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const imageInputRef = React.useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = React.useRef(0);
 
   /** The settled turns, which is what gets resent. A streaming turn is excluded. */
   const transcript = React.useMemo(
@@ -362,84 +475,183 @@ function ChatInterface({ tool }: { tool: Tool }) {
     });
   }, []);
 
-  const handleLocalFiles = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
-    setShowAttachMenu(false);
-    setAttaching(true);
-    setError(null);
-
-    try {
-      const files = Array.from(fileList).slice(0, MAX_ATTACHMENTS - attachments.length);
-      for (const file of files) {
-        const lowerName = file.name.toLowerCase();
-        const isPdf = file.type === "application/pdf" || lowerName.endsWith(".pdf");
-        const isImage = (AI_ALLOWED_IMAGE_MIME as readonly string[]).includes(file.type);
-
-        if (isPdf) {
-          try {
-            const extracted = await extractPdfTextInBrowser(file);
-            addAttachment({
-              name: file.name,
-              kind: "pdf",
-              text: extracted.text,
-            });
-            toast.success("PDF attached", `${file.name} (${extracted.pageCount} pages read locally).`);
-          } catch (caught) {
-            const detail =
-              caught instanceof PdfExtractError
-                ? caught.message
-                : `Could not read ${file.name}.`;
-            toast.error("PDF could not be read", detail);
-          }
-          continue;
-        }
-
-        if (isImage) {
-          try {
-            const vision = await runVision({
-              task: "image-analyzer",
-              file,
-              prompt: "Describe all visible content and transcribe any text accurately.",
-              options: { readout: "detailed-description" },
-            });
-            addAttachment({
-              name: file.name,
-              kind: "image",
-              text: vision.output,
-            });
-            toast.success("Image attached", `${file.name} analyzed and ready for chat.`);
-          } catch (caught) {
-            const detail =
-              caught instanceof AiRequestError
-                ? caught.message
-                : `Could not analyze ${file.name}.`;
-            toast.error("Image could not be analyzed", detail);
-          }
-          continue;
-        }
-
-        // Plain text / code / markdown / CSV / JSON
-        if (file.size > 4 * 1024 * 1024) {
-          toast.error("File too large", `${file.name} is over 4 MB. Attach a smaller text file.`);
-          continue;
-        }
-        const rawText = (await file.text()).trim();
-        if (!rawText) {
-          toast.error("Empty file", `${file.name} has no readable text.`);
-          continue;
-        }
-        addAttachment({
-          name: file.name,
-          kind: "text",
-          text: rawText,
-        });
-        toast.success("File attached", `${file.name} added to your message.`);
+  const handleLocalFiles = React.useCallback(
+    async (fileList: FileList | File[] | null) => {
+      if (!fileList || fileList.length === 0) return;
+      const remainingSlots = MAX_ATTACHMENTS - attachments.length;
+      if (remainingSlots <= 0) {
+        toast.info(
+          "Attachment limit reached",
+          `You can attach up to ${MAX_ATTACHMENTS} files per message.`,
+        );
+        return;
       }
-    } finally {
-      setAttaching(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+
+      setShowAttachMenu(false);
+      setAttaching(true);
+      setError(null);
+
+      try {
+        const files = Array.from(fileList).slice(0, remainingSlots);
+        for (const file of files) {
+          const lowerName = file.name.toLowerCase();
+          const isPdf = file.type === "application/pdf" || lowerName.endsWith(".pdf");
+
+          if (isPdf) {
+            try {
+              const extracted = await extractPdfTextInBrowser(file);
+              addAttachment({
+                name: file.name,
+                kind: "pdf",
+                text: extracted.text,
+              });
+              toast.success(
+                "PDF attached",
+                `${file.name} (${extracted.pageCount} pages read locally).`,
+              );
+            } catch (caught) {
+              const detail =
+                caught instanceof PdfExtractError
+                  ? caught.message
+                  : `Could not read ${file.name}.`;
+              toast.error("PDF could not be read", detail);
+            }
+            continue;
+          }
+
+          if (isImageFile(file)) {
+            try {
+              const prepared = await prepareChatImage(file);
+              const displayName =
+                file.name && file.name.trim().length > 0
+                  ? file.name
+                  : `image-${Date.now()}.${prepared.mime.split("/")[1] ?? "png"}`;
+              addAttachment({
+                name: displayName,
+                kind: "image",
+                text: "",
+                image: prepared,
+              });
+              toast.success("Image attached", `${displayName} ready for AI to read.`);
+            } catch (caught) {
+              const detail =
+                caught instanceof AiRequestError
+                  ? caught.message
+                  : `Could not prepare ${file.name || "image"}.`;
+              toast.error("Image could not be attached", detail);
+            }
+            continue;
+          }
+
+          // Plain text / code / markdown / CSV / JSON
+          if (file.size > 4 * 1024 * 1024) {
+            toast.error("File too large", `${file.name} is over 4 MB. Attach a smaller text file.`);
+            continue;
+          }
+          const rawText = (await file.text()).trim();
+          if (!rawText) {
+            toast.error("Empty file", `${file.name} has no readable text.`);
+            continue;
+          }
+          addAttachment({
+            name: file.name,
+            kind: "text",
+            text: rawText,
+          });
+          toast.success("File attached", `${file.name} added to your message.`);
+        }
+      } finally {
+        setAttaching(false);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+        if (imageInputRef.current) imageInputRef.current.value = "";
+      }
+    },
+    [addAttachment, attachments.length],
+  );
+
+  const handlePaste = React.useCallback(
+    (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+      const items = event.clipboardData?.items;
+      if (!items || items.length === 0) return;
+
+      const pastedImages: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.kind === "file" && item.type.startsWith("image/")) {
+          const blob = item.getAsFile();
+          if (blob) {
+            const ext = blob.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+            const file = new File(
+              [blob],
+              blob.name && blob.name !== "image.png"
+                ? blob.name
+                : `pasted-image-${pastedImages.length + 1}.${ext}`,
+              { type: blob.type || "image/png" },
+            );
+            pastedImages.push(file);
+          }
+        }
+      }
+
+      if (pastedImages.length > 0) {
+        event.preventDefault();
+        void handleLocalFiles(pastedImages);
+      }
+    },
+    [handleLocalFiles],
+  );
+
+  const handleDragEnter = React.useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      if (!ready || busy || overBudget) return;
+      if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+      event.preventDefault();
+      dragDepthRef.current += 1;
+      setDragActive(true);
+    },
+    [busy, overBudget, ready],
+  );
+
+  const handleDragOver = React.useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      if (!ready || busy || overBudget) return;
+      if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+    },
+    [busy, overBudget, ready],
+  );
+
+  const handleDragLeave = React.useCallback((event: React.DragEvent<HTMLDivElement>) => {
+    if (!Array.from(event.dataTransfer.types).includes("Files")) return;
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setDragActive(false);
     }
-  };
+  }, []);
+
+  const handleDrop = React.useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      dragDepthRef.current = 0;
+      setDragActive(false);
+      if (!ready || busy || overBudget) return;
+      const files = event.dataTransfer.files;
+      if (files && files.length > 0) {
+        void handleLocalFiles(files);
+      }
+    },
+    [busy, handleLocalFiles, overBudget, ready],
+  );
+
+  React.useEffect(() => {
+    if (!lightboxImage) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setLightboxImage(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxImage]);
 
   /* -- send --------------------------------------------------------------- */
 
@@ -453,18 +665,41 @@ function ChatInterface({ tool }: { tool: Tool }) {
       const controller = new AbortController();
       abortRef.current = controller;
 
+      const imageAttachments = attachedFiles.filter(
+        (att): att is ChatAttachment & { image: PreparedChatImage } =>
+          att.kind === "image" && Boolean(att.image),
+      );
+      const textAttachments = attachedFiles.filter((att) => att.kind !== "image");
+      const hasOnlyImages = imageAttachments.length > 0 && textAttachments.length === 0;
+      const hasOnlyEmails =
+        textAttachments.length > 0 &&
+        imageAttachments.length === 0 &&
+        textAttachments.every((att) => att.kind === "gmail");
+      const hasOnlyCalendar =
+        textAttachments.length > 0 &&
+        imageAttachments.length === 0 &&
+        textAttachments.every((att) => att.kind === "calendar");
+
       const userPromptText =
         displayText.trim() ||
-        (activeStyle === "docs"
-          ? "Analyze the attached file(s) and create a structured document summary."
-          : "Analyze the attached file(s) and explain the key points.");
+        (hasOnlyImages
+          ? activeStyle === "docs"
+            ? "Read and analyze the attached image(s). Transcribe any visible text accurately and organize the key information into a structured document."
+            : "Read and analyze the attached image(s), transcribe any visible text accurately, and explain the key details."
+          : hasOnlyEmails
+            ? "Summarize the attached email, highlight any action items or deadlines, and suggest a clear reply."
+            : hasOnlyCalendar
+              ? "Review the attached calendar schedule, highlight key meetings or conflicts, and suggest a clear plan."
+              : activeStyle === "docs"
+                ? "Analyze the attached file(s) and create a structured document summary."
+                : "Analyze the attached file(s) and explain the key points.");
 
       let combinedModelContent = userPromptText;
-      if (attachedFiles.length > 0) {
-        const attachmentBlock = attachedFiles
+      if (textAttachments.length > 0) {
+        const attachmentBlock = textAttachments
           .map(
             (att) =>
-              `--- Attached ${att.kind === "google-doc" ? "Google Doc" : att.kind.toUpperCase()}: ${att.name}${att.truncated ? " (excerpt)" : ""} ---\n${att.text}`,
+              `--- Attached ${formatAttachmentSourceLabel(att.kind)}: ${att.name}${att.truncated ? " (excerpt)" : ""} ---\n${att.text}`,
           )
           .join("\n\n");
         combinedModelContent = `${userPromptText}\n\n${attachmentBlock}`.slice(
@@ -473,6 +708,19 @@ function ChatInterface({ tool }: { tool: Tool }) {
         );
       }
 
+      const userImages =
+        imageAttachments.length > 0
+          ? imageAttachments.map((att) => ({
+              mime: att.image.mime,
+              base64: att.image.base64,
+              name: att.name,
+              previewUrl: att.image.previewUrl,
+              width: att.image.width,
+              height: att.image.height,
+              bytes: att.image.bytes,
+            }))
+          : undefined;
+
       const userMessage: Message = {
         id: (nextId += 1),
         role: "user",
@@ -480,8 +728,19 @@ function ChatInterface({ tool }: { tool: Tool }) {
         modelContent: combinedModelContent,
         attachments:
           attachedFiles.length > 0
-            ? attachedFiles.map((att) => ({ name: att.name, kind: att.kind }))
+            ? attachedFiles.map((att) => ({
+                name: att.name,
+                kind: att.kind,
+                ...(att.image
+                  ? {
+                      previewUrl: att.image.previewUrl,
+                      width: att.image.width,
+                      height: att.image.height,
+                    }
+                  : {}),
+              }))
             : undefined,
+        ...(userImages ? { images: userImages } : {}),
       };
 
       const replyId = (nextId += 1);
@@ -498,12 +757,34 @@ function ChatInterface({ tool }: { tool: Tool }) {
       setBusy(true);
       setError(null);
 
-      const outgoing = [...base, userMessage]
-        .filter((message) => !message.streaming && (message.modelContent ?? message.content).trim().length > 0)
-        .map((message) => ({
+      // Keep multimodal images on the most recent turns within the per-request image cap
+      // so follow-up questions about images always work without exceeding payload limits.
+      const settledTurns = [...base, userMessage].filter(
+        (message) => !message.streaming && (message.modelContent ?? message.content).trim().length > 0,
+      );
+      let imageBudgetRemaining = AI_MAX_STREAM_IMAGES_TOTAL;
+      const imagesByMessageId = new Map<number, StreamChatImageInput[]>();
+      for (let idx = settledTurns.length - 1; idx >= 0; idx -= 1) {
+        const turn = settledTurns[idx]!;
+        if (turn.role !== "user" || !turn.images || turn.images.length === 0) continue;
+        if (imageBudgetRemaining <= 0) break;
+        const kept = turn.images.slice(0, imageBudgetRemaining).map((img) => ({
+          mime: img.mime,
+          base64: img.base64,
+          ...(img.name ? { name: img.name } : {}),
+        }));
+        imagesByMessageId.set(turn.id, kept);
+        imageBudgetRemaining -= kept.length;
+      }
+
+      const outgoing = settledTurns.map((message) => {
+        const turnImages = imagesByMessageId.get(message.id);
+        return {
           role: message.role,
           content: message.modelContent ?? message.content,
-        }));
+          ...(turnImages && turnImages.length > 0 ? { images: turnImages } : {}),
+        };
+      });
 
       const systemParts: string[] = [];
       if (activeStyle === "docs") systemParts.push(DOCS_STYLE_INSTRUCTION);
@@ -580,17 +861,35 @@ function ChatInterface({ tool }: { tool: Tool }) {
     if (!lastUser || busy) return;
     const cut = messages.indexOf(lastUser);
     pinnedRef.current = true;
-    const reusedAttachments: ChatAttachment[] =
-      lastUser.modelContent && lastUser.modelContent !== lastUser.content
-        ? [
-            {
-              id: "reused",
-              name: lastUser.attachments?.[0]?.name ?? "Attachment",
-              kind: lastUser.attachments?.[0]?.kind ?? "text",
-              text: lastUser.modelContent.slice(lastUser.content.length).trim(),
-            },
-          ]
-        : [];
+
+    const reusedAttachments: ChatAttachment[] = [];
+    if (lastUser.images && lastUser.images.length > 0) {
+      lastUser.images.forEach((img, idx) => {
+        reusedAttachments.push({
+          id: `reused-img-${idx}`,
+          name: img.name ?? `Image ${idx + 1}`,
+          kind: "image",
+          text: "",
+          image: {
+            mime: img.mime as AiAllowedImageMime,
+            base64: img.base64,
+            previewUrl: img.previewUrl ?? `data:${img.mime};base64,${img.base64}`,
+            width: img.width,
+            height: img.height,
+            bytes: img.bytes ?? Math.floor((img.base64.length * 3) / 4),
+          },
+        });
+      });
+    }
+    if (lastUser.modelContent && lastUser.modelContent !== lastUser.content) {
+      const nonImageMeta = lastUser.attachments?.find((att) => att.kind !== "image");
+      reusedAttachments.push({
+        id: "reused-text",
+        name: nonImageMeta?.name ?? "Attachment",
+        kind: nonImageMeta?.kind ?? "text",
+        text: lastUser.modelContent.slice(lastUser.content.length).trim(),
+      });
+    }
     void send(messages.slice(0, cut), lastUser.content, reusedAttachments, outputStyle);
   };
 
@@ -651,11 +950,30 @@ function ChatInterface({ tool }: { tool: Tool }) {
     // `overflow-hidden`, while `fullScreen` renders an edge-to-edge full-screen
     // chat canvas with nothing below it.
     <ToolShell flush className="overflow-visible" fullScreen>
-      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col"
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {dragActive ? (
+          <div className="pointer-events-none absolute inset-2 z-40 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand-500 bg-[var(--surface-canvas)]/90 backdrop-blur-sm">
+            <div className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-6 py-4 text-center shadow-lg">
+              <ImageIcon className="size-6 text-brand-500" aria-hidden="true" />
+              <p className="text-[14px] font-semibold text-[var(--text-ink)]">
+                Drop image or file to read in AI Chat
+              </p>
+              <p className="text-[12px] text-[var(--text-muted)]">
+                PNG, JPG, WebP, GIF, PDF, or text files (up to {MAX_ATTACHMENTS})
+              </p>
+            </div>
+          </div>
+        ) : null}
         {/* Compact full-screen chat bar */}
-        <div className="shrink-0 border-b border-[var(--surface-line)] bg-[var(--surface-canvas)] px-3 py-1.5 sm:px-5">
+        <div className="shrink-0 border-b border-[var(--surface-line)] bg-[var(--surface-canvas)] px-2.5 py-1.5 sm:px-5">
           <div className="mx-auto flex w-full max-w-[960px] items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
               <Link
                 href="/tools/ai"
                 aria-label="Back to AI tools"
@@ -664,13 +982,13 @@ function ChatInterface({ tool }: { tool: Tool }) {
                 <ArrowLeft className="size-4" aria-hidden="true" />
               </Link>
               <div className="flex min-w-0 items-baseline gap-2">
-                <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-ink)]">
+                <h1 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-ink)] sm:text-[15px]">
                   AI Chat
                 </h1>
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
               {/* Interactive Docs / Chat output style switcher */}
               <div
                 role="group"
@@ -682,7 +1000,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   onClick={() => setOutputStyle("docs")}
                   aria-pressed={outputStyle === "docs"}
                   className={cn(
-                    "inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors sm:h-7",
+                    "inline-flex h-8 items-center gap-1 rounded-md px-2 text-[12px] font-medium whitespace-nowrap transition-colors sm:h-7 sm:px-2.5",
                     outputStyle === "docs"
                       ? "bg-[var(--surface-card)] text-[var(--text-ink)] shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-ink)]",
@@ -696,7 +1014,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   onClick={() => setOutputStyle("chat")}
                   aria-pressed={outputStyle === "chat"}
                   className={cn(
-                    "inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors sm:h-7",
+                    "inline-flex h-8 items-center rounded-md px-2 text-[12px] font-medium whitespace-nowrap transition-colors sm:h-7 sm:px-2.5",
                     outputStyle === "chat"
                       ? "bg-[var(--surface-card)] text-[var(--text-ink)] shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-ink)]",
@@ -731,10 +1049,10 @@ function ChatInterface({ tool }: { tool: Tool }) {
                     disabled={busy}
                     aria-label="Start a new chat"
                     title="New chat"
-                    className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:opacity-40 sm:h-8"
+                    className="inline-flex size-9 shrink-0 items-center justify-center gap-1 rounded-lg text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:opacity-40 sm:h-8 sm:w-auto sm:px-2.5"
                   >
-                    <Plus className="size-3.5" aria-hidden="true" />
-                    <span className="hidden xs:inline sm:inline">New</span>
+                    <Plus className="size-4 sm:size-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">New</span>
                   </button>
                 </>
               ) : null}
@@ -770,8 +1088,8 @@ function ChatInterface({ tool }: { tool: Tool }) {
                     {outputStyle === "docs" ? "What would you like to draft?" : "How can I help?"}
                   </h2>
                   <p className="mt-2 max-w-md text-[13px] leading-relaxed text-[var(--text-muted)]">
-                    Attach PDFs, text files, images, or Google Docs. Replies render in clean
-                    document style and save straight to Google Docs in one tap.
+                    Attach PDFs, images, Google Drive files, Gmail emails, or Google Calendar
+                    schedules. Save replies straight to Google Docs or Calendar in one tap.
                   </p>
                   <ul className="mt-6 grid w-full grid-cols-1 gap-2 text-left sm:mt-8 sm:grid-cols-2">
                     {SUGGESTIONS.map((suggestion) => (
@@ -796,7 +1114,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   </ul>
                 </div>
               ) : (
-                <ol className="mx-auto w-full max-w-[820px] min-w-0 px-3 pt-3 pb-6 sm:px-6 sm:pt-5">
+                <ol className="mx-auto w-full max-w-[820px] min-w-0 px-2.5 pt-2.5 pb-4 sm:px-6 sm:pt-5 sm:pb-6">
                   {messages.map((message, index) => {
                     const isLastAssistant =
                       message.role === "assistant" && index === messages.length - 1;
@@ -804,30 +1122,70 @@ function ChatInterface({ tool }: { tool: Tool }) {
                       <li
                         key={message.id}
                         className={cn(
-                          "min-w-0 py-3.5 sm:py-4",
+                          "min-w-0 py-3 sm:py-4",
                           message.role === "user" && "flex flex-col items-end gap-1.5",
                         )}
                       >
                         {message.role === "user" ? (
                           <>
                             {message.attachments && message.attachments.length > 0 ? (
-                              <div className="flex max-w-[90%] flex-wrap justify-end gap-1.5 sm:max-w-[78%]">
-                                {message.attachments.map((att, attIdx) => (
-                                  <span
-                                    key={`${att.name}-${attIdx}`}
-                                    className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 py-1 text-[12px] text-[var(--text-muted)]"
-                                  >
-                                    {att.kind === "image" ? (
-                                      <ImageIcon className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />
-                                    ) : (
-                                      <FileText className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />
-                                    )}
-                                    <span className="truncate">{att.name}</span>
-                                  </span>
-                                ))}
+                              <div className="flex max-w-[92%] flex-col items-end gap-1.5 sm:max-w-[78%]">
+                                {message.attachments.some(
+                                  (att) => att.kind === "image" && Boolean(att.previewUrl),
+                                ) ? (
+                                  <div className="flex flex-wrap justify-end gap-2">
+                                    {message.attachments
+                                      .filter(
+                                        (att): att is MessageAttachmentDisplay & { previewUrl: string } =>
+                                          att.kind === "image" && Boolean(att.previewUrl),
+                                      )
+                                      .map((att, attIdx) => (
+                                        <button
+                                          key={`${att.name}-img-${attIdx}`}
+                                          type="button"
+                                          onClick={() =>
+                                            setLightboxImage({
+                                              src: att.previewUrl,
+                                              name: att.name,
+                                            })
+                                          }
+                                          aria-label={`View attached image ${att.name}`}
+                                          className="group relative overflow-hidden rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] shadow-sm transition-transform hover:border-brand-500 active:scale-[0.99]"
+                                        >
+                                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                                          <img
+                                            src={att.previewUrl}
+                                            alt={att.name}
+                                            referrerPolicy="no-referrer"
+                                            className="block max-h-48 max-w-[min(220px,78vw)] object-cover sm:max-h-56 sm:max-w-[280px]"
+                                          />
+                                          <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/55 px-2.5 py-1 text-left text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100">
+                                            {att.name}
+                                          </span>
+                                        </button>
+                                      ))}
+                                  </div>
+                                ) : null}
+                                {message.attachments.some(
+                                  (att) => att.kind !== "image" || !att.previewUrl,
+                                ) ? (
+                                  <div className="flex flex-wrap justify-end gap-1.5">
+                                    {message.attachments
+                                      .filter((att) => att.kind !== "image" || !att.previewUrl)
+                                      .map((att, attIdx) => (
+                                        <span
+                                          key={`${att.name}-${attIdx}`}
+                                          className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 py-1 text-[12px] text-[var(--text-muted)]"
+                                        >
+                                          <AttachmentKindIcon kind={att.kind} />
+                                          <span className="truncate">{att.name}</span>
+                                        </span>
+                                      ))}
+                                  </div>
+                                ) : null}
                               </div>
                             ) : null}
-                            <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-[20px] bg-[var(--surface-card-2)] px-4 py-2.5 text-[15px] leading-relaxed text-[var(--text-ink)] [overflow-wrap:anywhere] sm:max-w-[78%]">
+                            <div className="max-w-[90%] whitespace-pre-wrap break-words rounded-[20px] bg-[var(--surface-card-2)] px-3.5 py-2.5 text-[14.5px] leading-relaxed text-[var(--text-ink)] [overflow-wrap:anywhere] sm:max-w-[78%] sm:px-4 sm:text-[15px]">
                               {message.content}
                             </div>
                           </>
@@ -844,6 +1202,9 @@ function ChatInterface({ tool }: { tool: Tool }) {
                             onSaveToGoogleDocs={(title, content) =>
                               setExportTarget({ title, content })
                             }
+                            onAddToCalendar={(title, content) =>
+                              setCalendarTarget({ title, content })
+                            }
                           />
                         )}
                       </li>
@@ -855,8 +1216,8 @@ function ChatInterface({ tool }: { tool: Tool }) {
             </div>
 
             {/* Bottom pinned composer — nothing sits beneath it ------------- */}
-            <div className="shrink-0 bg-[var(--surface-canvas)] pt-1.5">
-              <div className="relative mx-auto w-full max-w-[820px] px-3 pb-[max(0.625rem,var(--safe-bottom))] sm:px-4 sm:pb-4">
+            <div className="shrink-0 border-t border-[var(--surface-line)]/60 bg-[var(--surface-canvas)] pt-2 sm:border-t-0 sm:pt-1.5">
+              <div className="relative mx-auto w-full max-w-[820px] px-2.5 pb-[max(0.5rem,var(--safe-bottom))] sm:px-4 sm:pb-4">
                 {showJumpToLatest && !empty ? (
                   <div className="pointer-events-none absolute -top-11 left-0 right-0 z-20 flex justify-center">
                     <button
@@ -895,7 +1256,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
 
                 {/* Attachment source picker popover */}
                 {showAttachMenu ? (
-                  <div className="mb-2 overflow-hidden rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl">
+                  <div className="mb-2 max-h-[45dvh] overflow-y-auto rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl">
                     <div className="flex items-center justify-between border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/70 px-3.5 py-2">
                       <span className="text-[12px] font-semibold text-[var(--text-ink)]">
                         Attach to chat
@@ -914,6 +1275,27 @@ function ChatInterface({ tool }: { tool: Tool }) {
                         type="button"
                         onClick={() => {
                           setShowAttachMenu(false);
+                          imageInputRef.current?.click();
+                        }}
+                        className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                          <ImageIcon className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[var(--text-ink)]">
+                            Attach image
+                          </p>
+                          <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                            Read text, tables, or photos
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
                           fileInputRef.current?.click();
                         }}
                         className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
@@ -926,7 +1308,70 @@ function ChatInterface({ tool }: { tool: Tool }) {
                             Upload file
                           </p>
                           <p className="truncate text-[11.5px] text-[var(--text-muted)]">
-                            PDF, TXT, Markdown, CSV, JSON, or Image
+                            PDF, TXT, Markdown, CSV, JSON
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          setDrivePickerOpen(true);
+                        }}
+                        className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                          <HardDrive className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[var(--text-ink)]">
+                            Google Drive
+                          </p>
+                          <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                            Docs, Sheets, PDFs &amp; images
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          setGmailPickerOpen(true);
+                        }}
+                        className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                          <Mail className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[var(--text-ink)]">
+                            Gmail
+                          </p>
+                          <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                            Attach an email to read or reply
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          setCalendarPickerOpen(true);
+                        }}
+                        className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                          <Calendar className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[var(--text-ink)]">
+                            Google Calendar
+                          </p>
+                          <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                            Attach schedule or a meeting
                           </p>
                         </div>
                       </button>
@@ -947,7 +1392,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                             Google Docs
                           </p>
                           <p className="truncate text-[11.5px] text-[var(--text-muted)]">
-                            Pick a document from your Google Drive
+                            Quick pick recent Google Docs
                           </p>
                         </div>
                       </button>
@@ -956,7 +1401,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                 ) : null}
 
                 {showSettings ? (
-                  <div className="mb-2 flex flex-col gap-3.5 rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-4 shadow-lg">
+                  <div className="mb-2 flex max-h-[48dvh] flex-col gap-3.5 overflow-y-auto rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-3.5 shadow-lg sm:p-4">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[12px] font-semibold text-[var(--text-ink)]">
                         Chat settings
@@ -1024,9 +1469,9 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   <div
                     role="listbox"
                     aria-label="Prompt templates"
-                    className="mb-2 overflow-hidden rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl"
+                    className="mb-2 max-h-[45dvh] overflow-y-auto rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl"
                   >
-                    <div className="flex items-center justify-between border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/70 px-3.5 py-2">
+                    <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/95 px-3.5 py-2 backdrop-blur-xs">
                       <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                         {slashQuery ? `Templates matching "/${slashQuery}"` : "Prompt templates"}
                       </span>
@@ -1083,60 +1528,114 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   </div>
                 ) : null}
 
-                {/* Hidden file input for device attachments */}
+                {/* Hidden file inputs for device files & images */}
                 <input
                   ref={fileInputRef}
                   type="file"
                   multiple
-                  accept=".pdf,.txt,.md,.csv,.json,.js,.ts,.tsx,.jsx,.py,.html,.css,.xml,.yaml,.yml,.log,image/png,image/jpeg,image/webp,image/gif"
+                  accept=".pdf,.txt,.md,.csv,.json,.js,.ts,.tsx,.jsx,.py,.html,.css,.xml,.yaml,.yml,.log,image/*"
+                  onChange={(event) => void handleLocalFiles(event.target.files)}
+                  className="hidden"
+                />
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  multiple
+                  accept="image/*"
                   onChange={(event) => void handleLocalFiles(event.target.files)}
                   className="hidden"
                 />
 
                 <div
                   className={cn(
-                    "rounded-[26px] border bg-[var(--surface-card)] shadow-md shadow-black/5 transition-colors dark:shadow-black/25",
+                    "overflow-hidden rounded-[22px] border bg-[var(--surface-card)] shadow-md shadow-black/5 transition-colors dark:shadow-black/25 sm:rounded-[26px]",
                     "focus-within:border-[var(--text-muted)]",
                     overBudget ? "border-amber-500/50" : "border-[var(--surface-line-strong)]",
                   )}
                 >
-                  {/* Staged attachments strip */}
+                  {/* Staged attachments strip (single horizontal row on phones, wraps on sm+) */}
                   {attachments.length > 0 || attaching ? (
-                    <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--surface-line)] px-3.5 py-2">
-                      {attachments.map((att) => (
-                        <span
-                          key={att.id}
-                          className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] py-1 pr-1.5 pl-2.5 text-[12px] text-[var(--text-ink)]"
-                        >
-                          {att.kind === "image" ? (
-                            <ImageIcon className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />
-                          ) : (
-                            <FileText className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />
-                          )}
-                          <span className="max-w-[160px] truncate sm:max-w-[220px]">
-                            {att.name}
-                          </span>
-                          <span className="text-[11px] text-[var(--text-muted)]">
-                            {formatNumber(att.text.length)} ch
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAttachments((current) =>
-                                current.filter((item) => item.id !== att.id),
-                              )
-                            }
-                            aria-label={`Remove ${att.name}`}
-                            className="inline-flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)]"
+                    <div className="scrollbar-none flex flex-nowrap items-center gap-2 overflow-x-auto border-b border-[var(--surface-line)] px-3 py-2 sm:flex-wrap sm:px-3.5 sm:py-2.5">
+                      {attachments.map((att) =>
+                        att.kind === "image" && att.image ? (
+                          <div
+                            key={att.id}
+                            className="group relative flex shrink-0 items-center gap-2 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-1.5 pr-1.5 sm:pr-2"
                           >
-                            <X className="size-3" aria-hidden="true" />
-                          </button>
-                        </span>
-                      ))}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightboxImage({
+                                  src: att.image!.previewUrl,
+                                  name: att.name,
+                                })
+                              }
+                              aria-label={`Preview ${att.name}`}
+                              className="relative size-10 shrink-0 overflow-hidden rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] sm:size-12"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={att.image.previewUrl}
+                                alt={att.name}
+                                referrerPolicy="no-referrer"
+                                className="size-full object-cover"
+                              />
+                            </button>
+                            <div className="min-w-0 max-w-[110px] sm:max-w-[180px]">
+                              <p className="truncate text-[12px] font-medium text-[var(--text-ink)]">
+                                {att.name}
+                              </p>
+                              <p className="truncate text-[11px] tabular-nums text-[var(--text-muted)]">
+                                {att.image.width && att.image.height
+                                  ? `${att.image.width}×${att.image.height} · `
+                                  : ""}
+                                {formatBytesCompact(att.image.bytes)}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAttachments((current) =>
+                                  current.filter((item) => item.id !== att.id),
+                                )
+                              }
+                              aria-label={`Remove ${att.name}`}
+                              className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)]"
+                            >
+                              <X className="size-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span
+                            key={att.id}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] py-1 pr-1.5 pl-2.5 text-[12px] text-[var(--text-ink)]"
+                          >
+                            <AttachmentKindIcon kind={att.kind} />
+                            <span className="max-w-[130px] truncate sm:max-w-[220px]">
+                              {att.name}
+                            </span>
+                            <span className="text-[11px] tabular-nums text-[var(--text-muted)]">
+                              {formatNumber(att.text.length)} ch
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAttachments((current) =>
+                                  current.filter((item) => item.id !== att.id),
+                                )
+                              }
+                              aria-label={`Remove ${att.name}`}
+                              className="inline-flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)]"
+                            >
+                              <X className="size-3" aria-hidden="true" />
+                            </button>
+                          </span>
+                        ),
+                      )}
                       {attaching ? (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-1 text-[12px] text-[var(--text-muted)]">
+                        <span className="inline-flex shrink-0 items-center gap-1.5 px-2 py-1 text-[12px] text-[var(--text-muted)]">
                           <Loader2 className="size-3.5 animate-spin text-brand-500" aria-hidden="true" />
-                          <span>Reading file…</span>
+                          <span>Preparing…</span>
                         </span>
                       ) : null}
                     </div>
@@ -1154,9 +1653,10 @@ function ChatInterface({ tool }: { tool: Tool }) {
                     maxLength={AI_MAX_TURN_CHARS}
                     placeholder={
                       outputStyle === "docs"
-                        ? "Ask to write a document, or attach a PDF / Google Doc…"
-                        : "Ask anything — or attach a file / type / for templates"
+                        ? "Ask to write a document, or attach an image / file…"
+                        : "Ask anything — attach an image, file, or type /"
                     }
+                    onPaste={handlePaste}
                     onChange={(event) => {
                       const next = event.target.value;
                       setInput(next);
@@ -1204,83 +1704,102 @@ function ChatInterface({ tool }: { tool: Tool }) {
                       }
                     }}
                     // 16px on a phone for the iOS zoom reason; 15px from `sm` up.
-                    className="max-h-[216px] min-h-[52px] w-full resize-none rounded-none border-0 border-transparent bg-transparent px-4 pt-3.5 text-base leading-6 shadow-none hover:border-transparent focus:border-transparent focus:outline-none focus:ring-0 focus:ring-transparent focus:ring-offset-0 focus:shadow-none sm:text-[15px]"
+                    className="max-h-[216px] min-h-[48px] w-full resize-none rounded-none border-0 border-transparent bg-transparent px-3.5 pt-3 text-base leading-6 shadow-none hover:border-transparent focus:border-transparent focus:outline-none focus:ring-0 focus:ring-transparent focus:ring-offset-0 focus:shadow-none sm:min-h-[52px] sm:px-4 sm:pt-3.5 sm:text-[15px]"
                   />
 
-                  <div className="flex items-center gap-1 px-2.5 pb-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAttachMenu((current) => !current);
-                        setShowTemplates(false);
-                        setShowSettings(false);
-                      }}
-                      disabled={!ready || busy || attaching || overBudget}
-                      aria-expanded={showAttachMenu}
-                      aria-label="Attach file or Google Doc"
-                      title="Attach file or Google Doc"
-                      className={cn(
-                        "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-colors disabled:opacity-40 sm:h-8 sm:px-2.5",
-                        showAttachMenu || attachments.length > 0
-                          ? "bg-[var(--surface-line)] text-[var(--text-ink)]"
-                          : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
-                      )}
-                    >
-                      <Paperclip className="size-3.5" aria-hidden="true" />
-                      <span>Attach</span>
-                    </button>
+                  <div className="flex min-w-0 items-center justify-between gap-1 px-2 pb-2 sm:px-2.5 sm:pb-2.5">
+                    <div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          setShowTemplates(false);
+                          setShowSettings(false);
+                          imageInputRef.current?.click();
+                        }}
+                        disabled={!ready || busy || attaching || overBudget}
+                        aria-label="Attach image to read"
+                        title="Attach image to read (or paste / drag & drop)"
+                        className="inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:opacity-40 sm:h-8 sm:w-auto sm:px-2.5"
+                      >
+                        <ImageIcon className="size-[18px] text-brand-500 sm:size-3.5" aria-hidden="true" />
+                        <span className="hidden sm:inline">Image</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowTemplates((current) => !current);
-                        setShowAttachMenu(false);
-                        setShowSettings(false);
-                      }}
-                      disabled={!ready || busy || overBudget}
-                      aria-expanded={templateMenuOpen}
-                      aria-label={templateMenuOpen ? "Hide prompt templates" : "Show prompt templates"}
-                      title="Prompt templates (/)"
-                      className={cn(
-                        "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-colors disabled:opacity-40 sm:h-8 sm:px-2.5",
-                        templateMenuOpen
-                          ? "bg-[var(--text-ink)] text-[var(--surface-card)]"
-                          : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
-                      )}
-                    >
-                      <Sparkles className="size-3.5" aria-hidden="true" />
-                      <span className="hidden xs:inline sm:inline">Prompts</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu((current) => !current);
+                          setShowTemplates(false);
+                          setShowSettings(false);
+                        }}
+                        disabled={!ready || busy || attaching || overBudget}
+                        aria-expanded={showAttachMenu}
+                        aria-label="Attach file, Drive, Gmail, or Calendar"
+                        title="Attach file, Drive, Gmail, or Calendar"
+                        className={cn(
+                          "inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full text-[12px] font-medium transition-colors disabled:opacity-40 sm:h-8 sm:w-auto sm:px-2.5",
+                          showAttachMenu || attachments.length > 0
+                            ? "bg-[var(--surface-line)] text-[var(--text-ink)]"
+                            : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                        )}
+                      >
+                        <Paperclip className="size-[18px] sm:size-3.5" aria-hidden="true" />
+                        <span className="hidden sm:inline">Attach</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowSettings((current) => !current);
-                        setShowAttachMenu(false);
-                        setShowTemplates(false);
-                      }}
-                      aria-expanded={showSettings}
-                      aria-label={showSettings ? "Hide settings" : "Show settings"}
-                      title={showSettings ? "Hide settings" : "Persona and creativity"}
-                      className={cn(
-                        "grid size-10 shrink-0 place-items-center rounded-full transition-colors sm:size-8",
-                        showSettings
-                          ? "bg-[var(--surface-line)] text-[var(--text-ink)]"
-                          : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
-                      )}
-                    >
-                      <Settings2 className="size-[18px]" aria-hidden="true" />
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTemplates((current) => !current);
+                          setShowAttachMenu(false);
+                          setShowSettings(false);
+                        }}
+                        disabled={!ready || busy || overBudget}
+                        aria-expanded={templateMenuOpen}
+                        aria-label={templateMenuOpen ? "Hide prompt templates" : "Show prompt templates"}
+                        title="Prompt templates (/)"
+                        className={cn(
+                          "inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full text-[12px] font-medium transition-colors disabled:opacity-40 sm:h-8 sm:w-auto sm:px-2.5",
+                          templateMenuOpen
+                            ? "bg-[var(--text-ink)] text-[var(--surface-card)]"
+                            : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                        )}
+                      >
+                        <Sparkles className="size-[18px] sm:size-3.5" aria-hidden="true" />
+                        <span className="hidden sm:inline">Prompts</span>
+                      </button>
 
-                    <span className="hidden min-w-0 truncate pl-1 text-[12px] text-[var(--text-muted)] md:inline">
-                      {hasCustomSettings
-                        ? `${persona.trim() ? "Custom persona · " : ""}Creativity ${temperature.toFixed(1)}`
-                        : outputStyle === "docs"
-                          ? "Docs style output"
-                          : "Standard chat"}
-                    </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSettings((current) => !current);
+                          setShowAttachMenu(false);
+                          setShowTemplates(false);
+                        }}
+                        aria-expanded={showSettings}
+                        aria-label={showSettings ? "Hide settings" : "Show settings"}
+                        title={showSettings ? "Hide settings" : "Persona and creativity"}
+                        className={cn(
+                          "grid size-10 shrink-0 place-items-center rounded-full transition-colors sm:size-8",
+                          showSettings
+                            ? "bg-[var(--surface-line)] text-[var(--text-ink)]"
+                            : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                        )}
+                      >
+                        <Settings2 className="size-[18px]" aria-hidden="true" />
+                      </button>
 
-                    <div className="ml-auto flex items-center gap-1">
+                      <span className="hidden min-w-0 truncate pl-1 text-[12px] text-[var(--text-muted)] md:inline">
+                        {hasCustomSettings
+                          ? `${persona.trim() ? "Custom persona · " : ""}Creativity ${temperature.toFixed(1)}`
+                          : outputStyle === "docs"
+                            ? "Docs style output"
+                            : "Standard chat"}
+                      </span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
                       {input.length > 0 ? (
                         <span
                           className={cn(
@@ -1295,7 +1814,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                       ) : null}
 
                       {messages.length > 0 ? (
-                        <>
+                        <div className="hidden sm:flex sm:items-center sm:gap-1">
                           <IconAction
                             label="Regenerate the last reply"
                             onClick={onRegenerate}
@@ -1308,7 +1827,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                             disabled={busy}
                             icon={<Trash2 className="size-4" aria-hidden="true" />}
                           />
-                        </>
+                        </div>
                       ) : null}
 
                       {busy ? (
@@ -1368,6 +1887,105 @@ function ChatInterface({ tool }: { tool: Tool }) {
           toast.success("Google Doc attached", `${name} added to your message.`);
         }}
       />
+
+      {/* Attach file from Google Drive Dialog */}
+      <GoogleDrivePickerDialog
+        open={drivePickerOpen}
+        onClose={() => setDrivePickerOpen(false)}
+        onSelectDriveFile={(selected) => {
+          addAttachment({
+            name: selected.name,
+            kind: selected.kind,
+            text: selected.text,
+            ...(selected.image ? { image: selected.image } : {}),
+          });
+          if (selected.kind === "image") {
+            toast.success("Drive image attached", `${selected.name} ready for AI to read.`);
+          } else if (selected.kind === "pdf" && selected.pageCount) {
+            toast.success(
+              "Drive PDF attached",
+              `${selected.name} (${selected.pageCount} pages read locally).`,
+            );
+          } else {
+            toast.success("Google Drive file attached", `${selected.name} added to your message.`);
+          }
+        }}
+      />
+
+      {/* Attach email from Gmail Dialog */}
+      <GmailPickerDialog
+        open={gmailPickerOpen}
+        onClose={() => setGmailPickerOpen(false)}
+        onSelectEmail={({ name, text }) => {
+          addAttachment({
+            name,
+            kind: "gmail",
+            text,
+          });
+          toast.success("Gmail email attached", `${name} added to your message.`);
+        }}
+      />
+
+      {/* Attach schedule or event from Google Calendar Dialog */}
+      <GoogleCalendarPickerDialog
+        open={calendarPickerOpen}
+        onClose={() => setCalendarPickerOpen(false)}
+        onSelectCalendar={({ name, text }) => {
+          addAttachment({
+            name,
+            kind: "calendar",
+            text,
+          });
+          toast.success("Google Calendar attached", `${name} added to your message.`);
+        }}
+      />
+
+      {/* Quick Create Google Calendar Event Dialog */}
+      <CalendarQuickEventDialog
+        open={Boolean(calendarTarget)}
+        onClose={() => setCalendarTarget(null)}
+        defaultTitle={calendarTarget?.title ?? "Scheduled Event"}
+        defaultDescription={calendarTarget?.content ?? ""}
+      />
+
+      {/* Full-size attached image preview lightbox */}
+      {lightboxImage ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Image preview: ${lightboxImage.name}`}
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="relative flex max-h-[90vh] max-w-[92vw] flex-col overflow-hidden rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--surface-line)] px-4 py-2.5">
+              <span className="truncate text-[13px] font-medium text-[var(--text-ink)]">
+                {lightboxImage.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                aria-label="Close image preview"
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[var(--surface-canvas)] p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={lightboxImage.src}
+                alt={lightboxImage.name}
+                referrerPolicy="no-referrer"
+                className="max-h-[78vh] max-w-[86vw] rounded-lg object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </ToolShell>
   );
 }
@@ -1406,6 +2024,7 @@ function AssistantMessage({
   failed,
   onRegenerate,
   onSaveToGoogleDocs,
+  onAddToCalendar,
 }: {
   content: string;
   style: OutputStyle;
@@ -1414,6 +2033,7 @@ function AssistantMessage({
   failed?: string;
   onRegenerate?: () => void;
   onSaveToGoogleDocs: (title: string, content: string) => void;
+  onAddToCalendar: (title: string, content: string) => void;
 }) {
   const empty = content.length === 0;
   const isDocs = style === "docs";
@@ -1455,10 +2075,10 @@ function AssistantMessage({
     return (
       <article className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] shadow-sm">
         {/* Clean Document Header Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/55 px-4 py-2.5 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="flex flex-col gap-2.5 border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/55 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <FileText className="size-4 shrink-0 text-brand-500" aria-hidden="true" />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] font-semibold text-[var(--text-ink)]">
                 {empty ? "New Document" : docTitle}
               </p>
@@ -1475,11 +2095,11 @@ function AssistantMessage({
           </div>
 
           {!streaming && !empty ? (
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex w-full shrink-0 items-center gap-1.5 sm:w-auto">
               <button
                 type="button"
                 onClick={() => downloadAsDocFile(docTitle, content)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)] sm:h-8"
+                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)] sm:h-8 sm:flex-initial"
               >
                 <Download className="size-3.5 text-[var(--text-muted)]" aria-hidden="true" />
                 <span>.doc</span>
@@ -1487,21 +2107,21 @@ function AssistantMessage({
               <button
                 type="button"
                 onClick={() => onSaveToGoogleDocs(docTitle, content)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-500 px-3 text-[12px] font-medium text-white transition-colors hover:bg-brand-600 sm:h-8"
+                className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 text-[12px] font-medium text-white transition-colors hover:bg-brand-600 sm:h-8 sm:flex-initial"
               >
                 <FileText className="size-3.5" aria-hidden="true" />
-                <span>Google Docs</span>
+                <span className="truncate">Google Docs</span>
               </button>
             </div>
           ) : null}
         </div>
 
         {/* Document Page Body */}
-        <div className="min-w-0 max-w-full px-4 py-5 sm:px-8 sm:py-7">{body}</div>
+        <div className="min-w-0 max-w-full px-3.5 py-4 sm:px-8 sm:py-7">{body}</div>
 
         {/* Document Footer Actions */}
         {!streaming && !empty ? (
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--surface-line)] bg-[var(--surface-card-2)]/35 px-4 py-2 sm:px-6">
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--surface-line)] bg-[var(--surface-card-2)]/35 px-3.5 py-2 sm:px-6">
             <CopyButton
               value={content}
               label="Copy text"
@@ -1509,6 +2129,14 @@ function AssistantMessage({
               size="sm"
               variant="ghost"
             />
+            <button
+              type="button"
+              onClick={() => onAddToCalendar(docTitle, content)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:h-8"
+            >
+              <CalendarPlus className="size-3.5 text-brand-500" aria-hidden="true" />
+              <span>Add to Calendar</span>
+            </button>
             {onRegenerate ? (
               <button
                 type="button"
@@ -1544,6 +2172,14 @@ function AssistantMessage({
           >
             <FileText className="size-3.5 text-brand-500" aria-hidden="true" />
             <span>Save to Docs</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onAddToCalendar(docTitle, content)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:h-8"
+          >
+            <CalendarPlus className="size-3.5 text-brand-500" aria-hidden="true" />
+            <span>Add to Calendar</span>
           </button>
           {onRegenerate ? (
             <button

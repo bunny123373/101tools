@@ -267,6 +267,12 @@ export const AI_MAX_STREAM_CHARS = 96_000;
 export const AI_MAX_BODY_BYTES = 512 * 1024;
 /** Hard ceiling on a single decoded image, before base64 is re-encoded. */
 export const AI_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+/** Hard ceiling on a single image attached directly to an AI Chat message. */
+export const AI_MAX_CHAT_IMAGE_BYTES = 4 * 1024 * 1024;
+/** Maximum images attached to a single AI Chat user message. */
+export const AI_MAX_CHAT_IMAGES = 3;
+/** Maximum images retained across a streaming chat request. */
+export const AI_MAX_STREAM_IMAGES_TOTAL = 6;
 /** Hard ceiling on a PDF uploaded for a chat. */
 export const AI_MAX_PDF_BYTES = 25 * 1024 * 1024;
 
@@ -276,6 +282,7 @@ export const AI_MAX_PDF_BYTES = 25 * 1024 * 1024;
  * a little slack for the JSON envelope around it.
  */
 export const AI_MAX_IMAGE_BODY_BYTES = Math.ceil(AI_MAX_IMAGE_BYTES * 1.4) + 64 * 1024;
+export const AI_MAX_STREAM_MULTIMODAL_BODY_BYTES = 18 * 1024 * 1024;
 export const AI_MAX_PDF_BODY_BYTES = Math.ceil(AI_MAX_PDF_BYTES * 1.4) + 64 * 1024;
 
 /** Only these image types are ever forwarded to a provider. */
@@ -472,10 +479,20 @@ export const chatRequestSchema = z
 
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 
+export const chatImageSchema = z.strictObject({
+  mime: z.enum(AI_ALLOWED_IMAGE_MIME),
+  /** Raw base64 (no `data:` prefix). */
+  base64: z.string().min(16).max(Math.ceil(AI_MAX_CHAT_IMAGE_BYTES * 1.4)),
+  /** Optional display filename for labelling the attachment. */
+  name: optionalBoundedText(160),
+});
+export type ChatImagePayload = z.infer<typeof chatImageSchema>;
+
 /** A message in the transcript. `system` turns are added by the server, never sent. */
 export const streamMessageSchema = z.strictObject({
   role: z.enum(["user", "assistant"]),
   content: boundedText(AI_MAX_TURN_CHARS),
+  images: z.array(chatImageSchema).max(AI_MAX_CHAT_IMAGES).optional(),
 });
 export type StreamMessage = z.infer<typeof streamMessageSchema>;
 
@@ -514,9 +531,15 @@ export const streamChatRequestSchema = z
   .superRefine(validateStreamRequest);
 export type StreamChatRequest = z.infer<typeof streamChatRequestSchema>;
 
-/** Enforces the conversation budgets and the opening turn. */
+/** Enforces the conversation budgets, image limits and the opening turn. */
 function validateStreamRequest(
-  value: { messages: readonly { role: string; content: string }[] },
+  value: {
+    messages: readonly {
+      role: string;
+      content: string;
+      images?: readonly ChatImagePayload[];
+    }[];
+  },
   ctx: z.RefinementCtx,
 ): void {
   const total = value.messages.reduce((sum, turn) => sum + turn.content.length, 0);
@@ -532,6 +555,38 @@ function validateStreamRequest(
       code: "custom",
       path: ["messages"],
       message: "A conversation must start with your message.",
+    });
+  }
+
+  let totalImages = 0;
+  value.messages.forEach((turn, messageIndex) => {
+    if (!turn.images || turn.images.length === 0) return;
+    if (turn.role !== "user") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["messages", messageIndex, "images"],
+        message: "Only user messages can include attached images.",
+      });
+      return;
+    }
+    totalImages += turn.images.length;
+    turn.images.forEach((image, imageIndex) => {
+      const bytes = base64ByteLength(image.base64);
+      if (bytes > AI_MAX_CHAT_IMAGE_BYTES) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["messages", messageIndex, "images", imageIndex, "base64"],
+          message: `Attached images must be ${Math.round(AI_MAX_CHAT_IMAGE_BYTES / (1024 * 1024))} MB or smaller.`,
+        });
+      }
+    });
+  });
+
+  if (totalImages > AI_MAX_STREAM_IMAGES_TOTAL) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["messages"],
+      message: `At most ${AI_MAX_STREAM_IMAGES_TOTAL} images can be sent in a single conversation request.`,
     });
   }
 }
@@ -833,7 +888,10 @@ export function extensionForMime(mime: string): string {
 export function parseDataUrl(
   value: string,
 ): { mime: string; base64: string } | null {
-  const match = /^data:([a-z]+\/[a-z0-9.+-]+);base64,(.+)$/is.exec(value);
-  if (!match || !match[1] || !match[2]) return null;
-  return { mime: match[1].toLowerCase(), base64: match[2] };
+  const match = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+)?(?:;[^;,]*)*;base64,(.+)$/is.exec(
+    value.trim(),
+  );
+  if (!match || !match[2]) return null;
+  const mime = (match[1] ?? "application/octet-stream").toLowerCase();
+  return { mime, base64: match[2] };
 }

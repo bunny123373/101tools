@@ -22,8 +22,10 @@
 
 import { z, type ZodType } from "zod";
 import {
+  AI_ALLOWED_IMAGE_MIME,
   AI_ERROR_CODES,
   AI_ERROR_MESSAGES,
+  AI_MAX_CHAT_IMAGE_BYTES,
   AI_PDF_TRANSPORT_CHARS,
   aiErrorResponseSchema,
   chatResponseSchema,
@@ -31,7 +33,9 @@ import {
   pdfResponseSchema,
   statusResponseSchema,
   visionResponseSchema,
+  base64ByteLength,
   parseDataUrl,
+  type AiAllowedImageMime,
   type AiErrorCode,
   type AiImageTask,
   type AiOptions,
@@ -43,7 +47,6 @@ import {
   type PdfResponse,
   type VisionResponse,
 } from "@/lib/ai/schemas";
-import { readAsDataURL } from "@/lib/utils/files";
 
 /** A failure the UI can render without leaking anything internal. */
 export class AiRequestError extends Error {
@@ -380,7 +383,7 @@ export async function runPdf(input: PdfRequestInput): Promise<PdfResponse> {
     // Clamped to the transport ceiling; the workspace says so in the interface
     // when a document is long enough for the clamp to bite.
     ...(input.text ? { text: input.text.slice(0, AI_PDF_TRANSPORT_CHARS) } : {}),
-    ...(input.file ? { fileBase64: await readAsDataURL(input.file) } : {}),
+    ...(input.file ? { fileBase64: await readBlobAsDataUrl(input.file) } : {}),
   });
   return parseOrFail(pdfResponseSchema, payload);
 }
@@ -389,9 +392,19 @@ export async function runPdf(input: PdfRequestInput): Promise<PdfResponse> {
 /*  Streaming chat                                                     */
 /* ------------------------------------------------------------------ */
 
+export interface StreamChatImageInput {
+  mime: AiAllowedImageMime;
+  base64: string;
+  name?: string;
+}
+
 export interface StreamChatInput {
   /** The transcript so far, oldest first, starting with a user turn. */
-  messages: { role: "user" | "assistant"; content: string }[];
+  messages: {
+    role: "user" | "assistant";
+    content: string;
+    images?: StreamChatImageInput[];
+  }[];
   system?: string;
   temperature?: number;
   /**
@@ -528,9 +541,69 @@ function safeJson(value: string): unknown {
   }
 }
 
+/** Reads any Blob/File into a genuine `data:<mime>;base64,...` string using FileReader. */
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Could not read file as a data URL."));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read file."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** Sniffs PNG, JPEG, GIF, or WebP from leading magic bytes when file.type is empty/generic. */
+async function sniffImageMime(file: Blob): Promise<AiAllowedImageMime | null> {
+  try {
+    const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+    if (
+      head.length >= 8 &&
+      head[0] === 0x89 &&
+      head[1] === 0x50 &&
+      head[2] === 0x4e &&
+      head[3] === 0x47
+    ) {
+      return "image/png";
+    }
+    if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) {
+      return "image/jpeg";
+    }
+    if (
+      head.length >= 6 &&
+      head[0] === 0x47 &&
+      head[1] === 0x49 &&
+      head[2] === 0x46 &&
+      head[3] === 0x38
+    ) {
+      return "image/gif";
+    }
+    if (
+      head.length >= 12 &&
+      head[0] === 0x52 &&
+      head[1] === 0x49 &&
+      head[2] === 0x46 &&
+      head[3] === 0x46 &&
+      head[8] === 0x57 &&
+      head[9] === 0x45 &&
+      head[10] === 0x42 &&
+      head[11] === 0x50
+    ) {
+      return "image/webp";
+    }
+  } catch {
+    // Fall back to declared MIME or canvas conversion.
+  }
+  return null;
+}
+
 /** Reads a picked image into the `{ mime, base64 }` shape the routes expect. */
 async function encodeImage(file: File): Promise<{ mime: string; base64: string }> {
-  const dataUrl = await readAsDataURL(file);
+  const dataUrl = await readBlobAsDataUrl(file);
   const parsed = parseDataUrl(dataUrl);
   if (!parsed) {
     throw new AiRequestError(
@@ -538,5 +611,144 @@ async function encodeImage(file: File): Promise<{ mime: string; base64: string }
       "That image could not be read. Try a different file.",
     );
   }
-  return { mime: parsed.mime, base64: parsed.base64 };
+  const sniffed = await sniffImageMime(file);
+  const mime = isAllowedChatMime(parsed.mime) ? parsed.mime : (sniffed ?? parsed.mime);
+  return { mime, base64: parsed.base64 };
 }
+
+export interface PreparedChatImage {
+  mime: AiAllowedImageMime;
+  base64: string;
+  previewUrl: string;
+  width?: number;
+  height?: number;
+  bytes: number;
+}
+
+const MAX_DIRECT_CHAT_IMAGE_BYTES = 2.5 * 1024 * 1024;
+const MAX_CHAT_IMAGE_EDGE = 2048;
+
+function isAllowedChatMime(mime: string): mime is AiAllowedImageMime {
+  return (AI_ALLOWED_IMAGE_MIME as readonly string[]).includes(mime);
+}
+
+function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(img);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Image could not be decoded in this browser."));
+    };
+    img.src = objectUrl;
+  });
+}
+
+/**
+ * Prepares a user-selected, dropped, or pasted image for multimodal AI Chat:
+ * - Reads files with FileReader and sniffs magic bytes so Android/mobile picks
+ *   with missing MIME types still work cleanly.
+ * - Preserves PNG/JPEG/WEBP/GIF files under 2.5 MB directly (no re-encoding).
+ * - Automatically converts oversized camera photos or unsupported browser-decodable
+ *   formats (e.g. BMP/AVIF/SVG) onto a canvas up to 2048px so text stays crisp for
+ *   OCR while remaining safely under the 4 MB API payload ceiling.
+ */
+export async function prepareChatImage(file: File): Promise<PreparedChatImage> {
+  const [dataUrl, sniffedMime] = await Promise.all([
+    readBlobAsDataUrl(file),
+    sniffImageMime(file),
+  ]);
+  const parsed = parseDataUrl(dataUrl);
+  if (!parsed) {
+    throw new AiRequestError(
+      "bad_request",
+      "That image could not be read. Try a PNG, JPEG, WebP, or GIF image.",
+    );
+  }
+
+  const resolvedMime = sniffedMime ?? (isAllowedChatMime(parsed.mime) ? parsed.mime : null);
+
+  let width: number | undefined;
+  let height: number | undefined;
+  let decodedImg: HTMLImageElement | null = null;
+  try {
+    decodedImg = await loadImageFromBlob(file);
+    width = decodedImg.naturalWidth || undefined;
+    height = decodedImg.naturalHeight || undefined;
+  } catch {
+    decodedImg = null;
+  }
+
+  const rawBytes = base64ByteLength(parsed.base64);
+  if (resolvedMime && rawBytes > 0 && rawBytes <= MAX_DIRECT_CHAT_IMAGE_BYTES) {
+    return {
+      mime: resolvedMime,
+      base64: parsed.base64,
+      previewUrl: `data:${resolvedMime};base64,${parsed.base64}`,
+      width,
+      height,
+      bytes: rawBytes,
+    };
+  }
+
+  if (!decodedImg || !decodedImg.naturalWidth || !decodedImg.naturalHeight) {
+    if (resolvedMime && rawBytes > 0 && rawBytes <= AI_MAX_CHAT_IMAGE_BYTES) {
+      return {
+        mime: resolvedMime,
+        base64: parsed.base64,
+        previewUrl: `data:${resolvedMime};base64,${parsed.base64}`,
+        bytes: rawBytes,
+      };
+    }
+    throw new AiRequestError(
+      "bad_request",
+      "Could not process that image format. Try saving it as PNG or JPEG.",
+    );
+  }
+
+  const longest = Math.max(decodedImg.naturalWidth, decodedImg.naturalHeight);
+  const scale = longest > MAX_CHAT_IMAGE_EDGE ? MAX_CHAT_IMAGE_EDGE / longest : 1;
+  const targetWidth = Math.max(1, Math.round(decodedImg.naturalWidth * scale));
+  const targetHeight = Math.max(1, Math.round(decodedImg.naturalHeight * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new AiRequestError("bad_request", "Could not prepare that image in this browser.");
+  }
+
+  // Fill with white before drawing so transparent PNG/WebP images convert cleanly to JPEG.
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, targetWidth, targetHeight);
+  ctx.drawImage(decodedImg, 0, 0, targetWidth, targetHeight);
+
+  const qualities = [0.88, 0.78, 0.65];
+  for (const quality of qualities) {
+    const encoded = canvas.toDataURL("image/jpeg", quality);
+    const reparsed = parseDataUrl(encoded);
+    if (!reparsed) continue;
+    const bytes = base64ByteLength(reparsed.base64);
+    if (bytes > 0 && bytes <= AI_MAX_CHAT_IMAGE_BYTES) {
+      return {
+        mime: "image/jpeg",
+        base64: reparsed.base64,
+        previewUrl: encoded,
+        width: targetWidth,
+        height: targetHeight,
+        bytes,
+      };
+    }
+  }
+
+  throw new AiRequestError(
+    "bad_request",
+    `That image is still over ${Math.round(AI_MAX_CHAT_IMAGE_BYTES / (1024 * 1024))} MB after resizing. Try a smaller image.`,
+  );
+}
+

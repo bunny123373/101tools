@@ -1,7 +1,8 @@
 import "server-only";
 
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
-import { redactCredentials } from "./provider";
+import { AiError, redactCredentials } from "./provider";
+import type { AiErrorCode } from "./schemas";
 import type { StreamChatMessage } from "./stream";
 
 export const GEMINI_ASSISTANT_MODEL = "gemini-4-hydrogen";
@@ -32,7 +33,7 @@ function extractStatus(error: unknown): number | null {
 }
 
 function classifyGeminiError(error: unknown): {
-  code: string;
+  code: AiErrorCode;
   message: string;
   retryable: boolean;
 } {
@@ -148,15 +149,36 @@ export function streamGeminiChat(
       try {
         const ai = getGeminiClient();
         const contents = turns
-          .filter((turn) => turn.role !== "system" && turn.content.trim().length > 0)
-          .map((turn) => ({
-            role: turn.role === "assistant" ? "model" : "user",
-            parts: [{ text: turn.content }],
-          }));
+          .filter(
+            (turn) =>
+              turn.role !== "system" &&
+              (turn.content.trim().length > 0 || (turn.images && turn.images.length > 0)),
+          )
+          .map((turn) => {
+            const parts: Array<
+              { text: string } | { inlineData: { mimeType: string; data: string } }
+            > = [];
+            if (turn.role === "user" && turn.images && turn.images.length > 0) {
+              for (const image of turn.images) {
+                parts.push({
+                  inlineData: {
+                    mimeType: image.mime,
+                    data: image.base64,
+                  },
+                });
+              }
+            }
+            if (turn.content.trim().length > 0) {
+              parts.push({ text: turn.content });
+            }
+            return {
+              role: turn.role === "assistant" ? "model" : "user",
+              parts,
+            };
+          });
 
         const modelAttempts: { model: string; useLowThinking: boolean }[] = [
           { model: GEMINI_ASSISTANT_MODEL, useLowThinking: true },
-          { model: "gemini-3.5-flash-lite", useLowThinking: false },
           { model: GEMINI_FALLBACK_MODEL, useLowThinking: false },
         ];
 
@@ -237,3 +259,83 @@ export function streamGeminiChat(
     },
   });
 }
+
+/**
+ * One-shot multimodal image analysis using Gemini (`gemini-4-hydrogen`, with
+ * automatic fallback to `gemini-3.1-flash-lite`). Used by `/api/ai/vision`
+ * when `GEMINI_API_KEY` is configured.
+ */
+export async function runGeminiVision(params: {
+  systemInstruction: string;
+  prompt: string;
+  mime: string;
+  base64: string;
+  maxOutputTokens?: number;
+}): Promise<{ text: string; model: string }> {
+  const ai = getGeminiClient();
+  const modelAttempts: { model: string; useLowThinking: boolean }[] = [
+    { model: GEMINI_ASSISTANT_MODEL, useLowThinking: true },
+    { model: GEMINI_FALLBACK_MODEL, useLowThinking: false },
+  ];
+
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < modelAttempts.length; attempt += 1) {
+    const target = modelAttempts[attempt]!;
+    try {
+      const response = await ai.models.generateContent({
+        model: target.model,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                inlineData: {
+                  mimeType: params.mime,
+                  data: params.base64,
+                },
+              },
+              { text: params.prompt },
+            ],
+          },
+        ],
+        config: {
+          systemInstruction: params.systemInstruction,
+          ...(params.maxOutputTokens ? { maxOutputTokens: params.maxOutputTokens } : {}),
+          ...(target.useLowThinking
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+            : {}),
+        },
+      });
+
+      const text = response.text?.trim() ?? "";
+      if (text.length > 0) {
+        return { text, model: target.model };
+      }
+      throw new AiError("upstream", { detail: "Gemini vision returned an empty response" });
+    } catch (error) {
+      lastError = error;
+      if (error instanceof AiError) {
+        if (attempt >= modelAttempts.length - 1) throw error;
+        continue;
+      }
+      const classified = classifyGeminiError(error);
+      if (!classified.retryable || attempt >= modelAttempts.length - 1) {
+        const status = extractStatus(error);
+        const raw = error instanceof Error ? error.message : String(error ?? "");
+        console.error(
+          "[gemini-vision]",
+          status ?? "unknown",
+          redactCredentials(raw).slice(0, 240),
+        );
+        throw new AiError(classified.code, { detail: classified.message, cause: error });
+      }
+      await sleep(attempt === 0 ? 150 : 500);
+    }
+  }
+
+  throw lastError instanceof AiError
+    ? lastError
+    : new AiError("upstream", { detail: "Gemini vision failed", cause: lastError });
+}
+
