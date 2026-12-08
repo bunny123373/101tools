@@ -12,29 +12,79 @@ import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
   getCachedAccessToken,
-  googleProvider,
+  getCachedGmailAccessToken,
+  googleAuthProvider,
+  googleDriveProvider,
+  googleGmailProvider,
   setCachedAccessToken,
+  setCachedGmailAccessToken,
 } from "@/lib/firebase/client";
 import { ensureUserProfile, syncUserFavorites } from "@/lib/firebase/db";
 import { getFavorites, setFavorites, STORAGE_KEYS, subscribeStore } from "@/lib/user/store";
 import { toast } from "@/lib/utils/toast";
 
+interface SignInOptions {
+  withDrive?: boolean;
+  withGmail?: boolean;
+}
+
 interface FirebaseContextValue {
   user: User | null;
   accessToken: string | null;
+  gmailAccessToken: string | null;
   authReady: boolean;
   isAdmin: boolean;
   signingIn: boolean;
-  signIn: () => Promise<{ user: User; accessToken: string | null } | null>;
+  signIn: (options?: SignInOptions) => Promise<{ user: User; accessToken: string | null } | null>;
   clearAccessToken: () => void;
+  clearGmailAccessToken: () => void;
   logOut: () => Promise<void>;
 }
 
 const FirebaseContext = React.createContext<FirebaseContextValue | null>(null);
 
+function describeAuthError(error: unknown): { silent?: boolean; title: string; detail: string } {
+  const code = (error as { code?: string })?.code ?? "";
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+    return { silent: true, title: "", detail: "" };
+  }
+  if (code === "auth/popup-blocked") {
+    return {
+      title: "Popup blocked",
+      detail: "Please allow popups for this site in your browser settings and try again.",
+    };
+  }
+  if (code === "auth/unauthorized-domain") {
+    const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
+    return {
+      title: "Domain not authorized",
+      detail: `Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`,
+    };
+  }
+  if (code === "auth/operation-not-allowed") {
+    return {
+      title: "Google Sign-In disabled",
+      detail: "Enable Google as a sign-in provider in Firebase Authentication.",
+    };
+  }
+  if (code === "auth/network-request-failed") {
+    return {
+      title: "Network error",
+      detail: "Could not reach Google Sign-In. Check your connection and try again.",
+    };
+  }
+  return {
+    title: "Sign-in failed",
+    detail: code
+      ? `Google sign-in could not complete (${code}). Please try again.`
+      : "Please allow popups and try again.",
+  };
+}
+
 export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = React.useState<User | null>(null);
   const [accessToken, setAccessToken] = React.useState<string | null>(null);
+  const [gmailAccessToken, setGmailAccessToken] = React.useState<string | null>(null);
   const [authReady, setAuthReady] = React.useState(false);
   const [signingIn, setSigningIn] = React.useState(false);
   const isSigningInRef = React.useRef(false);
@@ -45,16 +95,25 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       if (nextUser) {
-        const cached = getCachedAccessToken();
-        if (cached) {
-          setAccessToken(cached);
+        const cachedDrive = getCachedAccessToken();
+        const cachedGmail = getCachedGmailAccessToken();
+        if (cachedDrive) {
+          setAccessToken(cachedDrive);
         } else if (!isSigningInRef.current) {
           setCachedAccessToken(null);
           setAccessToken(null);
         }
+        if (cachedGmail) {
+          setGmailAccessToken(cachedGmail);
+        } else if (!isSigningInRef.current) {
+          setCachedGmailAccessToken(null);
+          setGmailAccessToken(null);
+        }
       } else {
         setCachedAccessToken(null);
         setAccessToken(null);
+        setCachedGmailAccessToken(null);
+        setGmailAccessToken(null);
       }
       setAuthReady(true);
     });
@@ -118,41 +177,66 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     };
   }, [authReady, user]);
 
-  const signIn = React.useCallback(async (): Promise<{
-    user: User;
-    accessToken: string | null;
-  } | null> => {
-    if (signingIn) return null;
-    setSigningIn(true);
-    isSigningInRef.current = true;
-    try {
-      const result = await signInWithPopup(auth, googleProvider);
-      const credential = GoogleAuthProvider.credentialFromResult(result);
-      const token = credential?.accessToken ?? null;
-      setCachedAccessToken(token);
-      setAccessToken(token);
-      toast.success(
-        "Signed in",
-        token
-          ? `Google Drive & cloud sync active for ${result.user.email ?? "your account"}.`
-          : `Cloud sync active for ${result.user.email ?? "your account"}.`,
-      );
-      return { user: result.user, accessToken: token };
-    } catch (error) {
-      const code = (error as { code?: string })?.code;
-      if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
-        toast.error("Sign-in failed", "Please allow popups and try again.");
+  const signIn = React.useCallback(
+    async (
+      options?: SignInOptions,
+    ): Promise<{
+      user: User;
+      accessToken: string | null;
+    } | null> => {
+      if (signingIn) return null;
+      setSigningIn(true);
+      isSigningInRef.current = true;
+      const provider = options?.withGmail
+        ? googleGmailProvider
+        : options?.withDrive
+          ? googleDriveProvider
+          : googleAuthProvider;
+      try {
+        const result = await signInWithPopup(auth, provider);
+        const credential = GoogleAuthProvider.credentialFromResult(result);
+        const token =
+          options?.withDrive || options?.withGmail ? (credential?.accessToken ?? null) : null;
+        if (options?.withDrive && token) {
+          setCachedAccessToken(token);
+          setAccessToken(token);
+        }
+        if (options?.withGmail && token) {
+          setCachedGmailAccessToken(token);
+          setGmailAccessToken(token);
+        }
+        toast.success(
+          "Signed in",
+          options?.withGmail && token
+            ? `Gmail connected for ${result.user.email ?? "your account"}.`
+            : options?.withDrive && token
+              ? `Google Drive & cloud sync active for ${result.user.email ?? "your account"}.`
+              : `Signed in as ${result.user.email ?? "your Google account"}.`,
+        );
+        return { user: result.user, accessToken: token };
+      } catch (error) {
+        console.error("Google Sign-In error:", error);
+        const described = describeAuthError(error);
+        if (!described.silent) {
+          toast.error(described.title, described.detail);
+        }
+        return null;
+      } finally {
+        isSigningInRef.current = false;
+        setSigningIn(false);
       }
-      return null;
-    } finally {
-      isSigningInRef.current = false;
-      setSigningIn(false);
-    }
-  }, [signingIn]);
+    },
+    [signingIn],
+  );
 
   const clearAccessToken = React.useCallback(() => {
     setCachedAccessToken(null);
     setAccessToken(null);
+  }, []);
+
+  const clearGmailAccessToken = React.useCallback(() => {
+    setCachedGmailAccessToken(null);
+    setGmailAccessToken(null);
   }, []);
 
   const logOut = React.useCallback(async () => {
@@ -160,6 +244,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       await signOut(auth);
       setCachedAccessToken(null);
       setAccessToken(null);
+      setCachedGmailAccessToken(null);
+      setGmailAccessToken(null);
       toast.info("Signed out", "Local tools and data remain available on this device.");
     } catch {
       toast.error("Sign-out failed", "Please try again.");
@@ -174,14 +260,27 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     () => ({
       user,
       accessToken,
+      gmailAccessToken,
       authReady,
       isAdmin,
       signingIn,
       signIn,
       clearAccessToken,
+      clearGmailAccessToken,
       logOut,
     }),
-    [user, accessToken, authReady, isAdmin, signingIn, signIn, clearAccessToken, logOut],
+    [
+      user,
+      accessToken,
+      gmailAccessToken,
+      authReady,
+      isAdmin,
+      signingIn,
+      signIn,
+      clearAccessToken,
+      clearGmailAccessToken,
+      logOut,
+    ],
   );
 
   return (

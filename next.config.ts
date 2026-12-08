@@ -47,6 +47,11 @@ const nextConfig: NextConfig = {
           { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
         ],
       });
+    } else {
+      headers.push({
+        source: "/(.*)",
+        headers: [{ key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" }],
+      });
     }
 
     const isProduction = process.env.NODE_ENV === "production";
@@ -60,18 +65,18 @@ const nextConfig: NextConfig = {
           key: "Content-Security-Policy",
           value: [
             "default-src 'self'",
-            "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://www.google.com",
             // Tailwind and Next inject styles at runtime.
             "style-src 'self' 'unsafe-inline'",
-            // Canvas exports, object URLs and inline SVG all use these schemes.
-            "img-src 'self' data: blob:",
+            // Canvas exports, object URLs, inline SVG, and Google account avatars.
+            "img-src 'self' data: blob: https://*.googleusercontent.com https://*.google.com",
             "font-src 'self' data:",
-            // Allow browser tools (FFmpeg core, URL fetcher) and dev websockets.
+            // Allow browser tools (FFmpeg core, URL fetcher), Firebase Auth/Firestore, and dev websockets.
             "connect-src 'self' https: wss: ws: data: blob:",
             // ffmpeg.wasm runs its codec in a worker.
             "worker-src 'self' blob:",
-            // Stripe's hosted checkout is an iframe; allow just that origin.
-            "frame-src 'self' https://js.stripe.com https://hooks.stripe.com",
+            // Allow Stripe checkout and Firebase Auth / Google Sign-In popup/auth iframes.
+            "frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://apis.google.com https://www.google.com",
             "object-src 'none'",
             "base-uri 'self'",
             "form-action 'self'",

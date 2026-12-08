@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CheckCircle2, Cloud, LogIn, Send, Trash2, TriangleAlert } from "lucide-react";
+import { CheckCircle2, Cloud, LogIn, Mail, Send, Trash2, TriangleAlert } from "lucide-react";
 import { TOOL_CATEGORIES } from "@/lib/validations/schemas";
 import { CATEGORIES } from "@/lib/tools/categories";
 import { SITE } from "@/lib/site";
@@ -18,6 +18,7 @@ import {
   type CloudRequestStatus,
   type CloudToolRequest,
 } from "@/lib/firebase/db";
+import { GmailSendDialog, type GmailSendDraft } from "@/components/gmail/GmailSendDialog";
 import { toast } from "@/lib/utils/toast";
 
 interface FieldErrors {
@@ -25,6 +26,14 @@ interface FieldErrors {
 }
 
 type Status = "idle" | "submitting" | "success" | "error";
+
+const STATUS_EMAIL_NOTE: Record<CloudRequestStatus, string> = {
+  pending: "We received your tool request and added it to our review queue.",
+  planned: "Good news — your requested tool is now planned and on our upcoming build list.",
+  completed: "Your requested tool is now live on Balu Tools! Give it a try and let us know what you think.",
+  declined:
+    "Thanks for suggesting this tool. After reviewing it against our browser-first guidelines, we won't be building it right now.",
+};
 
 export function RequestToolForm() {
   const router = useRouter();
@@ -44,6 +53,8 @@ export function RequestToolForm() {
   const [errors, setErrors] = React.useState<FieldErrors>({});
   const [savedRequests, setSavedRequests] = React.useState<CloudToolRequest[]>([]);
   const [loadingRequests, setLoadingRequests] = React.useState(false);
+  const [gmailDraft, setGmailDraft] = React.useState<GmailSendDraft | null>(null);
+  const [emailedViaGmail, setEmailedViaGmail] = React.useState(false);
 
   const loadRequests = React.useCallback(async () => {
     if (!authReady || !user || !user.emailVerified) {
@@ -71,6 +82,97 @@ export function RequestToolForm() {
     }
   }, [user?.email, email]);
 
+  const validateFields = (): boolean => {
+    const fieldErrors: FieldErrors = {};
+    if (toolName.trim().length < 2) {
+      fieldErrors.toolName = "Please enter a tool name (at least 2 characters).";
+    }
+    if (!category) fieldErrors.category = "Please choose a category.";
+    if (description.trim().length < 5) {
+      fieldErrors.description = "Please describe what the tool should do (at least 5 characters).";
+    }
+    if (Object.keys(fieldErrors).length > 0) {
+      setErrors(fieldErrors);
+      setStatus("error");
+      setMessage("Please fix the highlighted fields before continuing.");
+      return false;
+    }
+    setErrors({});
+    setMessage("");
+    return true;
+  };
+
+  const buildRequestEmailDraft = (): GmailSendDraft => {
+    const categoryLabel =
+      CATEGORIES.find((item) => item.slug === category)?.name ?? (category || "Other");
+    const lines = [
+      `Tool name: ${toolName.trim()}`,
+      `Category: ${categoryLabel}`,
+      "",
+      "Description:",
+      description.trim(),
+    ];
+    if (reason.trim()) {
+      lines.push("", "Why it's needed:", reason.trim());
+    }
+    if (email.trim()) {
+      lines.push("", `Reply email: ${email.trim()}`);
+    }
+    lines.push("", "— Sent via Balu Tools (Request a Tool)");
+
+    return {
+      to: SITE.contactEmail,
+      subject: `[Balu Tools] Tool Request: ${toolName.trim()}`,
+      body: lines.join("\n"),
+      heading: "Email tool request via Gmail",
+      description: `Review your request before sending it to ${SITE.contactEmail}.`,
+    };
+  };
+
+  const openGmailForCurrentForm = () => {
+    if (!validateFields()) return;
+    setGmailDraft(buildRequestEmailDraft());
+  };
+
+  const openGmailForSavedRequest = (item: CloudToolRequest) => {
+    if (isAdmin && item.email) {
+      setGmailDraft({
+        to: item.email,
+        subject: `[Balu Tools] Update on your tool request: ${item.toolName}`,
+        body: [
+          "Hi,",
+          "",
+          STATUS_EMAIL_NOTE[item.status],
+          "",
+          `Requested tool: ${item.toolName}`,
+          `Category: ${item.category}`,
+          `Current status: ${item.status}`,
+          "",
+          "— Balu Tools",
+        ].join("\n"),
+        heading: "Send status update via Gmail",
+        description: `Notify ${item.email} about "${item.toolName}" (${item.status}).`,
+      });
+      return;
+    }
+
+    setGmailDraft({
+      to: SITE.contactEmail,
+      subject: `[Balu Tools] Follow-up on tool request: ${item.toolName}`,
+      body: [
+        `Following up on my saved tool request: ${item.toolName} (${item.category}, currently ${item.status}).`,
+        "",
+        "Original description:",
+        item.description,
+        "",
+        "Additional details:",
+        "",
+      ].join("\n"),
+      heading: "Follow up via Gmail",
+      description: `Email ${SITE.contactEmail} about your saved request.`,
+    });
+  };
+
   const handleStatusChange = async (requestId: string, nextStatus: CloudRequestStatus) => {
     try {
       await updateToolRequestStatusInFirestore(requestId, nextStatus);
@@ -97,17 +199,7 @@ export function RequestToolForm() {
     event.preventDefault();
     if (status === "submitting") return;
     if (website.trim().length > 0) return;
-
-    const fieldErrors: FieldErrors = {};
-    if (toolName.trim().length < 2) fieldErrors.toolName = "Please enter a tool name (at least 2 characters).";
-    if (!category) fieldErrors.category = "Please choose a category.";
-    if (description.trim().length < 5) fieldErrors.description = "Please describe what the tool should do (at least 5 characters).";
-    if (Object.keys(fieldErrors).length > 0) {
-      setErrors(fieldErrors);
-      setStatus("error");
-      setMessage("Please fix the highlighted fields before submitting.");
-      return;
-    }
+    if (!validateFields()) return;
 
     setStatus("submitting");
     setMessage("");
@@ -154,8 +246,8 @@ export function RequestToolForm() {
     }
   };
 
-  if (status === "success") {
-    return (
+  const content =
+    status === "success" ? (
       <div className="rounded-[14px] border border-emerald-500/30 bg-emerald-500/[0.05] p-6 text-center">
         <span
           aria-hidden="true"
@@ -169,11 +261,28 @@ export function RequestToolForm() {
             ? "Saved permanently in Firebase Firestore. We read every request, and a good number of the tools on this site started as one."
             : "Thanks — that's in the queue. Sign in with Google to store future requests permanently in the database."}
         </p>
-        <div className="mt-5 flex flex-col items-stretch justify-center gap-2 sm:flex-row">
+        {emailedViaGmail ? (
+          <p className="mt-2 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            Also emailed to {SITE.contactEmail} via Gmail.
+          </p>
+        ) : null}
+        <div className="mt-5 flex flex-col items-stretch justify-center gap-2 sm:flex-row sm:flex-wrap">
           <Button variant="primary" size="sm" href="/tools">
             Browse all tools
           </Button>
+          {!emailedViaGmail ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setGmailDraft(buildRequestEmailDraft())}
+            >
+              <Mail className="size-3.5" aria-hidden="true" />
+              Also email via Gmail
+            </Button>
+          ) : null}
           <Button
+            type="button"
             variant="ghost"
             size="sm"
             onClick={() => {
@@ -181,18 +290,16 @@ export function RequestToolForm() {
               setDescription("");
               setReason("");
               setStatus("idle");
+              setEmailedViaGmail(false);
             }}
           >
             Submit another
           </Button>
         </div>
       </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-6">
-      {authReady && !user ? (
+    ) : (
+      <div className="flex flex-col gap-6">
+        {authReady && !user ? (
         <div className="flex flex-col gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-2.5">
             <Cloud className="mt-0.5 size-4 shrink-0 text-brand-500" aria-hidden="true" />
@@ -342,12 +449,23 @@ export function RequestToolForm() {
 
         <div className="flex flex-col gap-3 border-t border-[var(--surface-line)] pt-5 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[12px] leading-relaxed text-[var(--text-muted)]">
-            No account needed. We only use your email to reply to this request.
+            Save to our queue or email directly from your Gmail (always confirmed first).
           </p>
-          <Button type="submit" variant="primary" loading={status === "submitting"}>
-            <Send className="size-4" aria-hidden="true" />
-            Submit request
-          </Button>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={status === "submitting"}
+              onClick={openGmailForCurrentForm}
+            >
+              <Mail className="size-4" aria-hidden="true" />
+              Send via Gmail
+            </Button>
+            <Button type="submit" variant="primary" loading={status === "submitting"}>
+              <Send className="size-4" aria-hidden="true" />
+              Submit request
+            </Button>
+          </div>
         </div>
       </form>
 
@@ -394,7 +512,7 @@ export function RequestToolForm() {
                               event.target.value as CloudRequestStatus,
                             )
                           }
-                          className="h-8 rounded-md border border-[var(--surface-line-strong)] bg-[var(--surface-card)] px-2 text-xs text-[var(--text-ink)]"
+                          className="h-9 rounded-md border border-[var(--surface-line-strong)] bg-[var(--surface-card)] px-2 text-xs text-[var(--text-ink)] sm:h-8"
                         >
                           <option value="pending">Pending</option>
                           <option value="planned">Planned</option>
@@ -408,9 +526,26 @@ export function RequestToolForm() {
                       )}
                       <button
                         type="button"
+                        onClick={() => openGmailForSavedRequest(item)}
+                        aria-label={
+                          isAdmin && item.email
+                            ? `Notify ${item.email} via Gmail about ${item.toolName}`
+                            : `Follow up via Gmail about ${item.toolName}`
+                        }
+                        title={
+                          isAdmin && item.email
+                            ? "Notify requester via Gmail"
+                            : "Follow up via Gmail"
+                        }
+                        className="inline-flex size-9 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card)] hover:text-brand-500 sm:size-8"
+                      >
+                        <Mail className="size-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void handleDeleteRequest(item.id)}
                         aria-label={`Delete ${item.toolName}`}
-                        className="inline-flex size-8 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card)] hover:text-brand-500"
+                        className="inline-flex size-9 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card)] hover:text-brand-500 sm:size-8"
                       >
                         <Trash2 className="size-3.5" aria-hidden="true" />
                       </button>
@@ -425,7 +560,26 @@ export function RequestToolForm() {
           )}
         </section>
       ) : null}
-    </div>
+      </div>
+    );
+
+  return (
+    <>
+      {content}
+      <GmailSendDialog
+        open={Boolean(gmailDraft)}
+        draft={gmailDraft}
+        onClose={() => setGmailDraft(null)}
+        onSent={() => {
+          if (gmailDraft?.heading === "Email tool request via Gmail") {
+            setEmailedViaGmail(true);
+            if (status !== "success") {
+              setStatus("success");
+            }
+          }
+        }}
+      />
+    </>
   );
 }
 

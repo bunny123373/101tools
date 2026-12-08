@@ -23,22 +23,59 @@ export const GOOGLE_DRIVE_SCOPES = [
   "https://www.googleapis.com/auth/drive.scripts",
 ] as const;
 
-const firestoreDatabaseId = (
-  firebaseConfig as { firestoreDatabaseId?: string }
-).firestoreDatabaseId;
+export const GOOGLE_GMAIL_SCOPES = [
+  "https://mail.google.com/",
+  "https://www.googleapis.com/auth/gmail.addons.current.action.compose",
+  "https://www.googleapis.com/auth/gmail.addons.current.message.action",
+  "https://www.googleapis.com/auth/gmail.addons.current.message.metadata",
+  "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
+  "https://www.googleapis.com/auth/gmail.compose",
+  "https://www.googleapis.com/auth/gmail.insert",
+  "https://www.googleapis.com/auth/gmail.labels",
+  "https://www.googleapis.com/auth/gmail.metadata",
+  "https://www.googleapis.com/auth/gmail.modify",
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/gmail.send",
+  "https://www.googleapis.com/auth/gmail.settings.basic",
+  "https://www.googleapis.com/auth/gmail.settings.sharing",
+] as const;
 
-export const db = firestoreDatabaseId
-  ? getFirestore(app, firestoreDatabaseId)
-  : getFirestore(app);
+export const GOOGLE_WORKSPACE_SCOPES = [
+  ...GOOGLE_DRIVE_SCOPES,
+  ...GOOGLE_GMAIL_SCOPES,
+] as const;
+
+const DEFAULT_PROVISIONED_DB_ID = "ai-studio-balutools-600afdf6-cc26-49ee-9192-7f1d9211f14e";
+const firestoreDatabaseId =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  DEFAULT_PROVISIONED_DB_ID;
+
+export const db = getFirestore(app, firestoreDatabaseId);
 export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-for (const scope of GOOGLE_DRIVE_SCOPES) {
-  googleProvider.addScope(scope);
-}
-googleProvider.setCustomParameters({ prompt: "select_account" });
 
-// In-memory only cache for Google Workspace OAuth access tokens (never persisted to storage).
+/** Standard Google Sign-In for account profile, favourites sync, and forms. */
+export const googleAuthProvider = new GoogleAuthProvider();
+googleAuthProvider.setCustomParameters({ prompt: "select_account" });
+
+/** Google Sign-In with Google Drive Workspace scopes for `/drive`. */
+export const googleDriveProvider = new GoogleAuthProvider();
+for (const scope of GOOGLE_DRIVE_SCOPES) {
+  googleDriveProvider.addScope(scope);
+}
+googleDriveProvider.setCustomParameters({ prompt: "select_account" });
+
+/** Google Sign-In with Gmail Workspace scopes for `/gmail`. */
+export const googleGmailProvider = new GoogleAuthProvider();
+for (const scope of GOOGLE_GMAIL_SCOPES) {
+  googleGmailProvider.addScope(scope);
+}
+googleGmailProvider.setCustomParameters({ prompt: "select_account" });
+
+export const googleProvider = googleAuthProvider;
+
+// In-memory only caches for Google Workspace OAuth access tokens (never persisted to storage).
 let cachedAccessToken: string | null = null;
+let cachedGmailAccessToken: string | null = null;
 
 export function getCachedAccessToken(): string | null {
   return cachedAccessToken;
@@ -46,6 +83,14 @@ export function getCachedAccessToken(): string | null {
 
 export function setCachedAccessToken(token: string | null): void {
   cachedAccessToken = token;
+}
+
+export function getCachedGmailAccessToken(): string | null {
+  return cachedGmailAccessToken;
+}
+
+export function setCachedGmailAccessToken(token: string | null): void {
+  cachedGmailAccessToken = token;
 }
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = "steveharringtone999@gmail.com";

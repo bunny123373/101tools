@@ -455,7 +455,7 @@ export function GoogleDriveWorkspace() {
         </p>
         <div className="mt-6 flex flex-col items-center justify-center gap-3">
           <GoogleSignInButton
-            onClick={() => void signIn()}
+            onClick={() => void signIn({ withDrive: true })}
             loading={signingIn}
             label={user ? "Continue with Google" : "Sign in with Google"}
           />

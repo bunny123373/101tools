@@ -23,13 +23,13 @@ export default function ContactPage() {
         <ContactForm />
       </div>
 
-      <Callout tone="info" title="Messages are saved in Firebase Firestore">
-        Sign in with Google above to store your message permanently in our Firebase Firestore
-        database. You can also email{" "}
+      <Callout tone="info" title="Save to Firestore or send via Gmail">
+        Sign in with Google above to store your message permanently in Firebase Firestore, or click{" "}
+        <strong>Send via Gmail</strong> to email{" "}
         <a href={`mailto:${SITE.contactEmail}`} className="underline underline-offset-2">
           {SITE.contactEmail}
         </a>{" "}
-        directly at any time.
+        directly with screenshots or sample files attached.
       </Callout>
 
       <Prose>

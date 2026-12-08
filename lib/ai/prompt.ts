@@ -142,13 +142,14 @@ export const CHAT_SYSTEM_PROMPT = [
  */
 export function buildSiteContext(
   categories: readonly { slug: string; name: string; blurb?: string }[],
-  tools: readonly { name: string; category: string }[],
+  tools: readonly { name: string; category: string; route?: string }[],
 ): string {
   const byCategory = new Map<string, string[]>();
   for (const tool of tools) {
+    const label = tool.route ? `${tool.name} (${tool.route})` : tool.name;
     const bucket = byCategory.get(tool.category);
-    if (bucket) bucket.push(tool.name);
-    else byCategory.set(tool.category, [tool.name]);
+    if (bucket) bucket.push(label);
+    else byCategory.set(tool.category, [label]);
   }
 
   const lines = categories.map((category) => {
@@ -164,11 +165,16 @@ export function buildSiteContext(
     "",
     "<site>",
     ...lines,
+    "Google Drive Workspace (/drive) — Browse, search, upload, download, rename, and organize Google Drive files.",
+    "Gmail Workspace (/gmail) — Read and search emails, download PDF/image attachments for Balu Tools, send processed files or replies, and use quick compose templates for tool requests and bug reports.",
+    "Request a Tool (/request-tool) — Submit new tool ideas to Firestore or email them directly via Gmail (and email follow-ups or status updates on saved requests).",
+    "Contact & Bug Reports (/contact) — Save messages to Firestore or email bug reports directly via Gmail with screenshots or files attached.",
     "</site>",
     "",
     "When someone asks what the site can do, answer from the list above and name the",
-    "tool. Do not invent tools, and do not claim to have run one. If the list does not",
-    "cover what they asked, say so.",
+    "exact tool and its route path (for example /tools/pdf/merge). Do not invent tools",
+    "or routes, and do not claim to have run a tool. If the list does not cover what",
+    "they asked, say so.",
   ].join("\n");
 }
 

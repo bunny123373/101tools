@@ -24,6 +24,7 @@
  */
 
 import { AiError, isAiConfigured } from "@/lib/ai/provider";
+import { isGeminiConfigured, streamGeminiChat } from "@/lib/ai/gemini-stream";
 import { streamChat, type StreamChatMessage } from "@/lib/ai/stream";
 import { CHAT_SYSTEM_PROMPT as CHAT_SYSTEM_PROMPTS_BASE, buildSiteContext } from "@/lib/ai/prompt";
 import { streamChatRequestSchema } from "@/lib/ai/schemas";
@@ -40,7 +41,10 @@ export async function POST(request: Request): Promise<Response> {
 
     const body = await readJsonBody(request, streamChatRequestSchema);
 
-    if (!isAiConfigured()) {
+    const hasCustomProvider = isAiConfigured();
+    const hasGemini = isGeminiConfigured();
+
+    if (!hasCustomProvider && !hasGemini) {
       throw new AiError("not_configured", { detail: "no provider is configured" });
     }
 
@@ -49,24 +53,26 @@ export async function POST(request: Request): Promise<Response> {
     const sections = [CHAT_SYSTEM_PROMPTS_BASE];
     if (body.withSiteContext) sections.push(buildSiteContext(CATEGORIES, TOOLS));
     if (body.system) {
-      sections.push(`Persona requested by the user:\n${body.system}`);
+      sections.push(`Additional context:\n${body.system}`);
     }
     const system = sections.join("\n\n");
 
-    const messages: StreamChatMessage[] = [
-      { role: "system", content: system },
-      ...body.messages.map((turn) => ({ role: turn.role, content: turn.content })),
-    ];
+    const turns: StreamChatMessage[] = body.messages.map((turn) => ({
+      role: turn.role,
+      content: turn.content,
+    }));
 
     // A client that navigates away must abort the upstream call, not merely stop
     // reading from it. `request.signal` fires when the connection drops.
     const abort = new AbortController();
     request.signal.addEventListener("abort", () => abort.abort(), { once: true });
 
-    const stream = streamChat(messages, {
-      ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
-      signal: abort.signal,
-    });
+    const stream = hasCustomProvider
+      ? streamChat([{ role: "system", content: system }, ...turns], {
+          ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
+          signal: abort.signal,
+        })
+      : streamGeminiChat(system, turns, { signal: abort.signal });
 
     return new Response(stream, {
       status: 200,

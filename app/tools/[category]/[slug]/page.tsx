@@ -60,6 +60,22 @@ export default async function ToolPage({
   const categoryInfo = CATEGORY_MAP[tool.category];
   // Server-side env check: a configured provider flips the badge automatically.
   const status = resolveToolStatus(tool);
+
+  // AI Chat runs as a dedicated full-screen workspace with nothing below it.
+  if (tool.id === "ai-chat") {
+    return (
+      <div className="flex h-[calc(100dvh-57px)] w-full flex-col overflow-hidden sm:h-[calc(100dvh-65px)]">
+        <JsonLd data={softwareApplicationJsonLd(tool)} />
+        <JsonLd data={breadcrumbJsonLd(tool)} />
+        <JsonLd data={faqJsonLd(tool)} />
+        <TrackToolView toolId={tool.id} />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <ToolWorkspace tool={tool} />
+        </div>
+      </div>
+    );
+  }
+
   const related = getRelatedTools(tool, 3);
 
   return (

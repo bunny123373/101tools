@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Clock, HardDrive, LogIn, LogOut, Menu, Moon, Search, Sun, X } from "lucide-react";
+import { Clock, HardDrive, LogIn, LogOut, Mail, Menu, Moon, Search, Sun, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils/cn";
 import { CATEGORIES } from "@/lib/tools/categories";
@@ -180,6 +180,21 @@ export function Navbar() {
               </Button>
             </Tooltip>
 
+            <Tooltip content="Gmail">
+              <Button
+                variant="ghost"
+                size="icon"
+                href="/gmail"
+                aria-label="Open Gmail"
+                className="hidden sm:inline-flex"
+              >
+                <Mail
+                  className={cn("size-4", isActive("/gmail") && "text-brand-500")}
+                  aria-hidden="true"
+                />
+              </Button>
+            </Tooltip>
+
             <Tooltip content={mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
               <Button
                 variant="ghost"
@@ -278,6 +293,7 @@ export function Navbar() {
               <ul className="grid gap-0.5 sm:grid-cols-2">
                 {[
                   { label: "Google Drive", href: "/drive" },
+                  { label: "Gmail", href: "/gmail" },
                   { label: "Favourites", href: "/favorites" },
                   { label: "Recently used", href: "/recent" },
                   { label: "History", href: "/dashboard" },

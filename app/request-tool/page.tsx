@@ -44,10 +44,10 @@ export default function RequestToolPage() {
           what to build and who for.
         </p>
 
-        <Callout tone="info" title="Something not working as expected?">
-          Bug reports are far more valuable than feature requests. Send those to{" "}
-          <a href="/contact">the contact page</a> and include your browser, the tool, the options
-          you chose, and what you expected to happen.
+        <Callout tone="info" title="Track in Firestore or send via Gmail">
+          Submit requests into our queue or click <strong>Send via Gmail</strong> to email your idea
+          straight from your Gmail account. For bug reports with screenshots, use{" "}
+          <a href="/contact">the contact page</a>.
         </Callout>
 
         <h2>What we won&apos;t build</h2>

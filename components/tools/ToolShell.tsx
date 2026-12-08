@@ -135,6 +135,8 @@ export interface ToolShellProps {
   footer?: React.ReactNode;
   /** Removes the default padding — for full-bleed canvases. */
   flush?: boolean;
+  /** Edge-to-edge full-screen mode with no outer card border or radius. */
+  fullScreen?: boolean;
 }
 
 /**
@@ -142,14 +144,15 @@ export interface ToolShellProps {
  * consistent padding rhythm, and nothing else — layout decisions stay with the
  * tool so each one can use the space well.
  */
-export function ToolShell({ children, className, footer, flush }: ToolShellProps) {
+export function ToolShell({ children, className, footer, flush, fullScreen }: ToolShellProps) {
   return (
     <section
       aria-label="Tool workspace"
       className={cn(
-        "rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]",
-        "ring-hairline",
-        flush ? "overflow-hidden" : "p-4 sm:p-6",
+        fullScreen
+          ? "flex h-full min-h-0 w-full flex-1 flex-col bg-[var(--surface-canvas)]"
+          : "rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] ring-hairline",
+        flush ? "overflow-hidden" : !fullScreen && "p-4 sm:p-6",
         className,
       )}
     >

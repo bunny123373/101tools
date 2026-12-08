@@ -26,6 +26,7 @@ import {
   providerFeatures,
   resolveProvider,
 } from "@/lib/ai/provider";
+import { GEMINI_ASSISTANT_MODEL, isGeminiConfigured } from "@/lib/ai/gemini-stream";
 import { NO_STORE, guardRateLimit } from "../lib/http";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +38,20 @@ export async function GET(request: Request): Promise<Response> {
     if (limited) return limited;
 
     if (!isAiConfigured()) {
+      if (isGeminiConfigured()) {
+        return Response.json(
+          {
+            configured: true,
+            provider: "Gemini",
+            model: GEMINI_ASSISTANT_MODEL,
+            imageModel: null,
+            editModel: null,
+            features: { chat: true, image: false, edit: false, vision: false },
+          },
+          { status: 200, headers: NO_STORE },
+        );
+      }
+
       return Response.json(
         {
           configured: false,

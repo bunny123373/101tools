@@ -1,6 +1,11 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { CATEGORIES } from "@/lib/tools/categories";
 import { SITE } from "@/lib/site";
+
+const FULLSCREEN_ROUTES = ["/tools/ai/chat"];
 
 const COLUMNS = [
   {
@@ -33,6 +38,11 @@ const COLUMNS = [
 ] as const;
 
 export function Footer() {
+  const pathname = usePathname();
+  if (FULLSCREEN_ROUTES.some((route) => pathname === route || pathname?.startsWith(`${route}/`))) {
+    return null;
+  }
+
   return (
     <footer className="mt-20 border-t border-[var(--surface-line)] bg-[var(--surface-card)]">
       <div className="mx-auto max-w-[1400px] px-4 py-12 sm:px-6 lg:px-8">

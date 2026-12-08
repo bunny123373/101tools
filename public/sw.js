@@ -17,7 +17,7 @@
  *     want a stale or private API response sitting in a cache.
  */
 
-const VERSION = "balu-v1";
+const VERSION = "balu-v2";
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const PAGE_CACHE = `${VERSION}-pages`;
@@ -29,8 +29,9 @@ function isExcluded(url) {
   if (url.origin !== self.location.origin) return true;
   if (url.pathname.startsWith("/api/")) return true;
   if (url.pathname.startsWith("/admin")) return true;
+  if (url.pathname.startsWith("/_next/webpack-hmr")) return true;
   // Never cache a user's own data pages.
-  return ["/dashboard", "/favorites", "/recent"].includes(url.pathname);
+  return ["/dashboard", "/favorites", "/recent", "/gmail", "/drive"].includes(url.pathname);
 }
 
 self.addEventListener("install", (event) => {
@@ -79,14 +80,21 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (isExcluded(url)) return;
 
-  // Content-hashed Next.js build output: safe to serve from cache forever.
+  // Content-hashed Next.js build output: never cache HTML error pages under static asset URLs.
   if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
     event.respondWith(
       caches.open(ASSET_CACHE).then(async (cache) => {
         const cached = await cache.match(request);
-        if (cached) return cached;
+        if (cached) {
+          const cachedType = (cached.headers.get("content-type") || "").toLowerCase();
+          if (!cachedType.includes("text/html")) return cached;
+          await cache.delete(request);
+        }
         const response = await fetch(request);
-        if (response.ok && response.type === "basic") cache.put(request, response.clone());
+        const contentType = (response.headers.get("content-type") || "").toLowerCase();
+        if (response.ok && response.type === "basic" && !contentType.includes("text/html")) {
+          cache.put(request, response.clone());
+        }
         return response;
       }),
     );
