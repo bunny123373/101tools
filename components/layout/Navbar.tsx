@@ -9,7 +9,7 @@ import { CATEGORIES } from "@/lib/tools/categories";
 import { TOOL_COUNT } from "@/lib/tools/registry";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useFirebase } from "@/components/providers/FirebaseProvider";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { useTheme } from "./theme-provider";
 import { SearchDialog } from "./SearchDialog";
 
@@ -26,7 +26,7 @@ const DESKTOP_LINKS = [
 export function Navbar() {
   const pathname = usePathname();
   const { theme, toggle, mounted } = useTheme();
-  const { user, authReady, signingIn, signIn, logOut } = useFirebase();
+  const { user, workspaceConnected, authReady, signingIn, signIn, logOut } = useAuth();
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
@@ -210,23 +210,25 @@ export function Navbar() {
 
             <Tooltip
               content={
-                authReady && user
-                  ? `Signed in as ${user.email ?? "Google user"} — click to sign out`
-                  : "Sign in with Google to sync favourites & history"
+                authReady && workspaceConnected
+                  ? `Signed in as ${user?.email ?? "Google user"} (Drive, Gmail & Docs active) — click to sign out`
+                  : authReady && user
+                    ? `Click to connect Drive, Gmail & Docs for ${user.email ?? "your account"}`
+                    : "Sign in once with Google (Drive, Gmail & Docs)"
               }
             >
               <Button
                 variant="ghost"
                 size="icon"
                 loading={signingIn}
-                onClick={() => void (authReady && user ? logOut() : signIn())}
+                onClick={() => void (authReady && workspaceConnected ? logOut() : signIn())}
                 aria-label={
-                  authReady && user
-                    ? `Sign out (${user.email ?? "account"})`
+                  authReady && workspaceConnected
+                    ? `Sign out (${user?.email ?? "account"})`
                     : "Sign in with Google"
                 }
               >
-                {authReady && user ? (
+                {authReady && workspaceConnected ? (
                   <LogOut className="size-4 text-brand-500" aria-hidden="true" />
                 ) : (
                   <LogIn className="size-4" aria-hidden="true" />
@@ -324,30 +326,45 @@ export function Navbar() {
                 */}
               <div className="mt-5 border-t border-[var(--surface-line)] pt-4">
                 <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                  Cloud Sync
+                  Google Account
                 </p>
                 <button
                   type="button"
                   disabled={signingIn}
-                  onClick={() => void (authReady && user ? logOut() : signIn())}
+                  onClick={() => void (authReady && workspaceConnected ? logOut() : signIn())}
                   className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-3 text-left text-sm transition-colors hover:bg-[var(--surface-card-2)] disabled:opacity-60"
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-[var(--text-ink)]">
-                      {authReady && user ? (user.displayName ?? user.email ?? "Signed in") : "Sign in with Google"}
+                      {authReady && workspaceConnected
+                        ? (user?.displayName ?? user?.email ?? "Signed in")
+                        : authReady && user
+                          ? `Continue as ${user.displayName ?? user.email ?? "Google user"}`
+                          : "Sign in with Google"}
                     </span>
                     <span className="block truncate text-xs text-[var(--text-muted)]">
-                      {authReady && user
-                        ? `${user.email ?? "Synced"} · Tap to sign out`
-                        : "Sync favourites, history, and requests"}
+                      {authReady && workspaceConnected
+                        ? `${user?.email ?? "Connected"} · Drive, Gmail & Docs active`
+                        : authReady && user
+                          ? "Tap once to activate Drive, Gmail & Docs"
+                          : "One login for Drive, Gmail, Docs & Cloud Sync"}
                     </span>
                   </span>
-                  {authReady && user ? (
+                  {authReady && workspaceConnected ? (
                     <LogOut className="size-5 shrink-0 text-brand-500" aria-hidden="true" />
                   ) : (
                     <LogIn className="size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                   )}
                 </button>
+                {authReady && user && !workspaceConnected ? (
+                  <button
+                    type="button"
+                    onClick={() => void logOut()}
+                    className="mt-2 w-full rounded-lg px-3 py-2 text-left text-xs text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+                  >
+                    Sign out ({user.email ?? "account"})
+                  </button>
+                ) : null}
               </div>
 
               <div className="mt-5 border-t border-[var(--surface-line)] pt-4 sm:hidden">

@@ -102,6 +102,51 @@
   }
 }
 
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0) scale(0.88);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.06);
+  }
+}
+
+@keyframes typing-caret {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+  50% {
+    opacity: 0.16;
+  }
+}
+
+.typing-dot {
+  animation: typing-dot 1.35s var(--ease-out-soft) infinite;
+  will-change: transform, opacity;
+}
+
+.typing-dot-1 {
+  animation-delay: 0ms;
+}
+
+.typing-dot-2 {
+  animation-delay: 160ms;
+}
+
+.typing-dot-3 {
+  animation-delay: 320ms;
+}
+
+.typing-caret {
+  animation: typing-caret 0.95s ease-in-out infinite;
+  will-change: opacity;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Base                                                               */
 /* ------------------------------------------------------------------ */
@@ -326,6 +371,11 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .typing-dot {
+    opacity: 0.72;
+    transform: none;
   }
 }
 

@@ -22,7 +22,6 @@ import {
   Compass,
   Copy,
   HardDrive,
-  Loader2,
   Mail,
   MessageSquarePlus,
   RotateCcw,
@@ -36,6 +35,7 @@ import {
 import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
 import { Textarea } from "@/components/ui/form";
+import { StreamingTypingTail, TypingIndicator } from "@/components/ui/TypingIndicator";
 import { streamChatTurn, type StreamChatInput } from "@/components/tools/workspaces/ai/ai-client";
 import { AI_MAX_STREAM_CHARS, AI_MAX_STREAM_MESSAGES } from "@/lib/ai/schemas";
 import {
@@ -348,12 +348,7 @@ function AssistantReplyContent({
   onNavigate: () => void;
 }) {
   if (content.length === 0 && streaming) {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-[13.5px] text-[var(--text-muted)]">
-        <Loader2 className="size-3.5 animate-spin text-brand-500" aria-hidden="true" />
-        Thinking…
-      </span>
-    );
+    return <TypingIndicator label="Typing" size="sm" surface="bubble" />;
   }
 
   const lines = content.replace(/\r\n/g, "\n").split("\n");
@@ -448,12 +443,7 @@ function AssistantReplyContent({
   return (
     <div className="flex min-w-0 max-w-full flex-col gap-2 text-[var(--text-ink)]">
       {blocks}
-      {streaming && content.length > 0 ? (
-        <span
-          className="inline-block h-[1em] w-[2px] animate-pulse bg-[var(--text-ink)]"
-          aria-hidden="true"
-        />
-      ) : null}
+      {streaming && content.length > 0 ? <StreamingTypingTail size="sm" /> : null}
     </div>
   );
 }

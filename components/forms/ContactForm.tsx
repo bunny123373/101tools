@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { SITE } from "@/lib/site";
 import { toast } from "@/lib/utils/toast";
-import { useFirebase } from "@/components/providers/FirebaseProvider";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { createContactMessageInFirestore } from "@/lib/firebase/db";
 import { GmailSendDialog, type GmailSendDraft } from "@/components/gmail/GmailSendDialog";
 
@@ -17,7 +17,7 @@ interface FieldErrors {
 type Status = "idle" | "submitting" | "success" | "error";
 
 export function ContactForm() {
-  const { user, authReady, signingIn, signIn } = useFirebase();
+  const { user, authReady, signingIn, signIn } = useAuth();
 
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");

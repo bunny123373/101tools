@@ -1,0 +1,393 @@
+"use client";
+
+import * as React from "react";
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  type User,
+} from "firebase/auth";
+import {
+  auth,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  createGoogleWorkspaceProvider,
+  ensureAuthPersistence,
+  getCachedAccessToken,
+  getCachedAccessTokenExpiresAt,
+  setCachedAccessToken,
+} from "@/lib/firebase/client";
+import { toast } from "@/lib/utils/toast";
+
+export interface SignInOptions {
+  /** Retained for call-site clarity; unified sign-in always requests all Workspace scopes together. */
+  withDrive?: boolean;
+  withGmail?: boolean;
+  withDocs?: boolean;
+  /** Suppress the default success toast when the caller shows its own feedback. */
+  silent?: boolean;
+}
+
+export interface SignInResult {
+  user: User;
+  accessToken: string | null;
+}
+
+export interface ConnectedServices {
+  drive: boolean;
+  gmail: boolean;
+  docs: boolean;
+  cloudSync: boolean;
+}
+
+export interface AuthorizedFetchOptions extends RequestInit {
+  /** Also clear the cached Workspace token on HTTP 403 responses (e.g. revoked scopes). */
+  invalidateOnForbidden?: boolean;
+  /** Custom label for the session-expired toast (e.g. "Google Drive", "Gmail", "Google Docs"). */
+  serviceLabel?: string;
+}
+
+export interface AuthContextValue {
+  /** Persisted Firebase Google user identity across routes and reloads. */
+  user: User | null;
+  /** True once the initial Firebase auth state check has completed. */
+  authReady: boolean;
+  /** True when the user has an active persisted Google login. */
+  isAuthenticated: boolean;
+  /** True when the verified user matches the bootstrapped admin account. */
+  isAdmin: boolean;
+  /** True while a Google Sign-In popup flow is in progress. */
+  signingIn: boolean;
+  /** Unified in-memory Google Workspace OAuth access token (Drive, Gmail, Docs). */
+  accessToken: string | null;
+  /** Unified alias to `accessToken` for Gmail consumers. */
+  gmailAccessToken: string | null;
+  /** Timestamp (ms) when the current in-memory Workspace token should be refreshed. */
+  tokenExpiresAt: number | null;
+  /** True when both Firebase user and an active Workspace access token are present. */
+  workspaceConnected: boolean;
+  /** True when Firebase login persisted across a reload, requiring a 1-tap Workspace refresh. */
+  needsWorkspaceReconnect: boolean;
+  /** Live availability across connected services from the single sign-in session. */
+  connectedServices: ConnectedServices;
+  /** Single-click unified Google sign-in activating Drive, Gmail, Docs, and Cloud Sync. */
+  signIn: (options?: SignInOptions) => Promise<SignInResult | null>;
+  /** Returns the active Workspace token or initiates unified sign-in once if needed. */
+  ensureWorkspaceAccess: () => Promise<string | null>;
+  /** Fetch helper that injects the shared Bearer token and uniformly handles 401 expiration. */
+  authorizedFetch: (
+    input: RequestInfo | URL,
+    options?: AuthorizedFetchOptions,
+  ) => Promise<Response>;
+  /** Clears the shared in-memory Workspace token across all services. */
+  clearAccessToken: () => void;
+  /** Unified alias to `clearAccessToken`. */
+  clearGmailAccessToken: () => void;
+  /** Signs out across Firebase, all Workspace services, and other open tabs. */
+  logOut: () => Promise<void>;
+}
+
+const AuthContext = React.createContext<AuthContextValue | null>(null);
+
+const AUTH_BROADCAST_CHANNEL = "balu-tools-auth-sync";
+
+function describeAuthError(error: unknown): { silent?: boolean; title: string; detail: string } {
+  const code = (error as { code?: string })?.code ?? "";
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+    return { silent: true, title: "", detail: "" };
+  }
+  if (code === "auth/popup-blocked") {
+    return {
+      title: "Popup blocked",
+      detail: "Please allow popups for this site in your browser settings and try again.",
+    };
+  }
+  if (code === "auth/unauthorized-domain") {
+    const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
+    return {
+      title: "Domain not authorized",
+      detail: `Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`,
+    };
+  }
+  if (code === "auth/operation-not-allowed") {
+    return {
+      title: "Google Sign-In disabled",
+      detail: "Enable Google as a sign-in provider in Firebase Authentication.",
+    };
+  }
+  if (code === "auth/network-request-failed") {
+    return {
+      title: "Network error",
+      detail: "Could not reach Google Sign-In. Check your connection and try again.",
+    };
+  }
+  return {
+    title: "Sign-in failed",
+    detail: code
+      ? `Google sign-in could not complete (${code}). Please try again.`
+      : "Please allow popups and try again.",
+  };
+}
+
+/**
+ * Shared authentication state provider mounted at the root layout.
+ *
+ * Persists the user's Google login identity via Firebase Auth across `/drive`,
+ * `/gmail`, and all tool interfaces, while keeping the unified Google Workspace
+ * OAuth access token strictly in memory so one sign-in powers Drive, Gmail,
+ * Docs, and cloud sync without repeated sign-in prompts during navigation.
+ */
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = React.useState<User | null>(null);
+  const [accessToken, setAccessToken] = React.useState<string | null>(() => getCachedAccessToken());
+  const [tokenExpiresAt, setTokenExpiresAt] = React.useState<number | null>(() =>
+    getCachedAccessTokenExpiresAt(),
+  );
+  const [authReady, setAuthReady] = React.useState(false);
+  const [signingIn, setSigningIn] = React.useState(false);
+
+  const isSigningInRef = React.useRef(false);
+  const signInPromiseRef = React.useRef<Promise<SignInResult | null> | null>(null);
+  const lastExpiryToastAtRef = React.useRef(0);
+  const channelRef = React.useRef<BroadcastChannel | null>(null);
+
+  const clearTokenState = React.useCallback(() => {
+    setCachedAccessToken(null);
+    setAccessToken(null);
+    setTokenExpiresAt(null);
+  }, []);
+
+  // Subscribe to Firebase Auth state (persisted via browserLocalPersistence).
+  React.useEffect(() => {
+    void ensureAuthPersistence();
+
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      if (nextUser) {
+        const cached = getCachedAccessToken();
+        if (cached) {
+          setAccessToken(cached);
+          setTokenExpiresAt(getCachedAccessTokenExpiresAt());
+        } else if (!isSigningInRef.current) {
+          clearTokenState();
+        }
+      } else {
+        clearTokenState();
+      }
+      setAuthReady(true);
+    });
+
+    return unsubscribe;
+  }, [clearTokenState]);
+
+  // Synchronize explicit sign-out events across open tabs (never transmits tokens).
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
+    channelRef.current = channel;
+    channel.onmessage = (event: MessageEvent<{ type?: string }>) => {
+      if (event.data?.type === "signed-out") {
+        clearTokenState();
+      }
+    };
+    return () => {
+      channel.close();
+      channelRef.current = null;
+    };
+  }, [clearTokenState]);
+
+  // Automatically invalidate the in-memory Workspace token when its ~55m TTL elapses.
+  React.useEffect(() => {
+    if (!accessToken || !tokenExpiresAt) return;
+    const remaining = tokenExpiresAt - Date.now();
+    if (remaining <= 0) {
+      clearTokenState();
+      return;
+    }
+    const timer = setTimeout(() => {
+      clearTokenState();
+    }, remaining);
+    return () => clearTimeout(timer);
+  }, [accessToken, tokenExpiresAt, clearTokenState]);
+
+  const signIn = React.useCallback(
+    async (options?: SignInOptions): Promise<SignInResult | null> => {
+      // Deduplicate concurrent sign-in requests from multiple mounted components.
+      if (signInPromiseRef.current) {
+        return signInPromiseRef.current;
+      }
+
+      const promise = (async (): Promise<SignInResult | null> => {
+        setSigningIn(true);
+        isSigningInRef.current = true;
+        try {
+          await ensureAuthPersistence();
+          const provider = createGoogleWorkspaceProvider(auth.currentUser?.email ?? null);
+          const result = await signInWithPopup(auth, provider);
+          const credential = GoogleAuthProvider.credentialFromResult(result);
+          const token = credential?.accessToken ?? null;
+
+          setUser(result.user);
+          if (token) {
+            setCachedAccessToken(token);
+            setAccessToken(token);
+            setTokenExpiresAt(getCachedAccessTokenExpiresAt());
+          }
+
+          if (!options?.silent) {
+            toast.success(
+              "Signed in",
+              token
+                ? `Connected Google Drive, Gmail & Docs for ${result.user.email ?? "your account"}.`
+                : `Signed in as ${result.user.email ?? "your Google account"}.`,
+            );
+          }
+
+          return { user: result.user, accessToken: token };
+        } catch (error) {
+          console.error("Google Sign-In error:", error);
+          const described = describeAuthError(error);
+          if (!described.silent) {
+            toast.error(described.title, described.detail);
+          }
+          return null;
+        } finally {
+          isSigningInRef.current = false;
+          signInPromiseRef.current = null;
+          setSigningIn(false);
+        }
+      })();
+
+      signInPromiseRef.current = promise;
+      return promise;
+    },
+    [],
+  );
+
+  const ensureWorkspaceAccess = React.useCallback(async (): Promise<string | null> => {
+    const activeToken = getCachedAccessToken();
+    if (activeToken) {
+      if (activeToken !== accessToken) {
+        setAccessToken(activeToken);
+        setTokenExpiresAt(getCachedAccessTokenExpiresAt());
+      }
+      return activeToken;
+    }
+    const result = await signIn();
+    return result?.accessToken ?? null;
+  }, [accessToken, signIn]);
+
+  const notifySessionExpired = React.useCallback((serviceLabel?: string) => {
+    const now = Date.now();
+    if (now - lastExpiryToastAtRef.current < 4000) return;
+    lastExpiryToastAtRef.current = now;
+    toast.info(
+      "Google session expired",
+      serviceLabel
+        ? `Continue with Google to refresh access to ${serviceLabel} and your connected services.`
+        : "Continue with Google to refresh access to Drive, Gmail, and Docs.",
+    );
+  }, []);
+
+  const authorizedFetch = React.useCallback(
+    async (input: RequestInfo | URL, options?: AuthorizedFetchOptions): Promise<Response> => {
+      const token = getCachedAccessToken();
+      const { invalidateOnForbidden = false, serviceLabel, headers, ...rest } = options ?? {};
+
+      const mergedHeaders = new Headers(headers);
+      if (token && !mergedHeaders.has("Authorization")) {
+        mergedHeaders.set("Authorization", `Bearer ${token}`);
+      }
+
+      const response = await fetch(input, {
+        ...rest,
+        headers: mergedHeaders,
+      });
+
+      if (response.status === 401 || (invalidateOnForbidden && response.status === 403)) {
+        clearTokenState();
+        notifySessionExpired(serviceLabel);
+      }
+
+      return response;
+    },
+    [clearTokenState, notifySessionExpired],
+  );
+
+  const logOut = React.useCallback(async () => {
+    try {
+      await signOut(auth);
+      clearTokenState();
+      channelRef.current?.postMessage({ type: "signed-out" });
+      toast.info("Signed out", "Disconnected Google Drive, Gmail, Docs, and cloud sync.");
+    } catch {
+      toast.error("Sign-out failed", "Please try again.");
+    }
+  }, [clearTokenState]);
+
+  const isAdmin = Boolean(
+    user && user.emailVerified && user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL,
+  );
+  const isAuthenticated = Boolean(user);
+  const workspaceConnected = Boolean(user && accessToken);
+  const needsWorkspaceReconnect = Boolean(user && !accessToken);
+
+  const connectedServices = React.useMemo<ConnectedServices>(
+    () => ({
+      drive: workspaceConnected,
+      gmail: workspaceConnected,
+      docs: workspaceConnected,
+      cloudSync: Boolean(user && user.emailVerified),
+    }),
+    [workspaceConnected, user],
+  );
+
+  const value = React.useMemo<AuthContextValue>(
+    () => ({
+      user,
+      authReady,
+      isAuthenticated,
+      isAdmin,
+      signingIn,
+      accessToken,
+      gmailAccessToken: accessToken,
+      tokenExpiresAt,
+      workspaceConnected,
+      needsWorkspaceReconnect,
+      connectedServices,
+      signIn,
+      ensureWorkspaceAccess,
+      authorizedFetch,
+      clearAccessToken: clearTokenState,
+      clearGmailAccessToken: clearTokenState,
+      logOut,
+    }),
+    [
+      user,
+      authReady,
+      isAuthenticated,
+      isAdmin,
+      signingIn,
+      accessToken,
+      tokenExpiresAt,
+      workspaceConnected,
+      needsWorkspaceReconnect,
+      connectedServices,
+      signIn,
+      ensureWorkspaceAccess,
+      authorizedFetch,
+      clearTokenState,
+      logOut,
+    ],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = React.useContext(AuthContext);
+  if (!ctx) {
+    throw new Error("useAuth must be used inside <AuthProvider>");
+  }
+  return ctx;
+}

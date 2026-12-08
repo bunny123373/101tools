@@ -12,6 +12,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   reactStrictMode: true,
   poweredByHeader: false,
+  devIndicators: false,
   allowedDevOrigins: [
     "localhost",
     "127.0.0.1",

@@ -64,6 +64,16 @@ function toIsoString(ts: unknown): string {
   return new Date().toISOString();
 }
 
+function isTransientOfflineError(error: unknown): boolean {
+  const code = (error as { code?: string })?.code ?? "";
+  const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    code === "unavailable" ||
+    message.includes("client is offline") ||
+    message.includes("could not reach cloud firestore backend")
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /*  User Profile & Synced Favourites                                   */
 /* ------------------------------------------------------------------ */
@@ -110,6 +120,11 @@ export async function ensureUserProfile(
     }
     return merged;
   } catch (error) {
+    // When the device is transiently offline, keep local favourites working
+    // and let FirebaseProvider retry once connectivity returns.
+    if (isTransientOfflineError(error)) {
+      return safeLocal;
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
@@ -125,6 +140,9 @@ export async function syncUserFavorites(user: User, favoriteIds: string[]): Prom
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (isTransientOfflineError(error)) {
+      return;
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -179,6 +197,9 @@ export async function saveHistoryEntryToCloud(
   try {
     await setDoc(doc(db, "users", user.uid, "history", entryId), payload);
   } catch (error) {
+    if (isTransientOfflineError(error)) {
+      return;
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }

@@ -27,6 +27,7 @@ import { CopyButton, DownloadButton } from "@/components/tools/DownloadButton";
 import { Notice, ToolEmptyState, ToolError } from "@/components/tools/states";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/form";
+import { TypingIndicator } from "@/components/ui/TypingIndicator";
 import { SITE } from "@/lib/site";
 import { toast } from "@/lib/utils/toast";
 import { formatBytes, formatNumber } from "@/lib/utils/format";
@@ -352,11 +353,14 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
                 </div>
 
                 {busy ? (
-                  <ProgressBar
-                    stage="processing"
-                    percent={null}
-                    caption="Reading the document and answering. This can take a while, and we cannot know how far along it is."
-                  />
+                  <div className="flex flex-col gap-2">
+                    <TypingIndicator
+                      label="Reading document and typing answer"
+                      size="sm"
+                      surface="bubble"
+                      className="w-fit"
+                    />
+                  </div>
                 ) : null}
               </div>
             ) : null}

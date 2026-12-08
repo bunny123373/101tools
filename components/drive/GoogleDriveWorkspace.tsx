@@ -1,19 +1,23 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   ChevronRight,
   Download,
   ExternalLink,
   File,
+  FileAudio,
   FileImage,
   FileSpreadsheet,
   FileText,
+  FileVideo,
   Folder,
   FolderPlus,
   HardDrive,
   Loader2,
   LogOut,
+  Mail,
   Pencil,
   RefreshCw,
   Search,
@@ -26,7 +30,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
-import { useFirebase } from "@/components/providers/FirebaseProvider";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { toast } from "@/lib/utils/toast";
 import { cn } from "@/lib/utils/cn";
 
@@ -52,7 +56,8 @@ interface DriveAbout {
   };
 }
 
-type DriveFilter = "all" | "folders" | "images" | "pdfs" | "docs" | "starred";
+type DriveViewFilter = "all" | "folders" | "docs" | "starred";
+type DriveFileTypeFilter = "all" | "pdf" | "image" | "video" | "audio";
 
 type PendingAction =
   | { type: "trash"; file: DriveFile }
@@ -63,14 +68,45 @@ type PendingAction =
 
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 
-const FILTER_TABS: { id: DriveFilter; label: string }[] = [
-  { id: "all", label: "All files" },
+const FILE_TYPE_OPTIONS: {
+  id: DriveFileTypeFilter;
+  label: string;
+  pluralLabel: string;
+}[] = [
+  { id: "all", label: "All types", pluralLabel: "files" },
+  { id: "pdf", label: "PDF", pluralLabel: "PDFs" },
+  { id: "image", label: "Image", pluralLabel: "images" },
+  { id: "video", label: "Video", pluralLabel: "videos" },
+  { id: "audio", label: "Audio", pluralLabel: "audio files" },
+];
+
+const VIEW_TABS: { id: DriveViewFilter; label: string }[] = [
+  { id: "all", label: "All items" },
   { id: "folders", label: "Folders" },
-  { id: "images", label: "Images" },
-  { id: "pdfs", label: "PDFs" },
   { id: "docs", label: "Google Docs" },
   { id: "starred", label: "Starred" },
 ];
+
+function matchesFileType(mimeType: string, fileType: DriveFileTypeFilter): boolean {
+  if (fileType === "all") return true;
+  if (fileType === "pdf") return mimeType === "application/pdf";
+  if (fileType === "image") return mimeType.startsWith("image/");
+  if (fileType === "video") return mimeType.startsWith("video/");
+  if (fileType === "audio") return mimeType.startsWith("audio/");
+  return true;
+}
+
+function getFileTypeLabel(mimeType: string): string | null {
+  if (mimeType === FOLDER_MIME) return "Folder";
+  if (mimeType === "application/pdf") return "PDF";
+  if (mimeType.startsWith("image/")) return "Image";
+  if (mimeType.startsWith("video/")) return "Video";
+  if (mimeType.startsWith("audio/")) return "Audio";
+  if (mimeType === "application/vnd.google-apps.document") return "Google Doc";
+  if (mimeType === "application/vnd.google-apps.spreadsheet") return "Google Sheet";
+  if (mimeType === "application/vnd.google-apps.presentation") return "Google Slides";
+  return null;
+}
 
 function formatBytes(raw?: string | number): string {
   const num = typeof raw === "number" ? raw : Number(raw);
@@ -96,12 +132,26 @@ function formatDate(iso?: string): string {
   }).format(date);
 }
 
+function FileTypeFilterIcon({ type }: { type: DriveFileTypeFilter }) {
+  if (type === "pdf") return <FileText className="size-3.5 shrink-0" aria-hidden="true" />;
+  if (type === "image") return <FileImage className="size-3.5 shrink-0" aria-hidden="true" />;
+  if (type === "video") return <FileVideo className="size-3.5 shrink-0" aria-hidden="true" />;
+  if (type === "audio") return <FileAudio className="size-3.5 shrink-0" aria-hidden="true" />;
+  return null;
+}
+
 function FileTypeIcon({ mimeType }: { mimeType: string }) {
   if (mimeType === FOLDER_MIME) {
     return <Folder className="size-4 shrink-0 text-amber-500" aria-hidden="true" />;
   }
   if (mimeType.startsWith("image/")) {
     return <FileImage className="size-4 shrink-0 text-sky-500" aria-hidden="true" />;
+  }
+  if (mimeType.startsWith("video/")) {
+    return <FileVideo className="size-4 shrink-0 text-violet-500" aria-hidden="true" />;
+  }
+  if (mimeType.startsWith("audio/")) {
+    return <FileAudio className="size-4 shrink-0 text-teal-500" aria-hidden="true" />;
   }
   if (mimeType === "application/vnd.google-apps.spreadsheet") {
     return <FileSpreadsheet className="size-4 shrink-0 text-emerald-500" aria-hidden="true" />;
@@ -117,8 +167,7 @@ function FileTypeIcon({ mimeType }: { mimeType: string }) {
 }
 
 export function GoogleDriveWorkspace() {
-  const { user, accessToken, authReady, signingIn, signIn, clearAccessToken, logOut } =
-    useFirebase();
+  const { user, accessToken, authReady, signingIn, signIn, authorizedFetch, logOut } = useAuth();
 
   const [files, setFiles] = React.useState<DriveFile[]>([]);
   const [nextPageToken, setNextPageToken] = React.useState<string | null>(null);
@@ -127,7 +176,8 @@ export function GoogleDriveWorkspace() {
   const [loadingMore, setLoadingMore] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  const [filter, setFilter] = React.useState<DriveFilter>("all");
+  const [filter, setFilter] = React.useState<DriveViewFilter>("all");
+  const [fileType, setFileType] = React.useState<DriveFileTypeFilter>("all");
   const [searchInput, setSearchInput] = React.useState("");
   const [activeSearch, setActiveSearch] = React.useState("");
   const [breadcrumbs, setBreadcrumbs] = React.useState<{ id: string; name: string }[]>([
@@ -140,43 +190,50 @@ export function GoogleDriveWorkspace() {
 
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const currentFolder = breadcrumbs[breadcrumbs.length - 1] ?? { id: "root", name: "My Drive" };
+  const activeFileTypeMeta =
+    FILE_TYPE_OPTIONS.find((option) => option.id === fileType) ?? FILE_TYPE_OPTIONS[0];
 
-  const handleAuthFailure = React.useCallback(
-    (status: number) => {
-      if (status === 401) {
-        clearAccessToken();
-        toast.info(
-          "Session expired",
-          "Sign in with Google again to refresh your Google Drive access.",
-        );
-        return true;
-      }
-      return false;
-    },
-    [clearAccessToken],
-  );
+  const handleSelectFileType = (nextType: DriveFileTypeFilter) => {
+    setFileType(nextType);
+    if (nextType !== "all" && (filter === "folders" || filter === "docs")) {
+      setFilter("all");
+    }
+  };
 
-  const fetchAbout = React.useCallback(
-    async (token: string) => {
-      try {
-        const res = await fetch("/api/drive?action=about", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (handleAuthFailure(res.status)) return;
-        if (!res.ok) return;
-        const data = (await res.json()) as DriveAbout;
-        setAbout(data);
-      } catch {
-        // Non-critical storage banner
-      }
-    },
-    [handleAuthFailure],
-  );
+  const handleSelectView = (nextView: DriveViewFilter) => {
+    setFilter(nextView);
+    if (nextView === "all" || nextView === "folders" || nextView === "docs") {
+      setFileType("all");
+    }
+  };
+
+  const handleAuthFailure = React.useCallback((status: number) => status === 401, []);
+
+  const fetchAbout = React.useCallback(async () => {
+    try {
+      const res = await authorizedFetch("/api/drive?action=about", {
+        serviceLabel: "Google Drive",
+      });
+      if (handleAuthFailure(res.status)) return;
+      if (!res.ok) return;
+      const data = (await res.json()) as DriveAbout;
+      setAbout(data);
+    } catch {
+      // Non-critical storage banner
+    }
+  }, [authorizedFetch, handleAuthFailure]);
 
   const fetchFiles = React.useCallback(
     async (
       token: string,
-      opts?: { pageToken?: string; append?: boolean; folderId?: string; q?: string; filter?: DriveFilter },
+      opts?: {
+        pageToken?: string;
+        append?: boolean;
+        folderId?: string;
+        q?: string;
+        filter?: DriveViewFilter;
+        fileType?: DriveFileTypeFilter;
+      },
     ) => {
       const append = Boolean(opts?.append);
       if (append) {
@@ -187,17 +244,23 @@ export function GoogleDriveWorkspace() {
       setError(null);
 
       try {
+        const nextFilter = opts?.filter ?? filter;
+        const nextFileType = opts?.fileType ?? fileType;
         const params = new URLSearchParams({
           folderId: opts?.folderId ?? currentFolder.id,
-          filter: opts?.filter ?? filter,
+          filter: nextFilter,
           pageSize: "30",
         });
+        if (nextFileType !== "all") {
+          params.set("fileType", nextFileType);
+        }
         const qVal = opts?.q ?? activeSearch;
         if (qVal) params.set("q", qVal);
         if (opts?.pageToken) params.set("pageToken", opts.pageToken);
 
-        const res = await fetch(`/api/drive?${params.toString()}`, {
+        const res = await authorizedFetch(`/api/drive?${params.toString()}`, {
           headers: { Authorization: `Bearer ${token}` },
+          serviceLabel: "Google Drive",
         });
         if (handleAuthFailure(res.status)) return;
 
@@ -221,7 +284,7 @@ export function GoogleDriveWorkspace() {
         setLoadingMore(false);
       }
     },
-    [currentFolder.id, filter, activeSearch, handleAuthFailure],
+    [currentFolder.id, filter, fileType, activeSearch, authorizedFetch, handleAuthFailure],
   );
 
   React.useEffect(() => {
@@ -231,7 +294,7 @@ export function GoogleDriveWorkspace() {
       setNextPageToken(null);
       return;
     }
-    void fetchAbout(accessToken);
+    void fetchAbout();
   }, [accessToken, fetchAbout]);
 
   React.useEffect(() => {
@@ -266,8 +329,9 @@ export function GoogleDriveWorkspace() {
         mimeType: file.mimeType,
         name: file.name,
       });
-      const res = await fetch(`/api/drive/download?${params.toString()}`, {
+      const res = await authorizedFetch(`/api/drive/download?${params.toString()}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
+        serviceLabel: "Google Drive",
       });
       if (handleAuthFailure(res.status)) return;
       if (!res.ok) {
@@ -303,13 +367,14 @@ export function GoogleDriveWorkspace() {
 
     try {
       if (pendingAction.type === "trash") {
-        const res = await fetch("/api/drive", {
+        const res = await authorizedFetch("/api/drive", {
           method: "PATCH",
           headers: {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ fileId: pendingAction.file.id, trashed: true }),
+          serviceLabel: "Google Drive",
         });
         if (handleAuthFailure(res.status)) return;
         const data = (await res.json()) as { error?: string };
@@ -320,11 +385,12 @@ export function GoogleDriveWorkspace() {
         setFiles((prev) => prev.filter((item) => item.id !== pendingAction.file.id));
         toast.success("Moved to Trash", pendingAction.file.name);
       } else if (pendingAction.type === "delete") {
-        const res = await fetch(
+        const res = await authorizedFetch(
           `/api/drive?fileId=${encodeURIComponent(pendingAction.file.id)}`,
           {
             method: "DELETE",
             headers: { Authorization: `Bearer ${accessToken}` },
+            serviceLabel: "Google Drive",
           },
         );
         if (handleAuthFailure(res.status)) return;
@@ -341,13 +407,14 @@ export function GoogleDriveWorkspace() {
           toast.error("Invalid name", "Please enter a non-empty file name.");
           return;
         }
-        const res = await fetch("/api/drive", {
+        const res = await authorizedFetch("/api/drive", {
           method: "PATCH",
           headers: {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ fileId: pendingAction.file.id, name: trimmed }),
+          serviceLabel: "Google Drive",
         });
         if (handleAuthFailure(res.status)) return;
         const data = (await res.json()) as { file?: DriveFile; error?: string };
@@ -367,7 +434,7 @@ export function GoogleDriveWorkspace() {
           toast.error("Invalid folder name", "Please enter a folder name.");
           return;
         }
-        const res = await fetch("/api/drive", {
+        const res = await authorizedFetch("/api/drive", {
           method: "POST",
           headers: {
             Authorization: `Bearer ${accessToken}`,
@@ -378,6 +445,7 @@ export function GoogleDriveWorkspace() {
             name: trimmed,
             parentId: currentFolder.id,
           }),
+          serviceLabel: "Google Drive",
         });
         if (handleAuthFailure(res.status)) return;
         const data = (await res.json()) as { file?: DriveFile; error?: string };
@@ -385,7 +453,7 @@ export function GoogleDriveWorkspace() {
           toast.error("Create folder failed", data.error ?? "Request failed.");
           return;
         }
-        if (data.file) {
+        if (data.file && fileType === "all" && filter !== "docs" && filter !== "starred") {
           setFiles((prev) => [data.file!, ...prev]);
         }
         toast.success("Folder created", trimmed);
@@ -396,10 +464,11 @@ export function GoogleDriveWorkspace() {
           const formData = new FormData();
           formData.append("file", file);
           formData.append("parentId", currentFolder.id);
-          const res = await fetch("/api/drive", {
+          const res = await authorizedFetch("/api/drive", {
             method: "POST",
             headers: { Authorization: `Bearer ${accessToken}` },
             body: formData,
+            serviceLabel: "Google Drive",
           });
           if (handleAuthFailure(res.status)) return;
           const data = (await res.json()) as { file?: DriveFile; error?: string };
@@ -411,8 +480,16 @@ export function GoogleDriveWorkspace() {
           uploadedCount += 1;
         }
         if (uploadedFiles.length > 0) {
-          setFiles((prev) => [...uploadedFiles, ...prev]);
-          void fetchAbout(accessToken);
+          const visibleUploads = uploadedFiles.filter(
+            (item) =>
+              filter !== "folders" &&
+              filter !== "starred" &&
+              matchesFileType(item.mimeType, fileType),
+          );
+          if (visibleUploads.length > 0) {
+            setFiles((prev) => [...visibleUploads, ...prev]);
+          }
+          void fetchAbout();
         }
         if (uploadedCount > 0) {
           toast.success(
@@ -446,21 +523,21 @@ export function GoogleDriveWorkspace() {
           <HardDrive className="size-6" />
         </span>
         <h2 className="mt-4 text-lg font-semibold text-[var(--text-ink)]">
-          {user ? "Reconnect Google Drive" : "Connect Google Drive"}
+          {user ? "Reconnect Google Drive & Gmail" : "Connect Google Drive & Gmail"}
         </h2>
         <p className="mx-auto mt-2 max-w-md text-[14px] leading-relaxed text-[var(--text-muted)]">
           {user
-            ? `You are signed in as ${user.email ?? "your Google account"}. Sign in again to grant an active session token for browsing, uploading, downloading, and organizing your Google Drive files.`
-            : "Sign in with Google to browse folders, search files, upload directly from your device, download or export documents, and organize your Google Drive."}
+            ? `You are signed in as ${user.email ?? "your Google account"}. Continue with Google to activate both Google Drive and Gmail for this session.`
+            : "Sign in with Google once to connect both Google Drive and Gmail—browse folders, upload or export files, and email processed files seamlessly."}
         </p>
         <div className="mt-6 flex flex-col items-center justify-center gap-3">
           <GoogleSignInButton
-            onClick={() => void signIn({ withDrive: true })}
+            onClick={() => void signIn()}
             loading={signingIn}
             label={user ? "Continue with Google" : "Sign in with Google"}
           />
           <p className="text-[12px] text-[var(--text-muted)]">
-            Access tokens stay in memory for this tab only and are cleared when you sign out.
+            One sign-in activates Google Drive, Gmail, Docs, and cloud sync across the app.
           </p>
         </div>
       </div>
@@ -499,6 +576,25 @@ export function GoogleDriveWorkspace() {
               className="mt-2 block h-1.5 w-full max-w-xs overflow-hidden rounded-full [&::-moz-progress-bar]:bg-brand-500 [&::-webkit-progress-bar]:bg-[var(--surface-card-2)] [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-brand-500"
             />
           ) : null}
+          <div className="mt-2.5 flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)]">
+            <span>Connected session</span>
+            <span aria-hidden="true">·</span>
+            <Link
+              href="/gmail"
+              className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-[var(--text-ink)] transition-colors hover:text-brand-500"
+            >
+              <Mail className="size-3.5 text-brand-500" aria-hidden="true" />
+              Open Gmail
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link
+              href="/tools/ai/chat"
+              className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-[var(--text-ink)] transition-colors hover:text-brand-500"
+            >
+              <FileText className="size-3.5 text-brand-500" aria-hidden="true" />
+              AI Chat &amp; Docs
+            </Link>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -585,57 +681,124 @@ export function GoogleDriveWorkspace() {
           ) : null}
         </form>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {FILTER_TABS.map((tab) => {
-            const active = filter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilter(tab.id)}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-                  active
-                    ? "bg-brand-500 text-white"
-                    : "border border-[var(--surface-line)] bg-[var(--surface-card-2)] text-[var(--text-muted)] hover:text-[var(--text-ink)]",
-                )}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Folder Breadcrumbs */}
-        {!activeSearch && filter !== "starred" ? (
-          <nav aria-label="Folder path" className="flex flex-wrap items-center gap-1 text-xs">
-            {breadcrumbs.map((crumb, index) => {
-              const isLast = index === breadcrumbs.length - 1;
+        {/* File Type & Scope Filters */}
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <div
+            role="group"
+            aria-label="Filter by file type"
+            className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-1"
+          >
+            <span className="px-2 text-xs font-medium text-[var(--text-muted)] whitespace-nowrap shrink-0">
+              File type
+            </span>
+            {FILE_TYPE_OPTIONS.map((option) => {
+              const active = fileType === option.id;
               return (
-                <React.Fragment key={crumb.id}>
-                  {index > 0 ? (
-                    <ChevronRight
-                      className="size-3.5 text-[var(--text-muted)]"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                  <button
-                    type="button"
-                    disabled={isLast}
-                    onClick={() => navigateBreadcrumb(index)}
-                    className={cn(
-                      "rounded px-1.5 py-0.5 transition-colors",
-                      isLast
-                        ? "font-semibold text-[var(--text-ink)]"
-                        : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
-                    )}
-                  >
-                    {crumb.name}
-                  </button>
-                </React.Fragment>
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleSelectFileType(option.id)}
+                  className={cn(
+                    "inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40",
+                    active
+                      ? "bg-brand-500 text-white shadow-xs"
+                      : "text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)]",
+                  )}
+                >
+                  <FileTypeFilterIcon type={option.id} />
+                  {option.label}
+                </button>
               );
             })}
-          </nav>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Filter by view"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {VIEW_TABS.map((tab) => {
+              const active = filter === tab.id && (tab.id !== "all" || fileType === "all");
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleSelectView(tab.id)}
+                  className={cn(
+                    "inline-flex min-h-[34px] items-center rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40",
+                    active
+                      ? "bg-[var(--text-ink)] text-[var(--surface-bg)]"
+                      : "border border-[var(--surface-line)] bg-[var(--surface-card-2)] text-[var(--text-muted)] hover:text-[var(--text-ink)]",
+                  )}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Folder Breadcrumbs & Active Filter Summary */}
+        {(!activeSearch && filter !== "starred") || fileType !== "all" ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--surface-line)] pt-2.5 text-xs">
+            {!activeSearch && filter !== "starred" ? (
+              <nav aria-label="Folder path" className="flex flex-wrap items-center gap-1">
+                {breadcrumbs.map((crumb, index) => {
+                  const isLast = index === breadcrumbs.length - 1;
+                  return (
+                    <React.Fragment key={crumb.id}>
+                      {index > 0 ? (
+                        <ChevronRight
+                          className="size-3.5 text-[var(--text-muted)]"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={isLast}
+                        onClick={() => navigateBreadcrumb(index)}
+                        className={cn(
+                          "rounded px-1.5 py-0.5 whitespace-nowrap transition-colors",
+                          isLast
+                            ? "font-semibold text-[var(--text-ink)]"
+                            : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                        )}
+                      >
+                        {crumb.name}
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
+              </nav>
+            ) : (
+              <span className="text-[var(--text-muted)]">
+                {activeSearch ? `Search results for "${activeSearch}"` : "Starred"}
+              </span>
+            )}
+
+            <div className="flex items-center gap-2 text-[var(--text-muted)] tabular-nums">
+              {!loading ? (
+                <span>
+                  {files.length} {files.length === 1 ? "item" : "items"}
+                  {fileType !== "all" ? ` · ${activeFileTypeMeta.label}` : ""}
+                </span>
+              ) : null}
+              {fileType !== "all" ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => setFileType("all")}
+                    className="font-medium text-brand-500 whitespace-nowrap hover:underline"
+                  >
+                    Clear type filter
+                  </button>
+                </>
+              ) : null}
+            </div>
+          </div>
         ) : null}
       </div>
 
@@ -658,18 +821,41 @@ export function GoogleDriveWorkspace() {
             Loading Google Drive files…
           </div>
         ) : files.length === 0 ? (
-          <div className="py-16 text-center">
-            <p className="text-sm font-medium text-[var(--text-ink)]">No files found</p>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              {activeSearch
-                ? `No files matched "${activeSearch}".`
-                : "Upload a file or create a folder to get started."}
+          <div className="px-4 py-16 text-center">
+            <p className="text-sm font-medium text-[var(--text-ink)]">
+              {fileType !== "all"
+                ? `No ${activeFileTypeMeta.label} files found`
+                : "No files found"}
             </p>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              {fileType !== "all"
+                ? activeSearch
+                  ? `No ${activeFileTypeMeta.pluralLabel} matched "${activeSearch}".`
+                  : filter === "starred"
+                    ? `No starred ${activeFileTypeMeta.pluralLabel} found.`
+                    : `No ${activeFileTypeMeta.pluralLabel} inside ${currentFolder.name}.`
+                : activeSearch
+                  ? `No files matched "${activeSearch}".`
+                  : "Upload a file or create a folder to get started."}
+            </p>
+            {fileType !== "all" ? (
+              <div className="mt-4">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setFileType("all")}
+                >
+                  Show all file types
+                </Button>
+              </div>
+            ) : null}
           </div>
         ) : (
           <ul className="divide-y divide-[var(--surface-line)]">
             {files.map((file) => {
               const isFolder = file.mimeType === FOLDER_MIME;
+              const typeLabel = getFileTypeLabel(file.mimeType);
               return (
                 <li
                   key={file.id}
@@ -691,8 +877,14 @@ export function GoogleDriveWorkspace() {
                           {file.name}
                         </p>
                       )}
-                      <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-                        <span>{isFolder ? "Folder" : formatBytes(file.size)}</span>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)] tabular-nums">
+                        {typeLabel ? (
+                          <>
+                            <span>{typeLabel}</span>
+                            {!isFolder ? <span aria-hidden="true">·</span> : null}
+                          </>
+                        ) : null}
+                        {!isFolder ? <span>{formatBytes(file.size)}</span> : null}
                         <span aria-hidden="true">·</span>
                         <span>Modified {formatDate(file.modifiedTime)}</span>
                         {file.starred ? (

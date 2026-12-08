@@ -1,30 +1,8 @@
 "use client";
 
 /**
- * AI Chat — a multi-turn conversation, laid out like the ChatGPT composer.
- *
- * The layout is the familiar one on purpose — a centred column, your own
- * messages as right-aligned bubbles, the model's replies as full-width prose,
- * and the input pinned to the bottom with the send button inside it — because
- * that shape is what people already know how to drive. Enter sends, Shift+Enter
- * inserts a newline, the textarea grows to fit up to a point and then scrolls.
- *
- * The streaming is the other half, and it is the honest kind. The reply is
- * delivered as server-sent events and appended as each piece arrives, so the
- * text appears as it is written. There is no simulated typewriter, no
- * character-by-character animation and no percentage anywhere: time-to-first-
- * token is not knowable in advance, so the honest state while waiting is
- * "Writing…".
- *
- * The transcript is the browser's to own, and each turn resends the whole
- * conversation so the model has context. That is also why the route caps turn
- * count and total characters — an unbounded "conversation" would otherwise be an
- * unbounded request. Both counters appear as you approach the limit rather than
- * after you hit it.
- *
- * The transcript lives in this tab only. Nothing is stored server-side, and the
- * page says so, because "it remembers the conversation" is otherwise ambiguous
- * between "for this session" and "forever".
+ * AI Chat — full-screen multi-turn assistant with file & Google Docs
+ * attachments and structured Docs-style output + 1-tap export to Google Docs.
  */
 
 import * as React from "react";
@@ -33,8 +11,13 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Download,
+  FileText,
+  FileUp,
+  Image as ImageIcon,
   Info,
   Loader2,
+  Paperclip,
   Plus,
   RefreshCw,
   Settings2,
@@ -47,78 +30,102 @@ import { ToolShell } from "@/components/tools/ToolShell";
 import { CopyButton, DownloadButton } from "@/components/tools/DownloadButton";
 import { Notice, ToolError } from "@/components/tools/states";
 import { Field, Textarea } from "@/components/ui/form";
+import { StreamingTypingTail, TypingIndicator } from "@/components/ui/TypingIndicator";
+import { GoogleDocsExportDialog } from "@/components/docs/GoogleDocsExportDialog";
+import { GoogleDocsPickerDialog } from "@/components/docs/GoogleDocsPickerDialog";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
 import { formatNumber } from "@/lib/utils/format";
 import { getTool } from "@/lib/tools/registry";
 import {
+  AI_ALLOWED_IMAGE_MIME,
   AI_MAX_STREAM_CHARS,
   AI_MAX_STREAM_MESSAGES,
   AI_MAX_TURN_CHARS,
 } from "@/lib/ai/schemas";
 import type { Tool } from "@/lib/tools/types";
-import { AiRequestError, streamChatTurn } from "./ai-client";
+import { AiRequestError, runVision, streamChatTurn } from "./ai-client";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { extractPdfTextInBrowser, PdfExtractError } from "./pdf-text";
 import { AiCheckingState, AiSetupState, useAiStatus } from "./useAiStatus";
 import { MissingTool } from "./MissingTool";
 
-/**
- * Registry line:
- *   "ai-chat": dynamic(() => import("./ai/AiChatWorkspace")),
- *
- * The tool object comes from the registry so there is exactly one source of
- * metadata, and a workspace takes no props — hence the guard above.
- */
 const tool = getTool("ai-chat");
 
 const SUGGESTIONS = [
-  "Explain what a regular expression does, using one from real code",
-  "Write a SQL query that finds duplicate emails in a users table",
-  "What is the difference between a list and a tuple in Python?",
-  "Draft a short apology for a support ticket I answered too quickly",
+  "Write a project proposal document with executive summary, goals, timeline, and budget table",
+  "Turn my rough notes into a clean meeting brief with action items and owners",
+  "Draft a technical architecture specification for a modern web application",
+  "Summarize an attached PDF or Google Doc into an executive one-pager",
 ];
 
 const PROMPT_TEMPLATES = [
   {
-    id: "summarize",
-    label: "Summarize",
-    hint: "Condense notes or text into bullet points",
-    prefix: "Summarize the key points from this in concise bullets:\n\n",
+    id: "doc",
+    label: "Full document",
+    hint: "Structured document with title, summary, and sections",
+    prefix: "Write a well-structured document covering:\n\n",
   },
   {
-    id: "explain",
-    label: "Explain simply",
-    hint: "Clear explanation with a real example",
-    prefix: "Explain this simply with a practical example:\n\n",
+    id: "summarize",
+    label: "Summarize attachment",
+    hint: "Executive summary + key takeaways from attached file",
+    prefix: "Summarize the attached document into an executive brief with key points:\n\n",
+  },
+  {
+    id: "sop",
+    label: "Step-by-step guide",
+    hint: "Clear numbered procedure ready for Google Docs",
+    prefix: "Write a clear step-by-step SOP document for:\n\n",
   },
   {
     id: "rewrite",
-    label: "Rewrite & polish",
-    hint: "Make a draft clearer and tighter",
-    prefix: "Rewrite this to be clearer, friendlier, and more concise:\n\n",
-  },
-  {
-    id: "code",
-    label: "Write or debug code",
-    hint: "Step-by-step code fix or implementation",
-    prefix: "Help me write or debug the following code:\n\n",
+    label: "Polish & format",
+    hint: "Clean up a draft into publication-ready prose",
+    prefix: "Rewrite and structure this into a polished document:\n\n",
   },
 ] as const;
+
+const DOCS_STYLE_INSTRUCTION = [
+  "Format your response like a clean, publication-ready Google Doc:",
+  "- Start with a clear top-level document title using `# Title`.",
+  "- Follow with a brief 2-3 sentence overview or executive summary when appropriate.",
+  "- Organize details under clear `##` and `###` section headings.",
+  "- Use concise bullet lists, numbered steps, or Markdown tables where they improve scannability.",
+  "- Avoid chatty filler like 'Sure! Here is...' before the title — begin directly with the document.",
+].join("\n");
 
 /** The composer grows to this height, then scrolls internally. */
 const MAX_COMPOSER_ROWS = 8;
 /**
- * Must equal `MAX_COMPOSER_ROWS * lineHeight + padding` (8 * 24 + 24). The
- * auto-grow effect writes this as an inline height while the `max-h` class caps
- * it in CSS; when the two disagree the textarea is clipped short of its own
- * scroll point.
+ * Must equal `MAX_COMPOSER_ROWS * lineHeight + padding` (8 * 24 + 24).
  */
 const MAX_COMPOSER_PX = MAX_COMPOSER_ROWS * 24 + 24;
+
+const MAX_ATTACHMENT_CHARS = 14_000;
+const MAX_ATTACHMENTS = 3;
+
+type OutputStyle = "docs" | "chat";
+
+interface ChatAttachment {
+  id: string;
+  name: string;
+  kind: "pdf" | "text" | "image" | "google-doc";
+  text: string;
+  truncated?: boolean;
+}
 
 interface Message {
   id: number;
   role: "user" | "assistant";
+  /** Text displayed to the visitor in the transcript. */
   content: string;
+  /** Full prompt sent to the model (includes attached file excerpts for user turns). */
+  modelContent?: string;
+  /** Attachment metadata badges shown on user turns. */
+  attachments?: { name: string; kind: ChatAttachment["kind"] }[];
+  /** Output style active when this assistant turn was created. */
+  style?: OutputStyle;
   /** True while this reply is still arriving. */
   streaming?: boolean;
   /** Set when the visitor stopped a reply early. */
@@ -128,6 +135,115 @@ interface Message {
 }
 
 let nextId = 0;
+
+function inferDocumentTitle(markdown: string): string {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const heading = /^#{1,3}\s+(.+)$/.exec(trimmed);
+    if (heading?.[1]) {
+      return heading[1].replace(/[*_`]/g, "").trim().slice(0, 120);
+    }
+    const clean = trimmed.replace(/[*_`>#-]/g, "").trim();
+    if (clean) return clean.slice(0, 80);
+  }
+  return "AI Document";
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function markdownToPrintableDocHtml(title: string, markdown: string): string {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  const bodyParts: string[] = [];
+  let inList: "ul" | "ol" | null = null;
+
+  const closeList = () => {
+    if (inList) {
+      bodyParts.push(`</${inList}>`);
+      inList = null;
+    }
+  };
+
+  const formatInline = (text: string) =>
+    escapeHtml(text)
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>");
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      closeList();
+      continue;
+    }
+    const h = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+    if (h) {
+      closeList();
+      const level = h[1]?.length ?? 2;
+      bodyParts.push(`<h${level}>${formatInline(h[2] ?? "")}</h${level}>`);
+      continue;
+    }
+    if (/^[-*•]\s+/.test(trimmed)) {
+      if (inList !== "ul") {
+        closeList();
+        inList = "ul";
+        bodyParts.push("<ul>");
+      }
+      bodyParts.push(`<li>${formatInline(trimmed.replace(/^[-*•]\s+/, ""))}</li>`);
+      continue;
+    }
+    if (/^\d+[.)]\s+/.test(trimmed)) {
+      if (inList !== "ol") {
+        closeList();
+        inList = "ol";
+        bodyParts.push("<ol>");
+      }
+      bodyParts.push(`<li>${formatInline(trimmed.replace(/^\d+[.)]\s+/, ""))}</li>`);
+      continue;
+    }
+    closeList();
+    bodyParts.push(`<p>${formatInline(trimmed)}</p>`);
+  }
+  closeList();
+
+  return [
+    "<!DOCTYPE html>",
+    '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="en">',
+    "<head>",
+    '<meta charset="utf-8">',
+    `<title>${escapeHtml(title)}</title>`,
+    "<style>body{font-family:Calibri,Arial,sans-serif;line-height:1.6;color:#111;max-width:740px;margin:24px auto;}h1{font-size:22pt;border-bottom:1px solid #ddd;padding-bottom:6px;}h2{font-size:15pt;margin-top:18px;}h3{font-size:12.5pt;margin-top:14px;}code{font-family:Consolas,monospace;background:#f4f4f5;padding:1px 4px;border-radius:3px;}</style>",
+    "</head>",
+    `<body>${bodyParts.join("\n")}</body>`,
+    "</html>",
+  ].join("\n");
+}
+
+function downloadAsDocFile(title: string, markdown: string): void {
+  const html = markdownToPrintableDocHtml(title, markdown);
+  const blob = new Blob([html], { type: "application/msword;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const safeName =
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "ai-document";
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${safeName}.doc`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export default function AiChatWorkspace() {
   if (!tool) return <MissingTool id="ai-chat" />;
@@ -139,6 +255,15 @@ function ChatInterface({ tool }: { tool: Tool }) {
 
   const [messages, setMessages] = React.useState<Message[]>([]);
   const [input, setInput] = React.useState("");
+  const [attachments, setAttachments] = React.useState<ChatAttachment[]>([]);
+  const [attaching, setAttaching] = React.useState(false);
+  const [showAttachMenu, setShowAttachMenu] = React.useState(false);
+  const [docsPickerOpen, setDocsPickerOpen] = React.useState(false);
+  const [exportTarget, setExportTarget] = React.useState<{ title: string; content: string } | null>(
+    null,
+  );
+
+  const [outputStyle, setOutputStyle] = React.useState<OutputStyle>("docs");
   const [persona, setPersona] = React.useState("");
   const [showSettings, setShowSettings] = React.useState(false);
   const [showTemplates, setShowTemplates] = React.useState(false);
@@ -153,27 +278,32 @@ function ChatInterface({ tool }: { tool: Tool }) {
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const endRef = React.useRef<HTMLDivElement | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   /** The settled turns, which is what gets resent. A streaming turn is excluded. */
   const transcript = React.useMemo(
     () =>
       messages
-        .filter((message) => !message.streaming && message.content.trim().length > 0)
-        .map((message) => ({ role: message.role, content: message.content })),
+        .filter((message) => !message.streaming && (message.modelContent ?? message.content).trim().length > 0)
+        .map((message) => ({
+          role: message.role,
+          content: message.modelContent ?? message.content,
+        })),
     [messages],
   );
 
   const characters = transcript.reduce((sum, turn) => sum + turn.content.length, 0);
-  // The route caps the *array length*, so every message counts, not just the
-  // visitor's half of the exchange. Counting only user turns here would let the
-  // UI enable Send for a request the server is going to reject.
   const messagesUsed = transcript.length;
-  /** Regenerate needs a visitor turn to resend. */
   const hasUserTurn = messages.some((message) => message.role === "user");
   const nearMessageLimit = messagesUsed >= AI_MAX_STREAM_MESSAGES - 8;
   const nearCharLimit = characters >= AI_MAX_STREAM_CHARS * 0.8;
   const overBudget = characters > AI_MAX_STREAM_CHARS || messagesUsed >= AI_MAX_STREAM_MESSAGES;
-  const canSend = ready && !busy && input.trim().length > 0 && !overBudget;
+  const canSend =
+    ready &&
+    !busy &&
+    !attaching &&
+    (input.trim().length > 0 || attachments.length > 0) &&
+    !overBudget;
 
   /* -- follow the reply inside the full-screen scroll container ------------ */
   const pinnedRef = React.useRef(true);
@@ -196,8 +326,6 @@ function ChatInterface({ tool }: { tool: Tool }) {
     }
   }, [messages]);
 
-  // Abort any in-flight stream on unmount, so navigating away does not leave
-  // the provider generating a reply nobody will read.
   React.useEffect(() => () => abortRef.current?.abort(), []);
 
   /* -- composer auto-grow ------------------------------------------------- */
@@ -209,33 +337,184 @@ function ChatInterface({ tool }: { tool: Tool }) {
     node.style.height = `${Math.min(node.scrollHeight, MAX_COMPOSER_PX)}px`;
   }, [input]);
 
+  /* -- file attachment handling ------------------------------------------- */
+
+  const addAttachment = React.useCallback((next: Omit<ChatAttachment, "id">) => {
+    const clampedText =
+      next.text.length > MAX_ATTACHMENT_CHARS
+        ? next.text.slice(0, MAX_ATTACHMENT_CHARS)
+        : next.text;
+    const truncated = next.text.length > MAX_ATTACHMENT_CHARS;
+    setAttachments((current) => {
+      if (current.length >= MAX_ATTACHMENTS) {
+        toast.info("Attachment limit reached", `You can attach up to ${MAX_ATTACHMENTS} files per message.`);
+        return current;
+      }
+      return [
+        ...current,
+        {
+          ...next,
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          text: clampedText,
+          truncated,
+        },
+      ];
+    });
+  }, []);
+
+  const handleLocalFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setShowAttachMenu(false);
+    setAttaching(true);
+    setError(null);
+
+    try {
+      const files = Array.from(fileList).slice(0, MAX_ATTACHMENTS - attachments.length);
+      for (const file of files) {
+        const lowerName = file.name.toLowerCase();
+        const isPdf = file.type === "application/pdf" || lowerName.endsWith(".pdf");
+        const isImage = (AI_ALLOWED_IMAGE_MIME as readonly string[]).includes(file.type);
+
+        if (isPdf) {
+          try {
+            const extracted = await extractPdfTextInBrowser(file);
+            addAttachment({
+              name: file.name,
+              kind: "pdf",
+              text: extracted.text,
+            });
+            toast.success("PDF attached", `${file.name} (${extracted.pageCount} pages read locally).`);
+          } catch (caught) {
+            const detail =
+              caught instanceof PdfExtractError
+                ? caught.message
+                : `Could not read ${file.name}.`;
+            toast.error("PDF could not be read", detail);
+          }
+          continue;
+        }
+
+        if (isImage) {
+          try {
+            const vision = await runVision({
+              task: "image-analyzer",
+              file,
+              prompt: "Describe all visible content and transcribe any text accurately.",
+              options: { readout: "detailed-description" },
+            });
+            addAttachment({
+              name: file.name,
+              kind: "image",
+              text: vision.output,
+            });
+            toast.success("Image attached", `${file.name} analyzed and ready for chat.`);
+          } catch (caught) {
+            const detail =
+              caught instanceof AiRequestError
+                ? caught.message
+                : `Could not analyze ${file.name}.`;
+            toast.error("Image could not be analyzed", detail);
+          }
+          continue;
+        }
+
+        // Plain text / code / markdown / CSV / JSON
+        if (file.size > 4 * 1024 * 1024) {
+          toast.error("File too large", `${file.name} is over 4 MB. Attach a smaller text file.`);
+          continue;
+        }
+        const rawText = (await file.text()).trim();
+        if (!rawText) {
+          toast.error("Empty file", `${file.name} has no readable text.`);
+          continue;
+        }
+        addAttachment({
+          name: file.name,
+          kind: "text",
+          text: rawText,
+        });
+        toast.success("File attached", `${file.name} added to your message.`);
+      }
+    } finally {
+      setAttaching(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
   /* -- send --------------------------------------------------------------- */
 
   const send = React.useCallback(
-    async (history: Message[], text: string) => {
+    async (
+      history: Message[],
+      displayText: string,
+      attachedFiles: ChatAttachment[] = [],
+      activeStyle: OutputStyle = outputStyle,
+    ) => {
       const controller = new AbortController();
       abortRef.current = controller;
 
-      const userMessage: Message = { id: (nextId += 1), role: "user", content: text };
-      const replyId = (nextId += 1);
-      const replyMessage: Message = { id: replyId, role: "assistant", content: "", streaming: true };
+      const userPromptText =
+        displayText.trim() ||
+        (activeStyle === "docs"
+          ? "Analyze the attached file(s) and create a structured document summary."
+          : "Analyze the attached file(s) and explain the key points.");
 
-      // A trailing assistant turn is dropped and rebuilt, which is what makes
-      // "regenerate" work: the old attempt goes, a new one starts.
+      let combinedModelContent = userPromptText;
+      if (attachedFiles.length > 0) {
+        const attachmentBlock = attachedFiles
+          .map(
+            (att) =>
+              `--- Attached ${att.kind === "google-doc" ? "Google Doc" : att.kind.toUpperCase()}: ${att.name}${att.truncated ? " (excerpt)" : ""} ---\n${att.text}`,
+          )
+          .join("\n\n");
+        combinedModelContent = `${userPromptText}\n\n${attachmentBlock}`.slice(
+          0,
+          AI_MAX_TURN_CHARS,
+        );
+      }
+
+      const userMessage: Message = {
+        id: (nextId += 1),
+        role: "user",
+        content: userPromptText,
+        modelContent: combinedModelContent,
+        attachments:
+          attachedFiles.length > 0
+            ? attachedFiles.map((att) => ({ name: att.name, kind: att.kind }))
+            : undefined,
+      };
+
+      const replyId = (nextId += 1);
+      const replyMessage: Message = {
+        id: replyId,
+        role: "assistant",
+        content: "",
+        style: activeStyle,
+        streaming: true,
+      };
+
       const base = history.filter((message) => message.id !== replyId);
       setMessages([...base, userMessage, replyMessage]);
       setBusy(true);
       setError(null);
 
       const outgoing = [...base, userMessage]
-        .filter((message) => !message.streaming && message.content.trim().length > 0)
-        .map((message) => ({ role: message.role, content: message.content }));
+        .filter((message) => !message.streaming && (message.modelContent ?? message.content).trim().length > 0)
+        .map((message) => ({
+          role: message.role,
+          content: message.modelContent ?? message.content,
+        }));
+
+      const systemParts: string[] = [];
+      if (activeStyle === "docs") systemParts.push(DOCS_STYLE_INSTRUCTION);
+      if (persona.trim()) systemParts.push(persona.trim());
+      const mergedSystem = systemParts.join("\n\n").slice(0, 2000);
 
       try {
         await streamChatTurn(
           {
             messages: outgoing,
-            ...(persona.trim() ? { system: persona.trim() } : {}),
+            ...(mergedSystem ? { system: mergedSystem } : {}),
             temperature,
             signal: controller.signal,
           },
@@ -254,7 +533,6 @@ function ChatInterface({ tool }: { tool: Tool }) {
         );
       } catch (caught) {
         if (controller.signal.aborted) {
-          // A stop is a user action, not a failure. Keep what arrived.
           setMessages((current) =>
             current.map((message) =>
               message.id === replyId ? { ...message, streaming: false, stopped: true } : message,
@@ -278,15 +556,19 @@ function ChatInterface({ tool }: { tool: Tool }) {
         setBusy(false);
       }
     },
-    [persona, temperature],
+    [outputStyle, persona, temperature],
   );
 
   const onSend = () => {
-    const text = input.trim();
     if (!canSend) return;
+    const text = input.trim();
+    const currentAttachments = [...attachments];
     setInput("");
+    setAttachments([]);
+    setShowAttachMenu(false);
+    setShowTemplates(false);
     pinnedRef.current = true;
-    void send(messages, text);
+    void send(messages, text, currentAttachments, outputStyle);
   };
 
   const onStop = React.useCallback(() => {
@@ -298,12 +580,24 @@ function ChatInterface({ tool }: { tool: Tool }) {
     if (!lastUser || busy) return;
     const cut = messages.indexOf(lastUser);
     pinnedRef.current = true;
-    void send(messages.slice(0, cut), lastUser.content);
+    const reusedAttachments: ChatAttachment[] =
+      lastUser.modelContent && lastUser.modelContent !== lastUser.content
+        ? [
+            {
+              id: "reused",
+              name: lastUser.attachments?.[0]?.name ?? "Attachment",
+              kind: lastUser.attachments?.[0]?.kind ?? "text",
+              text: lastUser.modelContent.slice(lastUser.content.length).trim(),
+            },
+          ]
+        : [];
+    void send(messages.slice(0, cut), lastUser.content, reusedAttachments, outputStyle);
   };
 
   const onClear = () => {
     abortRef.current?.abort();
     setMessages([]);
+    setAttachments([]);
     setError(null);
     pinnedRef.current = true;
   };
@@ -354,8 +648,8 @@ function ChatInterface({ tool }: { tool: Tool }) {
 
   return (
     // `overflow-visible` deliberately overrides ToolShell's `flush`
-    // `overflow-hidden`, while edge-to-edge classes turn the shell into a
-    // dedicated full-screen chat viewport with nothing below it.
+    // `overflow-hidden`, while `fullScreen` renders an edge-to-edge full-screen
+    // chat canvas with nothing below it.
     <ToolShell flush className="overflow-visible" fullScreen>
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
         {/* Compact full-screen chat bar */}
@@ -373,44 +667,78 @@ function ChatInterface({ tool }: { tool: Tool }) {
                 <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-ink)]">
                   AI Chat
                 </h1>
-                <span className="hidden text-[12px] text-[var(--text-muted)] sm:inline">
-                  Private session
-                </span>
               </div>
             </div>
 
-            {messages.length > 0 ? (
-              <div className="flex shrink-0 items-center gap-1">
-                <CopyButton
-                  value={markdown}
-                  label="Copy"
-                  what="Conversation copied to clipboard"
-                  size="sm"
-                  variant="ghost"
-                />
-                <div className="hidden sm:block">
-                  <DownloadButton
-                    size="sm"
-                    variant="ghost"
-                    text={markdown}
-                    filename="ai-chat.md"
-                    mime="text/markdown;charset=utf-8"
-                    label="Export .md"
-                  />
-                </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {/* Interactive Docs / Chat output style switcher */}
+              <div
+                role="group"
+                aria-label="Output style"
+                className="inline-flex items-center rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-0.5"
+              >
                 <button
                   type="button"
-                  onClick={onClear}
-                  disabled={busy}
-                  aria-label="Start a new chat"
-                  title="New chat"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:opacity-40 sm:h-8"
+                  onClick={() => setOutputStyle("docs")}
+                  aria-pressed={outputStyle === "docs"}
+                  className={cn(
+                    "inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors sm:h-7",
+                    outputStyle === "docs"
+                      ? "bg-[var(--surface-card)] text-[var(--text-ink)] shadow-sm"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-ink)]",
+                  )}
                 >
-                  <Plus className="size-3.5" aria-hidden="true" />
-                  <span>New</span>
+                  <FileText className="size-3.5 text-brand-500" aria-hidden="true" />
+                  <span>Docs</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOutputStyle("chat")}
+                  aria-pressed={outputStyle === "chat"}
+                  className={cn(
+                    "inline-flex h-8 items-center rounded-md px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors sm:h-7",
+                    outputStyle === "chat"
+                      ? "bg-[var(--surface-card)] text-[var(--text-ink)] shadow-sm"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-ink)]",
+                  )}
+                >
+                  Chat
                 </button>
               </div>
-            ) : null}
+
+              {messages.length > 0 ? (
+                <>
+                  <div className="hidden sm:flex sm:items-center sm:gap-1">
+                    <CopyButton
+                      value={markdown}
+                      label="Copy"
+                      what="Conversation copied to clipboard"
+                      size="sm"
+                      variant="ghost"
+                    />
+                    <DownloadButton
+                      size="sm"
+                      variant="ghost"
+                      text={markdown}
+                      filename="ai-chat.md"
+                      mime="text/markdown;charset=utf-8"
+                      label="Export .md"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onClear}
+                    disabled={busy}
+                    aria-label="Start a new chat"
+                    title="New chat"
+                    className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:opacity-40 sm:h-8"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    <span className="hidden xs:inline sm:inline">New</span>
+                  </button>
+                </>
+              ) : null}
+            </div>
           </div>
         </div>
 
@@ -431,19 +759,19 @@ function ChatInterface({ tool }: { tool: Tool }) {
               className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
             >
               {error ? (
-                <div className="mx-auto mt-3 w-full max-w-[768px] px-3 sm:px-6">
+                <div className="mx-auto mt-3 w-full max-w-[820px] px-3 sm:px-6">
                   <ToolError title="That message could not be sent." detail={error} />
                 </div>
               ) : null}
 
               {empty ? (
-                <div className="mx-auto flex min-h-full w-full max-w-[768px] flex-col items-center justify-center px-4 py-6 text-center sm:px-6">
+                <div className="mx-auto flex min-h-full w-full max-w-[780px] flex-col items-center justify-center px-4 py-6 text-center sm:px-6">
                   <h2 className="text-[26px] font-semibold tracking-tight text-[var(--text-ink)] sm:text-[32px]">
-                    How can I help?
+                    {outputStyle === "docs" ? "What would you like to draft?" : "How can I help?"}
                   </h2>
                   <p className="mt-2 max-w-md text-[13px] leading-relaxed text-[var(--text-muted)]">
-                    Answers stream in with formatted code, lists, and tables. Conversations clear
-                    when you close this tab.
+                    Attach PDFs, text files, images, or Google Docs. Replies render in clean
+                    document style and save straight to Google Docs in one tap.
                   </p>
                   <ul className="mt-6 grid w-full grid-cols-1 gap-2 text-left sm:mt-8 sm:grid-cols-2">
                     {SUGGESTIONS.map((suggestion) => (
@@ -453,7 +781,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                           onClick={() => {
                             if (ready && !busy && !overBudget) {
                               pinnedRef.current = true;
-                              void send(messages, suggestion);
+                              void send(messages, suggestion, [], outputStyle);
                             } else {
                               setInput(suggestion);
                               textareaRef.current?.focus();
@@ -468,7 +796,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   </ul>
                 </div>
               ) : (
-                <ol className="mx-auto w-full max-w-[768px] min-w-0 px-3 pt-3 pb-6 sm:px-6 sm:pt-5">
+                <ol className="mx-auto w-full max-w-[820px] min-w-0 px-3 pt-3 pb-6 sm:px-6 sm:pt-5">
                   {messages.map((message, index) => {
                     const isLastAssistant =
                       message.role === "assistant" && index === messages.length - 1;
@@ -477,21 +805,44 @@ function ChatInterface({ tool }: { tool: Tool }) {
                         key={message.id}
                         className={cn(
                           "min-w-0 py-3.5 sm:py-4",
-                          message.role === "user" && "flex justify-end",
+                          message.role === "user" && "flex flex-col items-end gap-1.5",
                         )}
                       >
                         {message.role === "user" ? (
-                          <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-[20px] bg-[var(--surface-card-2)] px-4 py-2.5 text-[15px] leading-relaxed text-[var(--text-ink)] [overflow-wrap:anywhere] sm:max-w-[78%]">
-                            {message.content}
-                          </div>
+                          <>
+                            {message.attachments && message.attachments.length > 0 ? (
+                              <div className="flex max-w-[90%] flex-wrap justify-end gap-1.5 sm:max-w-[78%]">
+                                {message.attachments.map((att, attIdx) => (
+                                  <span
+                                    key={`${att.name}-${attIdx}`}
+                                    className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 py-1 text-[12px] text-[var(--text-muted)]"
+                                  >
+                                    {att.kind === "image" ? (
+                                      <ImageIcon className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />
+                                    ) : (
+                                      <FileText className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />
+                                    )}
+                                    <span className="truncate">{att.name}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            ) : null}
+                            <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-[20px] bg-[var(--surface-card-2)] px-4 py-2.5 text-[15px] leading-relaxed text-[var(--text-ink)] [overflow-wrap:anywhere] sm:max-w-[78%]">
+                              {message.content}
+                            </div>
+                          </>
                         ) : (
                           <AssistantMessage
                             content={message.content}
+                            style={message.style ?? outputStyle}
                             streaming={message.streaming === true}
                             stopped={message.stopped === true}
                             failed={message.failed}
                             onRegenerate={
                               isLastAssistant && !busy && hasUserTurn ? onRegenerate : undefined
+                            }
+                            onSaveToGoogleDocs={(title, content) =>
+                              setExportTarget({ title, content })
                             }
                           />
                         )}
@@ -505,7 +856,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
 
             {/* Bottom pinned composer — nothing sits beneath it ------------- */}
             <div className="shrink-0 bg-[var(--surface-canvas)] pt-1.5">
-              <div className="relative mx-auto w-full max-w-[768px] px-3 pb-[max(0.625rem,var(--safe-bottom))] sm:px-4 sm:pb-4">
+              <div className="relative mx-auto w-full max-w-[820px] px-3 pb-[max(0.625rem,var(--safe-bottom))] sm:px-4 sm:pb-4">
                 {showJumpToLatest && !empty ? (
                   <div className="pointer-events-none absolute -top-11 left-0 right-0 z-20 flex justify-center">
                     <button
@@ -540,6 +891,68 @@ function ChatInterface({ tool }: { tool: Tool }) {
                     are in use. Starting a new chat keeps everything within the model&apos;s
                     context.
                   </Notice>
+                ) : null}
+
+                {/* Attachment source picker popover */}
+                {showAttachMenu ? (
+                  <div className="mb-2 overflow-hidden rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl">
+                    <div className="flex items-center justify-between border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/70 px-3.5 py-2">
+                      <span className="text-[12px] font-semibold text-[var(--text-ink)]">
+                        Attach to chat
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowAttachMenu(false)}
+                        aria-label="Close attachment menu"
+                        className="inline-flex size-9 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)] sm:size-7"
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="grid gap-1 p-1.5 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          fileInputRef.current?.click();
+                        }}
+                        className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                          <FileUp className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[var(--text-ink)]">
+                            Upload file
+                          </p>
+                          <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                            PDF, TXT, Markdown, CSV, JSON, or Image
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          setDocsPickerOpen(true);
+                        }}
+                        className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                          <FileText className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[var(--text-ink)]">
+                            Google Docs
+                          </p>
+                          <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                            Pick a document from your Google Drive
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
                 ) : null}
 
                 {showSettings ? (
@@ -670,19 +1083,65 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   </div>
                 ) : null}
 
+                {/* Hidden file input for device attachments */}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.txt,.md,.csv,.json,.js,.ts,.tsx,.jsx,.py,.html,.css,.xml,.yaml,.yml,.log,image/png,image/jpeg,image/webp,image/gif"
+                  onChange={(event) => void handleLocalFiles(event.target.files)}
+                  className="hidden"
+                />
+
                 <div
                   className={cn(
                     "rounded-[26px] border bg-[var(--surface-card)] shadow-md shadow-black/5 transition-colors dark:shadow-black/25",
-                    // Focus is shown with a NEUTRAL border, never the brand colour. Red is
-                    // the brand AND the error colour here, so a red outline on
-                    // the composer reads as "this failed" — and on a phone it
-                    // fires the instant you tap the field. An earlier fix
-                    // cancelled the red ring on the inner input but left this
-                    // border red, so the red box survived it.
                     "focus-within:border-[var(--text-muted)]",
                     overBudget ? "border-amber-500/50" : "border-[var(--surface-line-strong)]",
                   )}
                 >
+                  {/* Staged attachments strip */}
+                  {attachments.length > 0 || attaching ? (
+                    <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--surface-line)] px-3.5 py-2">
+                      {attachments.map((att) => (
+                        <span
+                          key={att.id}
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] py-1 pr-1.5 pl-2.5 text-[12px] text-[var(--text-ink)]"
+                        >
+                          {att.kind === "image" ? (
+                            <ImageIcon className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />
+                          ) : (
+                            <FileText className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />
+                          )}
+                          <span className="max-w-[160px] truncate sm:max-w-[220px]">
+                            {att.name}
+                          </span>
+                          <span className="text-[11px] text-[var(--text-muted)]">
+                            {formatNumber(att.text.length)} ch
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAttachments((current) =>
+                                current.filter((item) => item.id !== att.id),
+                              )
+                            }
+                            aria-label={`Remove ${att.name}`}
+                            className="inline-flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)]"
+                          >
+                            <X className="size-3" aria-hidden="true" />
+                          </button>
+                        </span>
+                      ))}
+                      {attaching ? (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-1 text-[12px] text-[var(--text-muted)]">
+                          <Loader2 className="size-3.5 animate-spin text-brand-500" aria-hidden="true" />
+                          <span>Reading file…</span>
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+
                   <label htmlFor="ai-chat-input" className="sr-only">
                     Your message
                   </label>
@@ -693,7 +1152,11 @@ function ChatInterface({ tool }: { tool: Tool }) {
                     value={input}
                     disabled={!ready || overBudget}
                     maxLength={AI_MAX_TURN_CHARS}
-                    placeholder="Ask anything — or type / for prompt templates"
+                    placeholder={
+                      outputStyle === "docs"
+                        ? "Ask to write a document, or attach a PDF / Google Doc…"
+                        : "Ask anything — or attach a file / type / for templates"
+                    }
                     onChange={(event) => {
                       const next = event.target.value;
                       setInput(next);
@@ -740,13 +1203,6 @@ function ChatInterface({ tool }: { tool: Tool }) {
                         onSend();
                       }
                     }}
-                    // The shared control paints a red border and ring on `focus:`
-                    // and rounds to 10px. All three are cancelled here, using the
-                    // same `focus:` variant — `focus-visible:` would not, being a
-                    // different variant, and the ring drew a red rounded box that
-                    // did not line up with the 26px composer around it. The
-                    // container's `focus-within:` border is the only focus cue.
-                    //
                     // 16px on a phone for the iOS zoom reason; 15px from `sm` up.
                     className="max-h-[216px] min-h-[52px] w-full resize-none rounded-none border-0 border-transparent bg-transparent px-4 pt-3.5 text-base leading-6 shadow-none hover:border-transparent focus:border-transparent focus:outline-none focus:ring-0 focus:ring-transparent focus:ring-offset-0 focus:shadow-none sm:text-[15px]"
                   />
@@ -755,7 +1211,30 @@ function ChatInterface({ tool }: { tool: Tool }) {
                     <button
                       type="button"
                       onClick={() => {
+                        setShowAttachMenu((current) => !current);
+                        setShowTemplates(false);
+                        setShowSettings(false);
+                      }}
+                      disabled={!ready || busy || attaching || overBudget}
+                      aria-expanded={showAttachMenu}
+                      aria-label="Attach file or Google Doc"
+                      title="Attach file or Google Doc"
+                      className={cn(
+                        "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-medium transition-colors disabled:opacity-40 sm:h-8 sm:px-2.5",
+                        showAttachMenu || attachments.length > 0
+                          ? "bg-[var(--surface-line)] text-[var(--text-ink)]"
+                          : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                      )}
+                    >
+                      <Paperclip className="size-3.5" aria-hidden="true" />
+                      <span>Attach</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
                         setShowTemplates((current) => !current);
+                        setShowAttachMenu(false);
                         setShowSettings(false);
                       }}
                       disabled={!ready || busy || overBudget}
@@ -770,13 +1249,14 @@ function ChatInterface({ tool }: { tool: Tool }) {
                       )}
                     >
                       <Sparkles className="size-3.5" aria-hidden="true" />
-                      <span>Prompts</span>
+                      <span className="hidden xs:inline sm:inline">Prompts</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => {
                         setShowSettings((current) => !current);
+                        setShowAttachMenu(false);
                         setShowTemplates(false);
                       }}
                       aria-expanded={showSettings}
@@ -792,10 +1272,12 @@ function ChatInterface({ tool }: { tool: Tool }) {
                       <Settings2 className="size-[18px]" aria-hidden="true" />
                     </button>
 
-                    <span className="hidden min-w-0 truncate pl-1 text-[12px] text-[var(--text-muted)] sm:inline">
+                    <span className="hidden min-w-0 truncate pl-1 text-[12px] text-[var(--text-muted)] md:inline">
                       {hasCustomSettings
                         ? `${persona.trim() ? "Custom persona · " : ""}Creativity ${temperature.toFixed(1)}`
-                        : "AI assistant"}
+                        : outputStyle === "docs"
+                          ? "Docs style output"
+                          : "Standard chat"}
                     </span>
 
                     <div className="ml-auto flex items-center gap-1">
@@ -864,6 +1346,28 @@ function ChatInterface({ tool }: { tool: Tool }) {
           </>
         )}
       </div>
+
+      {/* Google Docs Export Confirmation Dialog */}
+      <GoogleDocsExportDialog
+        open={Boolean(exportTarget)}
+        onClose={() => setExportTarget(null)}
+        defaultTitle={exportTarget?.title ?? "AI Document"}
+        content={exportTarget?.content ?? ""}
+      />
+
+      {/* Attach existing Google Doc Dialog */}
+      <GoogleDocsPickerDialog
+        open={docsPickerOpen}
+        onClose={() => setDocsPickerOpen(false)}
+        onSelectDoc={({ name, text }) => {
+          addAttachment({
+            name,
+            kind: "google-doc",
+            text,
+          });
+          toast.success("Google Doc attached", `${name} added to your message.`);
+        }}
+      />
     </ToolShell>
   );
 }
@@ -896,49 +1400,134 @@ function IconAction({
 
 function AssistantMessage({
   content,
+  style,
   streaming,
   stopped,
   failed,
   onRegenerate,
+  onSaveToGoogleDocs,
 }: {
   content: string;
+  style: OutputStyle;
   streaming: boolean;
   stopped: boolean;
   failed?: string;
   onRegenerate?: () => void;
+  onSaveToGoogleDocs: (title: string, content: string) => void;
 }) {
   const empty = content.length === 0;
-  return (
-    <div className="min-w-0 max-w-full">
+  const isDocs = style === "docs";
+  const docTitle = React.useMemo(() => inferDocumentTitle(content), [content]);
+  const wordCount = React.useMemo(
+    () => (content.trim() ? content.trim().split(/\s+/).length : 0),
+    [content],
+  );
+  const readMinutes = Math.max(1, Math.ceil(wordCount / 220));
+
+  const body = (
+    <>
       <div
         className="min-w-0 max-w-full"
-        // A region so a screen reader hears the reply as it grows, not only
-        // once it is complete.
         role="region"
-        aria-label="Assistant reply"
+        aria-label={isDocs ? "Document output" : "Assistant reply"}
         aria-busy={streaming}
       >
         {empty && streaming ? (
-          <span className="inline-flex items-center gap-2 text-[14px] text-[var(--text-muted)]">
-            <Loader2 className="size-4 animate-spin text-brand-500" aria-hidden="true" />
-            Writing…
-          </span>
+          <TypingIndicator
+            label={isDocs ? "Drafting document" : "Typing"}
+            surface={isDocs ? "plain" : "bubble"}
+          />
         ) : (
-          <ChatMarkdown content={content} />
+          <ChatMarkdown content={content} variant={isDocs ? "docs" : "chat"} />
         )}
       </div>
-      {streaming && !empty ? (
-        <span
-          className="mt-1 inline-block h-[1.1em] w-[2px] animate-pulse bg-[var(--text-ink)]"
-          aria-hidden="true"
-        />
-      ) : null}
+      {streaming && !empty ? <StreamingTypingTail /> : null}
       {stopped ? (
         <p className="mt-2 text-[12px] text-[var(--text-muted)]">
           Stopped early — this is only what arrived.
         </p>
       ) : null}
       {failed ? <p className="mt-2 text-[12px] text-amber-500">{failed}</p> : null}
+    </>
+  );
+
+  if (isDocs) {
+    return (
+      <article className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] shadow-sm">
+        {/* Clean Document Header Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/55 px-4 py-2.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2">
+            <FileText className="size-4 shrink-0 text-brand-500" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-semibold text-[var(--text-ink)]">
+                {empty ? "New Document" : docTitle}
+              </p>
+              {!empty ? (
+                <p className="text-[11.5px] text-[var(--text-muted)] tabular-nums">
+                  {formatNumber(wordCount)} words · {readMinutes} min read
+                </p>
+              ) : streaming ? (
+                <p className="text-[11.5px] text-[var(--text-muted)]">
+                  Drafting…
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          {!streaming && !empty ? (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => downloadAsDocFile(docTitle, content)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)] sm:h-8"
+              >
+                <Download className="size-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+                <span>.doc</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSaveToGoogleDocs(docTitle, content)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-500 px-3 text-[12px] font-medium text-white transition-colors hover:bg-brand-600 sm:h-8"
+              >
+                <FileText className="size-3.5" aria-hidden="true" />
+                <span>Google Docs</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        {/* Document Page Body */}
+        <div className="min-w-0 max-w-full px-4 py-5 sm:px-8 sm:py-7">{body}</div>
+
+        {/* Document Footer Actions */}
+        {!streaming && !empty ? (
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--surface-line)] bg-[var(--surface-card-2)]/35 px-4 py-2 sm:px-6">
+            <CopyButton
+              value={content}
+              label="Copy text"
+              what="Document copied to clipboard"
+              size="sm"
+              variant="ghost"
+            />
+            {onRegenerate ? (
+              <button
+                type="button"
+                onClick={onRegenerate}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:h-8"
+              >
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+                <span>Regenerate</span>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </article>
+    );
+  }
+
+  return (
+    <div className="min-w-0 max-w-full">
+      {body}
       {!streaming && !empty ? (
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <CopyButton
@@ -948,6 +1537,14 @@ function AssistantMessage({
             size="sm"
             variant="ghost"
           />
+          <button
+            type="button"
+            onClick={() => onSaveToGoogleDocs(docTitle, content)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:h-8"
+          >
+            <FileText className="size-3.5 text-brand-500" aria-hidden="true" />
+            <span>Save to Docs</span>
+          </button>
           {onRegenerate ? (
             <button
               type="button"

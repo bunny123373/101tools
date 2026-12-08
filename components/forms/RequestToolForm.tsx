@@ -9,7 +9,7 @@ import { SITE } from "@/lib/site";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Notice } from "@/components/tools/states";
-import { useFirebase } from "@/components/providers/FirebaseProvider";
+import { useAuth } from "@/components/providers/AuthProvider";
 import {
   createToolRequestInFirestore,
   deleteToolRequestInFirestore,
@@ -38,7 +38,7 @@ const STATUS_EMAIL_NOTE: Record<CloudRequestStatus, string> = {
 export function RequestToolForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, authReady, isAdmin, signingIn, signIn } = useFirebase();
+  const { user, authReady, isAdmin, signingIn, signIn } = useAuth();
 
   const [toolName, setToolName] = React.useState(searchParams.get("tool") ?? "");
   const [category, setCategory] = React.useState<string>(searchParams.get("category") ?? "");

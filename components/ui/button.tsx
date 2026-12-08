@@ -1,4 +1,5 @@
 import * as React from "react";
+import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 import { Spinner } from "./spinner";
 
@@ -30,7 +31,7 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   size?: ButtonSize;
   /** Shows a spinner and disables interaction. */
   loading?: boolean;
-  /** Renders a stretched <a> for links. Pass `href` and it becomes navigation. */
+  /** Renders a Next.js Link for internal paths or an <a> for external links. */
   href?: string;
   /** Marks a destructive/irreversible action. Exposed as `data-destructive`
    *  for styling and test hooks — there is deliberately no `aria-destructive`,
@@ -77,10 +78,30 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
   );
 
   if (href) {
+    const isInternal = href.startsWith("/") && !href.startsWith("//") && !target;
+    const linkAriaLabel = props["aria-label"];
+    const linkAriaCurrent = props["aria-current"];
+    const linkTitle = props.title;
+    if (isInternal) {
+      return (
+        <Link
+          href={href}
+          className={classes}
+          aria-label={linkAriaLabel}
+          aria-current={linkAriaCurrent}
+          title={linkTitle}
+        >
+          {content}
+        </Link>
+      );
+    }
     return (
       <a
         href={href}
         className={classes}
+        aria-label={linkAriaLabel}
+        aria-current={linkAriaCurrent}
+        title={linkTitle}
         {...(target === "_blank" ? { target: "_blank", rel: rel ?? "noopener noreferrer" } : null)}
         {...(target && target !== "_blank" ? { target, ...(rel ? { rel } : {}) } : null)}
       >

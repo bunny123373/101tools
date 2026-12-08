@@ -5,7 +5,7 @@ import { Mail, Paperclip, Send, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/form";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
-import { useFirebase } from "@/components/providers/FirebaseProvider";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { toast } from "@/lib/utils/toast";
 
 export interface GmailSendDraft {
@@ -39,7 +39,7 @@ function formatBytes(raw: number): string {
 }
 
 export function GmailSendDialog({ open, draft, onClose, onSent }: GmailSendDialogProps) {
-  const { user, gmailAccessToken, signingIn, signIn, clearGmailAccessToken } = useFirebase();
+  const { user, gmailAccessToken, signingIn, signIn, authorizedFetch } = useAuth();
 
   const [to, setTo] = React.useState("");
   const [subject, setSubject] = React.useState("");
@@ -95,16 +95,15 @@ export function GmailSendDialog({ open, draft, onClose, onSent }: GmailSendDialo
         formData.append("files", file);
       }
 
-      const res = await fetch("/api/gmail", {
+      const res = await authorizedFetch("/api/gmail", {
         method: "POST",
-        headers: { Authorization: `Bearer ${gmailAccessToken}` },
         body: formData,
+        invalidateOnForbidden: true,
+        serviceLabel: "Gmail",
       });
 
       if (res.status === 401 || res.status === 403) {
-        clearGmailAccessToken();
         setError("Your Gmail session expired. Please reconnect with Google below and confirm again.");
-        toast.info("Gmail session expired", "Reconnect with Google to finish sending.");
         return;
       }
 
@@ -175,7 +174,7 @@ export function GmailSendDialog({ open, draft, onClose, onSent }: GmailSendDialo
               </p>
               <div className="mt-3.5 flex justify-center">
                 <GoogleSignInButton
-                  onClick={() => void signIn({ withGmail: true })}
+                  onClick={() => void signIn()}
                   loading={signingIn}
                   label={user ? "Continue with Google" : "Sign in with Google"}
                 />

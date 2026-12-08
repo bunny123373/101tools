@@ -18,17 +18,21 @@ import { getToolByRoute } from "@/lib/tools/registry";
  */
 export function ChatMarkdown({
   content,
+  variant = "chat",
   className,
 }: {
   content: string;
+  variant?: "chat" | "docs";
   className?: string;
 }) {
   const blocks = React.useMemo(() => parseBlocks(content), [content]);
+  const isDocs = variant === "docs";
 
   return (
     <div
       className={cn(
-        "min-w-0 max-w-full space-y-3 text-[15px] leading-[1.7] text-[var(--text-ink)] [overflow-wrap:anywhere]",
+        "min-w-0 max-w-full text-[15px] text-[var(--text-ink)] [overflow-wrap:anywhere]",
+        isDocs ? "space-y-4 leading-[1.78]" : "space-y-3 leading-[1.7]",
         className,
       )}
     >
@@ -38,8 +42,13 @@ export function ChatMarkdown({
             return <CodeBlock key={index} language={block.language} code={block.code} />;
 
           case "heading": {
-            const headingClass =
-              block.level === 1
+            const headingClass = isDocs
+              ? block.level === 1
+                ? "border-b border-[var(--surface-line)] pb-2 text-[21px] font-bold tracking-[-0.02em] leading-snug text-[var(--text-ink)] sm:text-[24px]"
+                : block.level === 2
+                  ? "pt-2 text-[17.5px] font-semibold tracking-[-0.015em] leading-snug text-[var(--text-ink)] sm:text-[18.5px]"
+                  : "pt-1 text-[15.5px] font-semibold leading-snug text-[var(--text-ink)]"
+              : block.level === 1
                 ? "pt-1 text-[18px] font-semibold tracking-[-0.015em] leading-snug text-[var(--text-ink)]"
                 : block.level === 2
                   ? "pt-1 text-[16.5px] font-semibold tracking-[-0.01em] leading-snug text-[var(--text-ink)]"
@@ -52,7 +61,7 @@ export function ChatMarkdown({
           }
 
           case "hr":
-            return <hr key={index} className="my-3 border-t border-[var(--surface-line)]" />;
+            return <hr key={index} className="my-4 border-t border-[var(--surface-line)]" />;
 
           case "blockquote":
             return (

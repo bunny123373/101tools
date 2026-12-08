@@ -261,8 +261,8 @@ export const AI_MAX_QUESTION_CHARS = 2_000;
 export const AI_PDF_HISTORY_TURNS = 6;
 /** Budgets for the streaming conversational tool. */
 export const AI_MAX_STREAM_MESSAGES = 40;
-export const AI_MAX_TURN_CHARS = 8_000;
-export const AI_MAX_STREAM_CHARS = 64_000;
+export const AI_MAX_TURN_CHARS = 24_000;
+export const AI_MAX_STREAM_CHARS = 96_000;
 /** Hard ceiling on the JSON body any AI route will parse. */
 export const AI_MAX_BODY_BYTES = 512 * 1024;
 /** Hard ceiling on a single decoded image, before base64 is re-encoded. */

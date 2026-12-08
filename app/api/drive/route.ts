@@ -45,11 +45,22 @@ export async function GET(req: NextRequest) {
     const folderId = searchParams.get("folderId")?.trim() || "";
     const search = searchParams.get("q")?.trim().slice(0, 120) || "";
     const filter = searchParams.get("filter")?.trim() || "all";
+    const rawFileType = searchParams.get("fileType")?.trim().toLowerCase() || "all";
     const pageToken = searchParams.get("pageToken")?.trim() || "";
     const rawPageSize = Number.parseInt(searchParams.get("pageSize") ?? "30", 10);
     const pageSize = Number.isFinite(rawPageSize)
       ? Math.max(1, Math.min(100, rawPageSize))
       : 30;
+
+    const FILE_TYPE_CLAUSES: Record<string, string> = {
+      pdf: "mimeType = 'application/pdf'",
+      pdfs: "mimeType = 'application/pdf'",
+      image: "mimeType contains 'image/'",
+      images: "mimeType contains 'image/'",
+      video: "mimeType contains 'video/'",
+      videos: "mimeType contains 'video/'",
+      audio: "mimeType contains 'audio/'",
+    };
 
     const clauses: string[] = ["trashed = false"];
 
@@ -66,12 +77,13 @@ export async function GET(req: NextRequest) {
       clauses.push("'root' in parents");
     }
 
-    if (filter === "folders") {
+    const activeFileTypeClause =
+      FILE_TYPE_CLAUSES[rawFileType] ?? FILE_TYPE_CLAUSES[filter] ?? null;
+
+    if (activeFileTypeClause) {
+      clauses.push(activeFileTypeClause);
+    } else if (filter === "folders") {
       clauses.push("mimeType = 'application/vnd.google-apps.folder'");
-    } else if (filter === "images") {
-      clauses.push("mimeType contains 'image/'");
-    } else if (filter === "pdfs") {
-      clauses.push("mimeType = 'application/pdf'");
     } else if (filter === "docs") {
       clauses.push(
         "(mimeType = 'application/vnd.google-apps.document' or mimeType = 'application/vnd.google-apps.spreadsheet' or mimeType = 'application/vnd.google-apps.presentation')",

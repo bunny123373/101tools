@@ -1,8 +1,20 @@
 "use client";
 
 import { getApps, initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { doc, getDocFromServer, getFirestore } from "firebase/firestore";
+import {
+  browserLocalPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+} from "firebase/auth";
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  type Firestore,
+  type FirestoreSettings,
+} from "firebase/firestore";
 import firebaseConfig from "@/firebase-applet-config.json";
 
 const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
@@ -40,9 +52,15 @@ export const GOOGLE_GMAIL_SCOPES = [
   "https://www.googleapis.com/auth/gmail.settings.sharing",
 ] as const;
 
+export const GOOGLE_DOCS_SCOPES = [
+  "https://www.googleapis.com/auth/documents",
+  "https://www.googleapis.com/auth/documents.readonly",
+] as const;
+
 export const GOOGLE_WORKSPACE_SCOPES = [
   ...GOOGLE_DRIVE_SCOPES,
   ...GOOGLE_GMAIL_SCOPES,
+  ...GOOGLE_DOCS_SCOPES,
 ] as const;
 
 const DEFAULT_PROVISIONED_DB_ID = "ai-studio-balutools-600afdf6-cc26-49ee-9192-7f1d9211f14e";
@@ -50,47 +68,105 @@ const firestoreDatabaseId =
   (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
   DEFAULT_PROVISIONED_DB_ID;
 
-export const db = getFirestore(app, firestoreDatabaseId);
+type BrowserFirestoreSettings = FirestoreSettings & {
+  useFetchStreams?: boolean;
+};
+
+function createFirestoreInstance(): Firestore {
+  if (typeof window === "undefined") {
+    return getFirestore(app, firestoreDatabaseId);
+  }
+  try {
+    // Firebase 13.4+ enables Fetch streaming (`useFetchStreams: true`) by default in browsers.
+    // Pairing `experimentalForceLongPolling: true` with `useFetchStreams: false` forces classic
+    // XHR long-polling so buffering proxies, mobile networks, and preview iframes do not stall
+    // the Firestore Listen stream for 10 seconds.
+    const settings: BrowserFirestoreSettings = {
+      experimentalForceLongPolling: true,
+      useFetchStreams: false,
+      ignoreUndefinedProperties: true,
+    };
+    return initializeFirestore(app, settings, firestoreDatabaseId);
+  } catch {
+    return getFirestore(app, firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 
-/** Standard Google Sign-In for account profile, favourites sync, and forms. */
-export const googleAuthProvider = new GoogleAuthProvider();
-googleAuthProvider.setCustomParameters({ prompt: "select_account" });
+// Explicitly persist the user's Firebase Google identity across routes, reloads, and tabs.
+// Note: OAuth Workspace access tokens remain strictly in memory (never written to storage).
+let persistenceReadyPromise: Promise<void> | null = null;
 
-/** Google Sign-In with Google Drive Workspace scopes for `/drive`. */
-export const googleDriveProvider = new GoogleAuthProvider();
-for (const scope of GOOGLE_DRIVE_SCOPES) {
-  googleDriveProvider.addScope(scope);
+export function ensureAuthPersistence(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (!persistenceReadyPromise) {
+    persistenceReadyPromise = setPersistence(auth, browserLocalPersistence).catch(() => {
+      // Fallback gracefully in restricted/private iframe contexts where IndexedDB/localStorage may be limited.
+    });
+  }
+  return persistenceReadyPromise;
 }
-googleDriveProvider.setCustomParameters({ prompt: "select_account" });
 
-/** Google Sign-In with Gmail Workspace scopes for `/gmail`. */
-export const googleGmailProvider = new GoogleAuthProvider();
-for (const scope of GOOGLE_GMAIL_SCOPES) {
-  googleGmailProvider.addScope(scope);
+if (typeof window !== "undefined") {
+  void ensureAuthPersistence();
 }
-googleGmailProvider.setCustomParameters({ prompt: "select_account" });
 
-export const googleProvider = googleAuthProvider;
+/** Builds the unified Google Sign-In provider requesting Drive, Gmail, and Docs together. */
+export function createGoogleWorkspaceProvider(loginHint?: string | null): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  for (const scope of GOOGLE_WORKSPACE_SCOPES) {
+    provider.addScope(scope);
+  }
+  if (loginHint) {
+    provider.setCustomParameters({ login_hint: loginHint });
+  } else {
+    provider.setCustomParameters({ prompt: "select_account" });
+  }
+  return provider;
+}
 
-// In-memory only caches for Google Workspace OAuth access tokens (never persisted to storage).
-let cachedAccessToken: string | null = null;
-let cachedGmailAccessToken: string | null = null;
+export const googleWorkspaceProvider = createGoogleWorkspaceProvider();
+export const googleAuthProvider = googleWorkspaceProvider;
+export const googleDriveProvider = googleWorkspaceProvider;
+export const googleGmailProvider = googleWorkspaceProvider;
+export const googleProvider = googleWorkspaceProvider;
+
+/** Conservative in-memory TTL for Google OAuth access tokens (55 min vs. 60 min actual). */
+export const WORKSPACE_TOKEN_TTL_MS = 55 * 60 * 1000;
+
+// Single shared in-memory cache for the unified Google Workspace OAuth access token
+// covering Google Drive, Gmail, and Google Docs (never persisted to browser storage).
+let cachedWorkspaceToken: string | null = null;
+let cachedWorkspaceTokenExpiresAt: number | null = null;
 
 export function getCachedAccessToken(): string | null {
-  return cachedAccessToken;
+  if (!cachedWorkspaceToken) return null;
+  if (cachedWorkspaceTokenExpiresAt !== null && Date.now() >= cachedWorkspaceTokenExpiresAt) {
+    cachedWorkspaceToken = null;
+    cachedWorkspaceTokenExpiresAt = null;
+    return null;
+  }
+  return cachedWorkspaceToken;
 }
 
-export function setCachedAccessToken(token: string | null): void {
-  cachedAccessToken = token;
+export function getCachedAccessTokenExpiresAt(): number | null {
+  if (!getCachedAccessToken()) return null;
+  return cachedWorkspaceTokenExpiresAt;
+}
+
+export function setCachedAccessToken(token: string | null, ttlMs = WORKSPACE_TOKEN_TTL_MS): void {
+  cachedWorkspaceToken = token;
+  cachedWorkspaceTokenExpiresAt = token ? Date.now() + ttlMs : null;
 }
 
 export function getCachedGmailAccessToken(): string | null {
-  return cachedGmailAccessToken;
+  return getCachedAccessToken();
 }
 
 export function setCachedGmailAccessToken(token: string | null): void {
-  cachedGmailAccessToken = token;
+  setCachedAccessToken(token);
 }
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = "steveharringtone999@gmail.com";
@@ -153,6 +229,12 @@ export function handleFirestoreError(
 
 async function testConnection() {
   try {
+    // Wait briefly for Auth persistence/session restore to settle so the initial
+    // Firestore connection check does not race with IndexedDB auth startup.
+    await Promise.race([
+      ensureAuthPersistence().then(() => auth.authStateReady()),
+      new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+    ]);
     await getDocFromServer(doc(db, "test", "connection"));
   } catch (error) {
     if (error instanceof Error && error.message.includes("the client is offline")) {
@@ -162,6 +244,6 @@ async function testConnection() {
   }
 }
 
-if (typeof window !== "undefined") {
+if (typeof window !== "undefined" && navigator.onLine !== false) {
   void testConnection();
 }

@@ -9,6 +9,7 @@ import {
   Bug,
   Download,
   FileText,
+  HardDrive,
   Loader2,
   LogOut,
   Mail,
@@ -28,7 +29,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/form";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
-import { useFirebase } from "@/components/providers/FirebaseProvider";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { SITE } from "@/lib/site";
 import { toast } from "@/lib/utils/toast";
 import { cn } from "@/lib/utils/cn";
@@ -220,9 +221,9 @@ export function GmailWorkspace() {
     authReady,
     signingIn,
     signIn,
-    clearGmailAccessToken,
+    authorizedFetch,
     logOut,
-  } = useFirebase();
+  } = useAuth();
 
   const [profile, setProfile] = React.useState<GmailProfile | null>(null);
   const [messages, setMessages] = React.useState<GmailSummary[]>([]);
@@ -253,25 +254,17 @@ export function GmailWorkspace() {
   const attachmentInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const handleAuthFailure = React.useCallback(
-    (status: number) => {
-      if (status === 401 || status === 403) {
-        clearGmailAccessToken();
-        toast.info(
-          "Gmail session expired",
-          "Sign in with Google again to refresh your Gmail permissions.",
-        );
-        return true;
-      }
-      return false;
-    },
-    [clearGmailAccessToken],
+    (status: number) => status === 401 || status === 403,
+    [],
   );
 
   const fetchProfile = React.useCallback(
     async (token: string) => {
       try {
-        const res = await fetch("/api/gmail?action=profile", {
+        const res = await authorizedFetch("/api/gmail?action=profile", {
           headers: { Authorization: `Bearer ${token}` },
+          invalidateOnForbidden: true,
+          serviceLabel: "Gmail",
         });
         if (handleAuthFailure(res.status)) return;
         if (!res.ok) return;
@@ -281,7 +274,7 @@ export function GmailWorkspace() {
         // Non-critical profile summary
       }
     },
-    [handleAuthFailure],
+    [authorizedFetch, handleAuthFailure],
   );
 
   const fetchMessages = React.useCallback(
@@ -303,8 +296,10 @@ export function GmailWorkspace() {
         if (qVal) params.set("q", qVal);
         if (opts?.pageToken) params.set("pageToken", opts.pageToken);
 
-        const res = await fetch(`/api/gmail?${params.toString()}`, {
+        const res = await authorizedFetch(`/api/gmail?${params.toString()}`, {
           headers: { Authorization: `Bearer ${token}` },
+          invalidateOnForbidden: true,
+          serviceLabel: "Gmail",
         });
         if (handleAuthFailure(res.status)) return;
 
@@ -328,7 +323,7 @@ export function GmailWorkspace() {
         setLoadingMore(false);
       }
     },
-    [folder, activeSearch, handleAuthFailure],
+    [folder, activeSearch, authorizedFetch, handleAuthFailure],
   );
 
   const loadMessageDetail = React.useCallback(
@@ -336,8 +331,10 @@ export function GmailWorkspace() {
       setSelectedId(id);
       setLoadingDetail(true);
       try {
-        const res = await fetch(`/api/gmail?action=message&id=${encodeURIComponent(id)}`, {
+        const res = await authorizedFetch(`/api/gmail?action=message&id=${encodeURIComponent(id)}`, {
           headers: { Authorization: `Bearer ${token}` },
+          invalidateOnForbidden: true,
+          serviceLabel: "Gmail",
         });
         if (handleAuthFailure(res.status)) return;
         const data = (await res.json()) as { message?: GmailMessageDetail; error?: string };
@@ -352,7 +349,7 @@ export function GmailWorkspace() {
         setLoadingDetail(false);
       }
     },
-    [handleAuthFailure],
+    [authorizedFetch, handleAuthFailure],
   );
 
   React.useEffect(() => {
@@ -414,8 +411,10 @@ export function GmailWorkspace() {
         filename: attachment.filename,
         mimeType: attachment.mimeType,
       });
-      const res = await fetch(`/api/gmail/attachment?${params.toString()}`, {
+      const res = await authorizedFetch(`/api/gmail/attachment?${params.toString()}`, {
         headers: { Authorization: `Bearer ${gmailAccessToken}` },
+        invalidateOnForbidden: true,
+        serviceLabel: "Gmail",
       });
       if (handleAuthFailure(res.status)) return;
       if (!res.ok) {
@@ -459,10 +458,12 @@ export function GmailWorkspace() {
           formData.append("files", file);
         }
 
-        const res = await fetch("/api/gmail", {
+        const res = await authorizedFetch("/api/gmail", {
           method: "POST",
           headers: { Authorization: `Bearer ${gmailAccessToken}` },
           body: formData,
+          invalidateOnForbidden: true,
+          serviceLabel: "Gmail",
         });
         if (handleAuthFailure(res.status)) return;
         const data = (await res.json()) as { error?: string };
@@ -485,11 +486,13 @@ export function GmailWorkspace() {
           void fetchMessages(gmailAccessToken);
         }
       } else if (pendingAction.type === "delete") {
-        const res = await fetch(
+        const res = await authorizedFetch(
           `/api/gmail?id=${encodeURIComponent(pendingAction.message.id)}`,
           {
             method: "DELETE",
             headers: { Authorization: `Bearer ${gmailAccessToken}` },
+            invalidateOnForbidden: true,
+            serviceLabel: "Gmail",
           },
         );
         if (handleAuthFailure(res.status)) return;
@@ -505,7 +508,7 @@ export function GmailWorkspace() {
         }
         toast.success("Deleted permanently", pendingAction.message.subject);
       } else {
-        const res = await fetch("/api/gmail", {
+        const res = await authorizedFetch("/api/gmail", {
           method: "PATCH",
           headers: {
             Authorization: `Bearer ${gmailAccessToken}`,
@@ -515,6 +518,8 @@ export function GmailWorkspace() {
             id: pendingAction.message.id,
             action: pendingAction.type,
           }),
+          invalidateOnForbidden: true,
+          serviceLabel: "Gmail",
         });
         if (handleAuthFailure(res.status)) return;
         const data = (await res.json()) as { error?: string };
@@ -606,22 +611,22 @@ export function GmailWorkspace() {
             <Mail className="size-6" />
           </span>
           <h2 className="mt-4 text-lg font-semibold text-[var(--text-ink)]">
-            {user ? "Connect Gmail to your account" : "Connect Gmail"}
+            {user ? "Reconnect Gmail & Google Drive" : "Connect Gmail & Google Drive"}
           </h2>
           <p className="mx-auto mt-2 max-w-lg text-[14px] leading-relaxed text-[var(--text-muted)]">
-            Read and search your inbox, download emailed PDFs or images straight to Balu Tools for
-            compression or conversion, and send finished files or replies directly from your Gmail
-            account.
+            Sign in with Google once to connect both Gmail and Google Drive—read and search your
+            inbox, grab emailed PDFs or images for Balu Tools, and send finished files or replies
+            directly.
           </p>
           <div className="mt-6 flex flex-col items-center justify-center gap-3">
             <GoogleSignInButton
-              onClick={() => void signIn({ withGmail: true })}
+              onClick={() => void signIn()}
               loading={signingIn}
               label={user ? "Continue with Google" : "Sign in with Google"}
             />
             <p className="text-[12px] text-[var(--text-muted)]">
-              Access tokens stay in memory for this tab only and every send or delete asks for your
-              confirmation first.
+              One sign-in activates Gmail, Google Drive, Docs, and cloud sync — every send or delete
+              still asks for your confirmation first.
             </p>
           </div>
         </div>
@@ -680,6 +685,25 @@ export function GmailWorkspace() {
                 } threads`
               : "Connected to Gmail"}
           </p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-3 text-xs text-[var(--text-muted)]">
+            <span>Connected session</span>
+            <span aria-hidden="true">·</span>
+            <Link
+              href="/drive"
+              className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-[var(--text-ink)] transition-colors hover:text-brand-500"
+            >
+              <HardDrive className="size-3.5 text-brand-500" aria-hidden="true" />
+              Open Google Drive
+            </Link>
+            <span aria-hidden="true">·</span>
+            <Link
+              href="/tools/ai/chat"
+              className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-[var(--text-ink)] transition-colors hover:text-brand-500"
+            >
+              <FileText className="size-3.5 text-brand-500" aria-hidden="true" />
+              AI Chat &amp; Docs
+            </Link>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
