@@ -1,10 +1,27 @@
 import type { NextConfig } from "next";
 
+const appUrlHost = (() => {
+  try {
+    return process.env.APP_URL ? new URL(process.env.APP_URL).hostname : null;
+  } catch {
+    return null;
+  }
+})();
+
 const nextConfig: NextConfig = {
   output: "standalone",
   reactStrictMode: true,
   poweredByHeader: false,
-  allowedDevOrigins: ["*.run.app", "localhost"],
+  allowedDevOrigins: [
+    "localhost",
+    "127.0.0.1",
+    "*.run.app",
+    "*.us-west2.run.app",
+    "*.us-central1.run.app",
+    "*.us-east1.run.app",
+    "**.run.app",
+    ...(appUrlHost ? [appUrlHost] : []),
+  ],
   images: {
     formats: ["image/avif", "image/webp"],
   },
@@ -49,6 +66,8 @@ const nextConfig: NextConfig = {
             // Canvas exports, object URLs and inline SVG all use these schemes.
             "img-src 'self' data: blob:",
             "font-src 'self' data:",
+            // Allow browser tools (FFmpeg core, URL fetcher) and dev websockets.
+            "connect-src 'self' https: wss: ws: data: blob:",
             // ffmpeg.wasm runs its codec in a worker.
             "worker-src 'self' blob:",
             // Stripe's hosted checkout is an iframe; allow just that origin.

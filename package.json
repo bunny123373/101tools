@@ -3,6 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "description": "Balu Tools — Everything you need. One simple toolbox.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bunny123373/Next_Tools.git"
+  },
+  "homepage": "https://github.com/bunny123373/Next_Tools#readme",
+  "bugs": {
+    "url": "https://github.com/bunny123373/Next_Tools/issues"
+  },
   "engines": {
     "node": ">=20.9.0"
   },
