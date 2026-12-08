@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated user profile and synced favourite tool IDs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "format": "email", "description": "Verified user email." },
+        "favoriteIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "List of favourited tool IDs."
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "favoriteIds", "createdAt", "updatedAt"]
+    },
+    "HistoryEntry": {
+      "title": "Tool History Entry",
+      "description": "Metadata-only record of a completed or failed tool run (never file contents).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "toolId": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": ["image", "pdf", "video", "audio", "text", "ai", "developer"]
+        },
+        "processing": { "type": "string", "enum": ["local", "server", "ai"] },
+        "status": { "type": "string", "enum": ["success", "error"] },
+        "fileCount": { "type": "integer" },
+        "fileName": { "type": "string" },
+        "inputBytes": { "type": "integer" },
+        "outputBytes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "toolId", "category", "processing", "status", "fileCount", "createdAt"]
+    },
+    "ToolRequest": {
+      "title": "Tool Request",
+      "description": "User-submitted request for a new utility tool.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "toolName": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": ["image", "pdf", "video", "audio", "text", "ai", "developer", "other"]
+        },
+        "description": { "type": "string" },
+        "reason": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "planned", "completed", "declined"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "toolName", "category", "description", "status", "createdAt", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "Contact Message",
+      "description": "Immutable bug report or feedback message submitted on /contact.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "message": { "type": "string" },
+        "context": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "email", "message", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Server-managed allowlist document marking a user UID as an admin.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private per-user profile and synced favourites."
+    },
+    "/users/{userId}/history/{entryId}": {
+      "schema": { "$ref": "#/entities/HistoryEntry" },
+      "description": "Private per-user metadata-only tool run history."
+    },
+    "/toolRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ToolRequest" },
+      "description": "Submitted tool requests readable by owner and admins."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Immutable contact messages readable by owner and admins."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Out-of-band admin role registry; never writable by clients."
+    }
+  }
+}

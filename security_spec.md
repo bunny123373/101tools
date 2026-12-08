@@ -1,0 +1,29 @@
+# Firestore Security Specification — Balu Tools
+
+## Phase 0: Data Invariants & Access Model
+- **Default Deny**: Root wildcard match rejects all reads and writes unless explicitly matched.
+- **Verified Authentication**: All client reads/writes require `request.auth != null && request.auth.token.email_verified == true`.
+- **Admin Authority**: Bootstrapped admin email (`steveharringtone999@gmail.com`) or existence of `/admins/{request.auth.uid}` (read-only registry, never client-writable).
+- **Private User Data**:
+  - `/users/{userId}`: Owner or Admin `get`/`delete`; Admin-only `list`; Owner-only `create`/`update` with immutable `uid`/`createdAt` and strict key whitelist.
+  - `/users/{userId}/history/{entryId}`: Owner or Admin `get`/`list`/`delete`; Owner-only immutable `create` gated by parent user document existence (`existsAfter`/`exists`). Metadata-only (no file contents).
+- **Tool Requests (`/toolRequests/{requestId}`)**:
+  - Owner or Admin `get`/`list`/`delete`.
+  - Verified user `create` with `ownerId == request.auth.uid`, initial `status == 'pending'`, server timestamps.
+  - Tiered `update`: Admin may update only `status` + `updatedAt`; Owner may edit `toolName`/`description`/`reason`/`updatedAt` only while `status == 'pending'`.
+- **Contact Messages (`/contactMessages/{messageId}`)**:
+  - Owner or Admin `get`/`list`; Verified user `create` with `ownerId == request.auth.uid`; immutable (`update: false`); Admin-only `delete`.
+
+## Phase 5: Adversarial Red-Team Checklist (Dirty Dozen)
+1. Unauthenticated read/write -> Denied by default-deny and `isVerifiedSignedIn()`.
+2. Unverified email token -> Denied by `request.auth.token.email_verified == true`.
+3. Cross-user profile read/list/update -> Denied (`request.auth.uid == userId`, `list: isAdmin()`).
+4. Client self-promotion via `/admins/{uid}` -> Denied (`create/update/delete: false`).
+5. Privilege escalation on `/toolRequests` (setting `status: 'completed'` on create or owner update) -> Denied (`incoming().status == 'pending'` on create, `affectedKeys().hasOnly(['toolName', 'description', 'reason', 'updatedAt'])` on owner update).
+6. Field-injection / schema drift -> Denied by `hasAll` + `hasOnly` blueprint validators on both `create` and `update`.
+7. Timestamp spoofing (`createdAt` / `updatedAt`) -> Denied (`== request.time` on create/update, `createdAt == existing().createdAt` on update).
+8. Oversized strings / unbounded arrays -> Denied by `.size()` caps on all strings and `favoriteIds.size() <= 120`.
+9. Path traversal / malformed doc IDs -> Denied by `isValidId()` regex `^[a-zA-Z0-9_\-]+$`.
+10. Orphaned history entries -> Denied by parent `exists`/`existsAfter` master gate.
+11. Mutating contact messages after send -> Denied (`allow update: if false`).
+12. Unscoped collection list queries -> Denied (`list` enforces `resource.data.ownerId == request.auth.uid || isAdmin()`).

@@ -23,13 +23,13 @@ export default function ContactPage() {
         <ContactForm />
       </div>
 
-      <Callout tone="info" title="No mail provider is configured on some deployments">
-        If your message comes back saying it was only held in memory, that means this deployment
-        has not been set up with a mail endpoint yet. Please email{" "}
+      <Callout tone="info" title="Messages are saved in Firebase Firestore">
+        Sign in with Google above to store your message permanently in our Firebase Firestore
+        database. You can also email{" "}
         <a href={`mailto:${SITE.contactEmail}`} className="underline underline-offset-2">
           {SITE.contactEmail}
         </a>{" "}
-        directly so it is not lost.
+        directly at any time.
       </Callout>
 
       <Prose>

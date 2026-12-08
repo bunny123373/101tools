@@ -2,14 +2,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Clock } from "lucide-react";
+import { Clock, HardDrive, LogIn, LogOut, Menu, Moon, Search, Sun, X } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { Menu, Moon, Search, Sun, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { CATEGORIES } from "@/lib/tools/categories";
 import { TOOL_COUNT } from "@/lib/tools/registry";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useFirebase } from "@/components/providers/FirebaseProvider";
 import { useTheme } from "./theme-provider";
 import { SearchDialog } from "./SearchDialog";
 
@@ -26,6 +26,7 @@ const DESKTOP_LINKS = [
 export function Navbar() {
   const pathname = usePathname();
   const { theme, toggle, mounted } = useTheme();
+  const { user, authReady, signingIn, signIn, logOut } = useFirebase();
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
@@ -164,6 +165,21 @@ export function Navbar() {
               </Button>
             </Tooltip>
 
+            <Tooltip content="Google Drive">
+              <Button
+                variant="ghost"
+                size="icon"
+                href="/drive"
+                aria-label="Open Google Drive"
+                className="hidden sm:inline-flex"
+              >
+                <HardDrive
+                  className={cn("size-4", isActive("/drive") && "text-brand-500")}
+                  aria-hidden="true"
+                />
+              </Button>
+            </Tooltip>
+
             <Tooltip content={mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
               <Button
                 variant="ghost"
@@ -174,6 +190,32 @@ export function Navbar() {
                 {/* Both icons render; the theme stylesheet reveals one, so SSR has no flash. */}
                 <Sun className="dark-only size-4" aria-hidden="true" />
                 <Moon className="light-only size-4" aria-hidden="true" />
+              </Button>
+            </Tooltip>
+
+            <Tooltip
+              content={
+                authReady && user
+                  ? `Signed in as ${user.email ?? "Google user"} — click to sign out`
+                  : "Sign in with Google to sync favourites & history"
+              }
+            >
+              <Button
+                variant="ghost"
+                size="icon"
+                loading={signingIn}
+                onClick={() => void (authReady && user ? logOut() : signIn())}
+                aria-label={
+                  authReady && user
+                    ? `Sign out (${user.email ?? "account"})`
+                    : "Sign in with Google"
+                }
+              >
+                {authReady && user ? (
+                  <LogOut className="size-4 text-brand-500" aria-hidden="true" />
+                ) : (
+                  <LogIn className="size-4" aria-hidden="true" />
+                )}
               </Button>
             </Tooltip>
 
@@ -235,6 +277,7 @@ export function Navbar() {
               </p>
               <ul className="grid gap-0.5 sm:grid-cols-2">
                 {[
+                  { label: "Google Drive", href: "/drive" },
                   { label: "Favourites", href: "/favorites" },
                   { label: "Recently used", href: "/recent" },
                   { label: "History", href: "/dashboard" },
@@ -263,6 +306,34 @@ export function Navbar() {
                 * `sm:hidden` because from 640px up the header icon sits beside it
                 * and the row would only repeat it.
                 */}
+              <div className="mt-5 border-t border-[var(--surface-line)] pt-4">
+                <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                  Cloud Sync
+                </p>
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => void (authReady && user ? logOut() : signIn())}
+                  className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-3 text-left text-sm transition-colors hover:bg-[var(--surface-card-2)] disabled:opacity-60"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-[var(--text-ink)]">
+                      {authReady && user ? (user.displayName ?? user.email ?? "Signed in") : "Sign in with Google"}
+                    </span>
+                    <span className="block truncate text-xs text-[var(--text-muted)]">
+                      {authReady && user
+                        ? `${user.email ?? "Synced"} · Tap to sign out`
+                        : "Sync favourites, history, and requests"}
+                    </span>
+                  </span>
+                  {authReady && user ? (
+                    <LogOut className="size-5 shrink-0 text-brand-500" aria-hidden="true" />
+                  ) : (
+                    <LogIn className="size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
               <div className="mt-5 border-t border-[var(--surface-line)] pt-4 sm:hidden">
                 <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
                   Appearance

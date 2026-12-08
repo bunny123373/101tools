@@ -9,6 +9,7 @@ import { Footer } from "@/components/layout/Footer";
 import { Toaster } from "@/components/ui/toaster";
 import { ServiceWorker } from "@/components/layout/ServiceWorker";
 import { FloatingAgent } from "@/components/layout/FloatingAgent";
+import { FirebaseProvider } from "@/components/providers/FirebaseProvider";
 import { SITE } from "@/lib/site";
 
 const inter = Inter({
@@ -95,22 +96,24 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {THEME_INIT_SCRIPT}
         </Script>
         <ThemeProvider>
-          <a
-            href="#main"
-            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-lg focus:bg-brand-500 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
-          >
-            Skip to content
-          </a>
-          <Navbar />
-          <main id="main" className="flex-1">
-            {children}
-          </main>
-          <Footer />
-          <Toaster />
-          <ServiceWorker />
-          {/* Renders nothing unless a provider is configured, so no page ever
-              shows a chat button that cannot work. */}
-          <FloatingAgent />
+          <FirebaseProvider>
+            <a
+              href="#main"
+              className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-lg focus:bg-brand-500 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+            >
+              Skip to content
+            </a>
+            <Navbar />
+            <main id="main" className="flex-1">
+              {children}
+            </main>
+            <Footer />
+            <Toaster />
+            <ServiceWorker />
+            {/* Renders nothing unless a provider is configured, so no page ever
+                shows a chat button that cannot work. */}
+            <FloatingAgent />
+          </FirebaseProvider>
         </ThemeProvider>
       </body>
     </html>

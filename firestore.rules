@@ -1,0 +1,280 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Hardened Primitives
+    // ------------------------------------------------------------------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedSignedIn() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedSignedIn() && (
+        request.auth.token.email == 'steveharringtone999@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNonNegativeNumber(data, field) {
+      return !(field in data) || (data[field] is number && data[field] >= 0);
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // ------------------------------------------------------------------
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'favoriteIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'favoriteIds', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() <= 254
+        && data.favoriteIds is list
+        && data.favoriteIds.size() <= 120
+        && (
+          data.favoriteIds.size() == 0 ||
+          (data.favoriteIds[0] is string && data.favoriteIds[0].size() >= 1 && data.favoriteIds[0].size() <= 120)
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHistoryEntry(data, userId) {
+      return data.keys().hasAll(['ownerId', 'toolId', 'category', 'processing', 'status', 'fileCount', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'toolId', 'category', 'processing', 'status',
+          'fileCount', 'fileName', 'inputBytes', 'outputBytes', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.toolId)
+        && data.toolId.size() <= 120
+        && data.category is string
+        && data.category.size() <= 40
+        && data.category in ['image', 'pdf', 'video', 'audio', 'text', 'ai', 'developer']
+        && data.processing is string
+        && data.processing.size() <= 20
+        && data.processing in ['local', 'server', 'ai']
+        && data.status is string
+        && data.status.size() <= 20
+        && data.status in ['success', 'error']
+        && data.fileCount is number
+        && data.fileCount >= 0
+        && data.fileCount <= 1000
+        && isValidOptionalString(data, 'fileName', 255)
+        && isValidOptionalNonNegativeNumber(data, 'inputBytes')
+        && isValidOptionalNonNegativeNumber(data, 'outputBytes')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidToolRequest(data) {
+      return data.keys().hasAll(['ownerId', 'toolName', 'category', 'description', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'toolName', 'category', 'description', 'reason',
+          'email', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.toolName is string
+        && data.toolName.size() >= 2
+        && data.toolName.size() <= 120
+        && data.category is string
+        && data.category.size() <= 40
+        && data.category in ['image', 'pdf', 'video', 'audio', 'text', 'ai', 'developer', 'other']
+        && data.description is string
+        && data.description.size() >= 5
+        && data.description.size() <= 2000
+        && isValidOptionalString(data, 'reason', 2000)
+        && isValidOptionalString(data, 'email', 254)
+        && data.status is string
+        && data.status.size() <= 20
+        && data.status in ['pending', 'planned', 'completed', 'declined']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'email', 'message', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'email', 'message', 'context', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.message is string
+        && data.message.size() >= 5
+        && data.message.size() <= 4000
+        && isValidOptionalString(data, 'context', 500)
+        && data.createdAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Collections
+    // ------------------------------------------------------------------
+
+    // Private User Profiles & Synced Favourites (PII isolated to owner/admin)
+    match /users/{userId} {
+      allow get: if isVerifiedSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId || isAdmin()
+      );
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Sync favourites or display metadata
+          incoming().diff(existing()).affectedKeys().hasOnly(['favoriteIds', 'displayName', 'email', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId || isAdmin()
+      );
+
+      // Subcollection: Metadata-only job history (Master Gate on parent /users/{userId})
+      match /history/{entryId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(entryId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isVerifiedSignedIn()
+          && (request.auth.uid == userId || isAdmin())
+          && resource.data.ownerId == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(entryId)
+          && request.auth.uid == userId
+          && isValidHistoryEntry(incoming(), userId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(entryId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+    }
+
+    // Tool Requests (/request-tool)
+    match /toolRequests/{requestId} {
+      allow get: if isVerifiedSignedIn()
+        && isValidId(requestId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow list: if isVerifiedSignedIn()
+        && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedSignedIn()
+        && isValidId(requestId)
+        && isValidToolRequest(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedSignedIn()
+        && isValidId(requestId)
+        && isValidToolRequest(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1 (Admin): Triage status update (can also correct terminal states)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Tier 2 (Owner): Edit pending request details (locked once terminal)
+          (
+            existing().ownerId == request.auth.uid
+            && !(existing().status in ['completed', 'declined'])
+            && existing().status == 'pending'
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['toolName', 'description', 'reason', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedSignedIn()
+        && isValidId(requestId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Contact Messages (/contact) — immutable after submission
+    match /contactMessages/{messageId} {
+      allow get: if isVerifiedSignedIn()
+        && isValidId(messageId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow list: if isVerifiedSignedIn()
+        && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedSignedIn()
+        && isValidId(messageId)
+        && isValidContactMessage(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedSignedIn()
+        && isValidId(messageId)
+        && isAdmin();
+    }
+
+    // Trusted Admin Registry — managed out-of-band, never writable by clients
+    match /admins/{adminId} {
+      allow get: if isVerifiedSignedIn() && isValidId(adminId) && (
+        request.auth.uid == adminId || isAdmin()
+      );
+      allow list, create, update, delete: if false;
+    }
+  }
+}

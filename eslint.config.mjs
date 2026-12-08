@@ -1,6 +1,7 @@
 import next from "eslint-config-next";
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 import nextTypescript from "eslint-config-next/typescript";
+import firebaseRulesPlugin from "@firebase/eslint-plugin-security-rules";
 
 /**
  * Flat ESLint config.
@@ -16,6 +17,7 @@ const config = [
   {
     ignores: [
       ".next/**",
+      "dist/**",
       "node_modules/**",
       "out/**",
       "build/**",
@@ -34,7 +36,9 @@ const config = [
   ...next,
   ...nextCoreWebVitals,
   ...nextTypescript,
+  firebaseRulesPlugin.configs["flat/recommended"],
   {
+    files: ["**/*.{js,jsx,mjs,cjs,ts,tsx}"],
     rules: {
       // Failures should be visible in the server log, not silent.
       "no-console": ["warn", { allow: ["warn", "error"] }],
