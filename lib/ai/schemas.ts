@@ -243,7 +243,7 @@ export const AI_MAX_PROMPT_CHARS = 32_000;
 /** Hard ceiling on a prompt for an image task (providers reject long prompts). */
 export const AI_MAX_IMAGE_PROMPT_CHARS = 2_000;
 /** Extra free-form instructions appended after the task system prompt. */
-export const AI_MAX_SYSTEM_CHARS = 2_000;
+export const AI_MAX_SYSTEM_CHARS = 4_000;
 /** Characters of a PDF we are willing to put in front of the model. */
 export const AI_PDF_CONTEXT_CHARS = 24_000;
 /**
@@ -509,6 +509,18 @@ export type StreamMessage = z.infer<typeof streamMessageSchema>;
  * pairs. Clients that budget on their own turn count will disagree with this
  * and send requests the server rejects.
  */
+export const streamPluginsSchema = z.strictObject({
+  webSearch: z.boolean().optional(),
+  urlContext: z.boolean().optional(),
+});
+export type StreamPlugins = z.infer<typeof streamPluginsSchema>;
+
+export const groundingSourceSchema = z.strictObject({
+  title: z.string().max(240),
+  uri: z.string().url().max(1000),
+});
+export type GroundingSource = z.infer<typeof groundingSourceSchema>;
+
 export const streamChatRequestSchema = z
   .strictObject({
     /** The live transcript, oldest first. Must start with a user message. */
@@ -527,6 +539,8 @@ export const streamChatRequestSchema = z
      * it costs tokens on every turn.
      */
     withSiteContext: z.boolean().optional(),
+    /** Optional built-in AI Chat plugin toggles (Google Search grounding & URL reader). */
+    plugins: streamPluginsSchema.optional(),
   })
   .superRefine(validateStreamRequest);
 export type StreamChatRequest = z.infer<typeof streamChatRequestSchema>;
@@ -676,11 +690,14 @@ export const pdfRequestSchema = z
     fileBase64: z
       .string()
       .max(Math.ceil(AI_MAX_PDF_BYTES * 1.4))
-      .regex(/^data:application\/pdf;base64,[A-Za-z0-9+/=\s]+$/i, "Expected a base64 PDF data URL")
+      .regex(
+        /^data:(?:application\/pdf|application\/octet-stream)?;base64,[A-Za-z0-9+/=\s]+$/i,
+        "Expected a base64 PDF data URL",
+      )
       .optional(),
     text: optionalBoundedText(AI_PDF_TRANSPORT_CHARS),
     question: boundedText(AI_MAX_QUESTION_CHARS),
-    history: z.array(chatTurnSchema).max(AI_PDF_HISTORY_TURNS).default([]),
+    history: z.array(chatTurnSchema).max(AI_PDF_HISTORY_TURNS * 2).default([]),
   })
   .refine(
     (value) => Boolean(value.fileBase64) !== Boolean(value.text),
@@ -818,8 +835,8 @@ export const visionResponseSchema = z.strictObject({
 });
 
 export const pdfContextSchema = z.strictObject({
-  /** How the document text reached the model. */
-  source: z.enum(["server-extracted", "client-extracted"]),
+  /** How the document reached the model. */
+  source: z.enum(["server-extracted", "client-extracted", "gemini-pdf"]),
   /** Characters actually placed in front of the model. */
   characters: z.number().int().nonnegative(),
   /** Characters available before truncation. */

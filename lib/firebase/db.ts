@@ -4,6 +4,7 @@ import type { User } from "firebase/auth";
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -17,6 +18,16 @@ import {
   type Timestamp,
 } from "firebase/firestore";
 import { db, handleFirestoreError, OperationType } from "./client";
+import {
+  PLUGIN_LIMITS,
+  SLASH_COMMAND_RE,
+  isBuiltinPluginId,
+  sanitizeSlashCommand,
+  sanitizeWebhookHeaders,
+  type BuiltinPluginId,
+  type CustomPlugin,
+  type CustomPluginDraft,
+} from "@/lib/plugins/registry";
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]+$/;
 const VALID_REQUEST_CATEGORIES = new Set([
@@ -78,55 +89,80 @@ function isTransientOfflineError(error: unknown): boolean {
 /*  User Profile & Synced Favourites                                   */
 /* ------------------------------------------------------------------ */
 
+const inFlightUserProfileOps = new Map<string, Promise<string[]>>();
+const confirmedUserProfileUids = new Set<string>();
+
 export async function ensureUserProfile(
   user: User,
   localFavoriteIds: string[],
 ): Promise<string[]> {
-  const path = `users/${user.uid}`;
-  const ref = doc(db, "users", user.uid);
   const safeLocal = sanitizeFavoriteIds(localFavoriteIds);
-
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, {
-        uid: user.uid,
-        displayName: (user.displayName ?? "").trim().slice(0, 120),
-        email: (user.email ?? "").trim().slice(0, 254),
-        favoriteIds: safeLocal,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      return safeLocal;
-    }
-
-    const data = snap.data();
-    const remoteFavs = Array.isArray(data.favoriteIds)
-      ? sanitizeFavoriteIds(data.favoriteIds.filter((v): v is string => typeof v === "string"))
-      : [];
-    const merged = sanitizeFavoriteIds([...remoteFavs, ...safeLocal]);
-
-    // Skip no-op write if cloud already matches merged favourites.
-    const same =
-      merged.length === remoteFavs.length &&
-      merged.every((id, index) => id === remoteFavs[index]);
-    if (!same) {
-      await updateDoc(ref, {
-        favoriteIds: merged,
-        displayName: (user.displayName ?? "").trim().slice(0, 120),
-        email: (user.email ?? "").trim().slice(0, 254),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    return merged;
-  } catch (error) {
-    // When the device is transiently offline, keep local favourites working
-    // and let FirebaseProvider retry once connectivity returns.
-    if (isTransientOfflineError(error)) {
-      return safeLocal;
-    }
-    handleFirestoreError(error, OperationType.WRITE, path);
+  const existingOp = inFlightUserProfileOps.get(user.uid);
+  if (existingOp) {
+    return existingOp;
   }
+
+  const run = (async (): Promise<string[]> => {
+    const path = `users/${user.uid}`;
+    const ref = doc(db, "users", user.uid);
+
+    try {
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await setDoc(ref, {
+          uid: user.uid,
+          displayName: (user.displayName ?? "").trim().slice(0, 120),
+          email: (user.email ?? "").trim().slice(0, 254),
+          favoriteIds: safeLocal,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        confirmedUserProfileUids.add(user.uid);
+        return safeLocal;
+      }
+
+      confirmedUserProfileUids.add(user.uid);
+      const data = snap.data();
+      const remoteFavs = Array.isArray(data.favoriteIds)
+        ? sanitizeFavoriteIds(data.favoriteIds.filter((v): v is string => typeof v === "string"))
+        : [];
+      const merged = sanitizeFavoriteIds([...remoteFavs, ...safeLocal]);
+
+      // Skip no-op write if cloud already matches merged favourites.
+      const same =
+        merged.length === remoteFavs.length &&
+        merged.every((id, index) => id === remoteFavs[index]);
+      if (!same) {
+        await updateDoc(ref, {
+          favoriteIds: merged,
+          displayName: (user.displayName ?? "").trim().slice(0, 120),
+          email: (user.email ?? "").trim().slice(0, 254),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return merged;
+    } catch (error) {
+      // When the device is transiently offline, keep local favourites working
+      // and let FirebaseProvider retry once connectivity returns.
+      if (isTransientOfflineError(error)) {
+        return safeLocal;
+      }
+      handleFirestoreError(error, OperationType.WRITE, path);
+    } finally {
+      inFlightUserProfileOps.delete(user.uid);
+    }
+  })();
+
+  inFlightUserProfileOps.set(user.uid, run);
+  return run;
+}
+
+export async function ensureUserProfileReady(user: User): Promise<boolean> {
+  if (confirmedUserProfileUids.has(user.uid)) {
+    return true;
+  }
+  await ensureUserProfile(user, []);
+  return confirmedUserProfileUids.has(user.uid);
 }
 
 export async function syncUserFavorites(user: User, favoriteIds: string[]): Promise<void> {
@@ -396,3 +432,300 @@ export async function listContactMessagesFromFirestore(
     handleFirestoreError(error, OperationType.LIST, path);
   }
 }
+
+/* ------------------------------------------------------------------ */
+/*  Plugins (/users/{uid}/pluginSettings/state & customPlugins)        */
+/* ------------------------------------------------------------------ */
+
+function sanitizeBuiltinIds(ids: string[]): BuiltinPluginId[] {
+  const unique = new Set<BuiltinPluginId>();
+  for (const id of ids) {
+    if (isBuiltinPluginId(id)) {
+      unique.add(id);
+    }
+  }
+  return [...unique];
+}
+
+function mapDocToCustomPlugin(id: string, data: Record<string, unknown>): CustomPlugin {
+  const kind = data.kind === "webhook" ? "webhook" : "prompt";
+  return {
+    id,
+    name: typeof data.name === "string" ? data.name : "Untitled Plugin",
+    description: typeof data.description === "string" ? data.description : "",
+    kind,
+    enabled: data.enabled !== false,
+    ...(typeof data.slashCommand === "string" && data.slashCommand
+      ? { slashCommand: data.slashCommand }
+      : {}),
+    ...(typeof data.promptInstruction === "string" && data.promptInstruction
+      ? { promptInstruction: data.promptInstruction }
+      : {}),
+    ...(data.outputStyle === "docs" || data.outputStyle === "chat"
+      ? { outputStyle: data.outputStyle }
+      : {}),
+    ...(typeof data.webhookUrl === "string" && data.webhookUrl
+      ? { webhookUrl: data.webhookUrl }
+      : {}),
+    ...(data.webhookMethod === "GET" || data.webhookMethod === "POST"
+      ? { webhookMethod: data.webhookMethod }
+      : {}),
+    ...(Array.isArray(data.webhookHeaders)
+      ? {
+          webhookHeaders: sanitizeWebhookHeaders(
+            data.webhookHeaders.filter((v): v is string => typeof v === "string"),
+          ),
+        }
+      : {}),
+    ...(typeof data.webhookBodyTemplate === "string" && data.webhookBodyTemplate
+      ? { webhookBodyTemplate: data.webhookBodyTemplate }
+      : {}),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  };
+}
+
+function buildCustomPluginFields(draft: CustomPluginDraft): {
+  kind: "prompt" | "webhook";
+  name: string;
+  description: string;
+  enabled: boolean;
+  slashCommand?: string;
+  promptInstruction?: string;
+  outputStyle?: "docs" | "chat";
+  webhookUrl?: string;
+  webhookMethod?: "GET" | "POST";
+  webhookHeaders?: string[];
+  webhookBodyTemplate?: string;
+} {
+  const kind = draft.kind === "webhook" ? "webhook" : "prompt";
+  const name = draft.name.trim().slice(0, PLUGIN_LIMITS.nameMax);
+  if (name.length < 2) {
+    throw new Error("Plugin name must be at least 2 characters.");
+  }
+  const description = draft.description.trim().slice(0, PLUGIN_LIMITS.descriptionMax);
+  const enabled = draft.enabled !== false;
+
+  if (kind === "prompt") {
+    const slash = sanitizeSlashCommand(draft.slashCommand);
+    const validSlash = slash && SLASH_COMMAND_RE.test(slash) ? slash : undefined;
+    const promptInstruction = draft.promptInstruction
+      ?.trim()
+      .slice(0, PLUGIN_LIMITS.promptInstructionMax);
+    return {
+      kind,
+      name,
+      description,
+      enabled,
+      ...(validSlash ? { slashCommand: validSlash } : {}),
+      ...(promptInstruction ? { promptInstruction } : {}),
+      outputStyle: draft.outputStyle === "docs" ? "docs" : "chat",
+    };
+  }
+
+  const webhookUrl = (draft.webhookUrl ?? "").trim().slice(0, PLUGIN_LIMITS.webhookUrlMax);
+  if (!/^https:\/\/.+$/i.test(webhookUrl)) {
+    throw new Error("Webhook URL must start with https://");
+  }
+  const webhookHeaders = sanitizeWebhookHeaders(draft.webhookHeaders);
+  const webhookBodyTemplate = draft.webhookBodyTemplate
+    ?.trim()
+    .slice(0, PLUGIN_LIMITS.webhookBodyTemplateMax);
+
+  return {
+    kind,
+    name,
+    description,
+    enabled,
+    webhookUrl,
+    webhookMethod: draft.webhookMethod === "GET" ? "GET" : "POST",
+    ...(webhookHeaders.length > 0 ? { webhookHeaders } : {}),
+    ...(webhookBodyTemplate ? { webhookBodyTemplate } : {}),
+  };
+}
+
+export async function getPluginSettingsFromCloud(
+  user: User,
+): Promise<BuiltinPluginId[] | null> {
+  const path = `users/${user.uid}/pluginSettings/state`;
+  try {
+    const snap = await getDoc(doc(db, "users", user.uid, "pluginSettings", "state"));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const raw = Array.isArray(data.enabledBuiltinIds)
+      ? data.enabledBuiltinIds.filter((v): v is string => typeof v === "string")
+      : [];
+    return sanitizeBuiltinIds(raw);
+  } catch (error) {
+    if (isTransientOfflineError(error)) return null;
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function savePluginSettingsToCloud(
+  user: User,
+  enabledBuiltinIds: BuiltinPluginId[],
+): Promise<void> {
+  const path = `users/${user.uid}/pluginSettings/state`;
+  const ref = doc(db, "users", user.uid, "pluginSettings", "state");
+  const safeIds = sanitizeBuiltinIds(enabledBuiltinIds);
+
+  try {
+    const existing = await getDoc(ref);
+    if (!existing.exists()) {
+      await setDoc(ref, {
+        ownerId: user.uid,
+        enabledBuiltinIds: safeIds,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        enabledBuiltinIds: safeIds,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    if (isTransientOfflineError(error)) return;
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function listCustomPluginsFromCloud(
+  user: User,
+): Promise<CustomPlugin[] | null> {
+  const path = `users/${user.uid}/customPlugins`;
+  try {
+    const q = query(
+      collection(db, "users", user.uid, "customPlugins"),
+      where("ownerId", "==", user.uid),
+      limit(PLUGIN_LIMITS.maxCustomPlugins),
+    );
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => mapDocToCustomPlugin(d.id, d.data()));
+    return items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  } catch (error) {
+    if (isTransientOfflineError(error)) return null;
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createCustomPluginInCloud(
+  user: User,
+  draft: CustomPluginDraft,
+): Promise<CustomPlugin> {
+  const pluginId = sanitizeId(`plg_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`, 128);
+  const path = `users/${user.uid}/customPlugins/${pluginId}`;
+  const fields = buildCustomPluginFields(draft);
+
+  const payload: Record<string, unknown> = {
+    ownerId: user.uid,
+    name: fields.name,
+    description: fields.description,
+    kind: fields.kind,
+    enabled: fields.enabled,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (fields.slashCommand) payload.slashCommand = fields.slashCommand;
+  if (fields.promptInstruction) payload.promptInstruction = fields.promptInstruction;
+  if (fields.outputStyle) payload.outputStyle = fields.outputStyle;
+  if (fields.webhookUrl) payload.webhookUrl = fields.webhookUrl;
+  if (fields.webhookMethod) payload.webhookMethod = fields.webhookMethod;
+  if (fields.webhookHeaders) payload.webhookHeaders = fields.webhookHeaders;
+  if (fields.webhookBodyTemplate) payload.webhookBodyTemplate = fields.webhookBodyTemplate;
+
+  try {
+    await setDoc(doc(db, "users", user.uid, "customPlugins", pluginId), payload);
+    const now = new Date().toISOString();
+    return {
+      id: pluginId,
+      name: fields.name,
+      description: fields.description,
+      kind: fields.kind,
+      enabled: fields.enabled,
+      ...(fields.slashCommand ? { slashCommand: fields.slashCommand } : {}),
+      ...(fields.promptInstruction ? { promptInstruction: fields.promptInstruction } : {}),
+      ...(fields.outputStyle ? { outputStyle: fields.outputStyle } : {}),
+      ...(fields.webhookUrl ? { webhookUrl: fields.webhookUrl } : {}),
+      ...(fields.webhookMethod ? { webhookMethod: fields.webhookMethod } : {}),
+      ...(fields.webhookHeaders ? { webhookHeaders: fields.webhookHeaders } : {}),
+      ...(fields.webhookBodyTemplate ? { webhookBodyTemplate: fields.webhookBodyTemplate } : {}),
+      createdAt: now,
+      updatedAt: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCustomPluginInCloud(
+  user: User,
+  pluginId: string,
+  draft: CustomPluginDraft,
+  existingCreatedAt?: string,
+  toggleOnly = false,
+): Promise<CustomPlugin> {
+  const safeId = sanitizeId(pluginId, 128);
+  const path = `users/${user.uid}/customPlugins/${safeId}`;
+  const ref = doc(db, "users", user.uid, "customPlugins", safeId);
+  const fields = buildCustomPluginFields(draft);
+
+  try {
+    if (toggleOnly) {
+      await updateDoc(ref, {
+        enabled: fields.enabled,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        name: fields.name,
+        description: fields.description,
+        kind: fields.kind,
+        enabled: fields.enabled,
+        slashCommand: fields.slashCommand ?? deleteField(),
+        promptInstruction: fields.promptInstruction ?? deleteField(),
+        outputStyle: fields.outputStyle ?? deleteField(),
+        webhookUrl: fields.webhookUrl ?? deleteField(),
+        webhookMethod: fields.webhookMethod ?? deleteField(),
+        webhookHeaders: fields.webhookHeaders ?? deleteField(),
+        webhookBodyTemplate: fields.webhookBodyTemplate ?? deleteField(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    const now = new Date().toISOString();
+    return {
+      id: safeId,
+      name: fields.name,
+      description: fields.description,
+      kind: fields.kind,
+      enabled: fields.enabled,
+      ...(fields.slashCommand ? { slashCommand: fields.slashCommand } : {}),
+      ...(fields.promptInstruction ? { promptInstruction: fields.promptInstruction } : {}),
+      ...(fields.outputStyle ? { outputStyle: fields.outputStyle } : {}),
+      ...(fields.webhookUrl ? { webhookUrl: fields.webhookUrl } : {}),
+      ...(fields.webhookMethod ? { webhookMethod: fields.webhookMethod } : {}),
+      ...(fields.webhookHeaders ? { webhookHeaders: fields.webhookHeaders } : {}),
+      ...(fields.webhookBodyTemplate ? { webhookBodyTemplate: fields.webhookBodyTemplate } : {}),
+      createdAt: existingCreatedAt ?? now,
+      updatedAt: now,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCustomPluginInCloud(
+  user: User,
+  pluginId: string,
+): Promise<void> {
+  const safeId = sanitizeId(pluginId, 128);
+  const path = `users/${user.uid}/customPlugins/${safeId}`;
+  try {
+    await deleteDoc(doc(db, "users", user.uid, "customPlugins", safeId));
+  } catch (error) {
+    if (isTransientOfflineError(error)) return;
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

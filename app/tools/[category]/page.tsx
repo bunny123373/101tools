@@ -60,7 +60,7 @@ export default async function CategoryPage({
         items={[{ label: "Home", href: "/" }, { label: "All Tools", href: "/tools" }, { label: category.name }]}
       />
 
-      <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
+      <header className="motion-fade-up mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
         <span
           aria-hidden="true"
           className="grid size-12 shrink-0 place-items-center rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] text-brand-500"
@@ -82,7 +82,7 @@ export default async function CategoryPage({
           <h2 className="mb-4 text-sm font-medium text-[var(--text-muted)]">
             Popular in {category.navLabel}
           </h2>
-          <div className="grid-auto-fill-tools grid gap-3">
+          <div className="stagger-grid grid-auto-fill-tools grid gap-3">
             {popular.map((tool) => (
               <ToolCard key={tool.id} tool={tool} />
             ))}

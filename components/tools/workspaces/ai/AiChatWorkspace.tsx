@@ -14,20 +14,25 @@ import {
   Calendar,
   CalendarPlus,
   Download,
+  ExternalLink,
   FileText,
   FileUp,
+  Globe,
   HardDrive,
   Image as ImageIcon,
   Info,
   Loader2,
   Mail,
-  Paperclip,
   Plus,
+  Puzzle,
   RefreshCw,
+  Search,
   Settings2,
   Sparkles,
   Square,
   Trash2,
+  Webhook,
+  Workflow,
   X,
 } from "lucide-react";
 import { ToolShell } from "@/components/tools/ToolShell";
@@ -41,6 +46,10 @@ import { GoogleDrivePickerDialog } from "@/components/drive/GoogleDrivePickerDia
 import { GmailPickerDialog } from "@/components/gmail/GmailPickerDialog";
 import { GoogleCalendarPickerDialog } from "@/components/calendar/GoogleCalendarPickerDialog";
 import { CalendarQuickEventDialog } from "@/components/calendar/CalendarQuickEventDialog";
+import { usePlugins } from "@/components/providers/PluginProvider";
+import { UrlReaderDialog } from "@/components/plugins/UrlReaderDialog";
+import { WebhookRunDialog } from "@/components/plugins/WebhookRunDialog";
+import { WorkflowMacroRunnerModal } from "@/components/plugins/WorkflowMacroRunnerModal";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
 import { formatNumber } from "@/lib/utils/format";
@@ -49,9 +58,12 @@ import {
   AI_MAX_STREAM_CHARS,
   AI_MAX_STREAM_IMAGES_TOTAL,
   AI_MAX_STREAM_MESSAGES,
+  AI_MAX_SYSTEM_CHARS,
   AI_MAX_TURN_CHARS,
   type AiAllowedImageMime,
+  type GroundingSource,
 } from "@/lib/ai/schemas";
+import type { CustomPlugin } from "@/lib/plugins/registry";
 import type { Tool } from "@/lib/tools/types";
 import {
   AiRequestError,
@@ -163,7 +175,9 @@ type ChatAttachmentKind =
   | "google-doc"
   | "google-drive"
   | "gmail"
-  | "calendar";
+  | "calendar"
+  | "url"
+  | "webhook";
 
 interface ChatAttachment {
   id: string;
@@ -184,6 +198,10 @@ function formatAttachmentSourceLabel(kind: ChatAttachmentKind): string {
       return "Gmail email";
     case "calendar":
       return "Google Calendar";
+    case "url":
+      return "Webpage";
+    case "webhook":
+      return "Webhook response";
     default:
       return kind.toUpperCase();
   }
@@ -201,6 +219,12 @@ function AttachmentKindIcon({ kind }: { kind: ChatAttachmentKind }) {
   }
   if (kind === "calendar") {
     return <Calendar className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />;
+  }
+  if (kind === "url") {
+    return <Globe className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />;
+  }
+  if (kind === "webhook") {
+    return <Webhook className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />;
   }
   return <FileText className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />;
 }
@@ -226,6 +250,8 @@ interface Message {
   images?: (StreamChatImageInput & { previewUrl?: string; width?: number; height?: number; bytes?: number })[];
   /** Output style active when this assistant turn was created. */
   style?: OutputStyle;
+  /** Grounded web sources returned when Live Web Search or URL Context ran. */
+  sources?: GroundingSource[];
   /** True while this reply is still arriving. */
   streaming?: boolean;
   /** Set when the visitor stopped a reply early. */
@@ -352,16 +378,30 @@ export default function AiChatWorkspace() {
 
 function ChatInterface({ tool }: { tool: Tool }) {
   const status = useAiStatus();
+  const {
+    builtins,
+    customPlugins,
+    isBuiltinEnabled,
+    toggleBuiltin,
+    toggleCustomPlugin,
+    enabledPromptPlugins,
+    enabledWebhookPlugins,
+    activePluginCount,
+  } = usePlugins();
 
   const [messages, setMessages] = React.useState<Message[]>([]);
   const [input, setInput] = React.useState("");
   const [attachments, setAttachments] = React.useState<ChatAttachment[]>([]);
   const [attaching, setAttaching] = React.useState(false);
   const [showAttachMenu, setShowAttachMenu] = React.useState(false);
+  const [showPluginsMenu, setShowPluginsMenu] = React.useState(false);
   const [docsPickerOpen, setDocsPickerOpen] = React.useState(false);
   const [drivePickerOpen, setDrivePickerOpen] = React.useState(false);
   const [gmailPickerOpen, setGmailPickerOpen] = React.useState(false);
   const [calendarPickerOpen, setCalendarPickerOpen] = React.useState(false);
+  const [urlReaderOpen, setUrlReaderOpen] = React.useState(false);
+  const [macroRunnerOpen, setMacroRunnerOpen] = React.useState(false);
+  const [runningWebhook, setRunningWebhook] = React.useState<CustomPlugin | null>(null);
   const [exportTarget, setExportTarget] = React.useState<{ title: string; content: string } | null>(
     null,
   );
@@ -384,11 +424,17 @@ function ChatInterface({ tool }: { tool: Tool }) {
   const [error, setError] = React.useState<string | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = React.useState(false);
 
+  const webSearchEnabled = isBuiltinEnabled("web-search");
+  const urlReaderEnabled = isBuiltinEnabled("url-reader");
+  const workspaceActionsEnabled = isBuiltinEnabled("workspace-actions");
+  const workflowMacrosEnabled = isBuiltinEnabled("workflow-macros");
+
   const ready = status.state === "ready";
   const abortRef = React.useRef<AbortController | null>(null);
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const endRef = React.useRef<HTMLDivElement | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const composerRef = React.useRef<HTMLDivElement | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const imageInputRef = React.useRef<HTMLInputElement | null>(null);
   const dragDepthRef = React.useRef(0);
@@ -653,6 +699,35 @@ function ChatInterface({ tool }: { tool: Tool }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [lightboxImage]);
 
+  const anyComposerMenuOpen =
+    showAttachMenu || showPluginsMenu || showSettings || showTemplates;
+
+  React.useEffect(() => {
+    if (!anyComposerMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target || composerRef.current?.contains(target)) return;
+      setShowAttachMenu(false);
+      setShowPluginsMenu(false);
+      setShowSettings(false);
+      setShowTemplates(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowAttachMenu(false);
+        setShowPluginsMenu(false);
+        setShowSettings(false);
+        setShowTemplates(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [anyComposerMenuOpen]);
+
   /* -- send --------------------------------------------------------------- */
 
   const send = React.useCallback(
@@ -789,7 +864,17 @@ function ChatInterface({ tool }: { tool: Tool }) {
       const systemParts: string[] = [];
       if (activeStyle === "docs") systemParts.push(DOCS_STYLE_INSTRUCTION);
       if (persona.trim()) systemParts.push(persona.trim());
-      const mergedSystem = systemParts.join("\n\n").slice(0, 2000);
+      if (enabledPromptPlugins.length > 0) {
+        const pluginNotes = enabledPromptPlugins
+          .filter((plugin) => plugin.promptInstruction && plugin.promptInstruction.trim().length > 0)
+          .slice(0, 4)
+          .map((plugin) => `- ${plugin.name}: ${plugin.promptInstruction!.trim().slice(0, 600)}`)
+          .join("\n");
+        if (pluginNotes) {
+          systemParts.push(`Active user plugins:\n${pluginNotes}`);
+        }
+      }
+      const mergedSystem = systemParts.join("\n\n").slice(0, AI_MAX_SYSTEM_CHARS);
 
       try {
         await streamChatTurn(
@@ -797,12 +882,24 @@ function ChatInterface({ tool }: { tool: Tool }) {
             messages: outgoing,
             ...(mergedSystem ? { system: mergedSystem } : {}),
             temperature,
+            plugins: {
+              webSearch: webSearchEnabled,
+              urlContext: urlReaderEnabled,
+            },
             signal: controller.signal,
           },
           (delta) => {
             setMessages((current) =>
               current.map((message) =>
                 message.id === replyId ? { ...message, content: message.content + delta } : message,
+              ),
+            );
+          },
+          (sources) => {
+            if (sources.length === 0) return;
+            setMessages((current) =>
+              current.map((message) =>
+                message.id === replyId ? { ...message, sources } : message,
               ),
             );
           },
@@ -837,7 +934,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
         setBusy(false);
       }
     },
-    [outputStyle, persona, temperature],
+    [enabledPromptPlugins, outputStyle, persona, temperature, urlReaderEnabled, webSearchEnabled],
   );
 
   const onSend = () => {
@@ -847,6 +944,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
     setInput("");
     setAttachments([]);
     setShowAttachMenu(false);
+    setShowPluginsMenu(false);
     setShowTemplates(false);
     pinnedRef.current = true;
     void send(messages, text, currentAttachments, outputStyle);
@@ -923,22 +1021,43 @@ function ChatInterface({ tool }: { tool: Tool }) {
   const slashQuery = isSlashTyped ? trimmedStart.slice(1).trim().toLowerCase() : "";
   const templateMenuOpen = (isSlashTyped || showTemplates) && ready && !busy && !overBudget;
 
+  const combinedTemplates = React.useMemo(() => {
+    const customItems = enabledPromptPlugins.map((plugin) => ({
+      id: plugin.slashCommand || plugin.id.slice(0, 14),
+      label: plugin.name,
+      hint: plugin.description || "Custom prompt plugin",
+      prefix: `Apply the "${plugin.name}" plugin instructions to the following:\n\n`,
+      preferredStyle: plugin.outputStyle,
+      isCustom: true,
+    }));
+    const builtinItems = PROMPT_TEMPLATES.map((item) => ({
+      id: item.id,
+      label: item.label,
+      hint: item.hint,
+      prefix: item.prefix,
+      preferredStyle: undefined as OutputStyle | undefined,
+      isCustom: false,
+    }));
+    return [...customItems, ...builtinItems];
+  }, [enabledPromptPlugins]);
+
   const matchingTemplates = React.useMemo(() => {
-    if (!slashQuery) return PROMPT_TEMPLATES;
-    return PROMPT_TEMPLATES.filter(
+    if (!slashQuery) return combinedTemplates;
+    return combinedTemplates.filter(
       (item) =>
         item.label.toLowerCase().includes(slashQuery) ||
-        item.id.includes(slashQuery) ||
+        item.id.toLowerCase().includes(slashQuery) ||
         item.hint.toLowerCase().includes(slashQuery),
     );
-  }, [slashQuery]);
+  }, [combinedTemplates, slashQuery]);
 
   React.useEffect(() => {
     setTemplateIndex(0);
   }, [slashQuery, templateMenuOpen]);
 
-  const applyTemplate = React.useCallback((prefix: string) => {
+  const applyTemplate = React.useCallback((prefix: string, preferredStyle?: OutputStyle) => {
     setShowTemplates(false);
+    if (preferredStyle) setOutputStyle(preferredStyle);
     setInput(prefix);
     requestAnimationFrame(() => textareaRef.current?.focus());
   }, []);
@@ -1088,10 +1207,58 @@ function ChatInterface({ tool }: { tool: Tool }) {
                     {outputStyle === "docs" ? "What would you like to draft?" : "How can I help?"}
                   </h2>
                   <p className="mt-2 max-w-md text-[13px] leading-relaxed text-[var(--text-muted)]">
-                    Attach PDFs, images, Google Drive files, Gmail emails, or Google Calendar
-                    schedules. Save replies straight to Google Docs or Calendar in one tap.
+                    Attach PDFs, images, webpages, Google Drive files, Gmail emails, or Google
+                    Calendar schedules. Save replies straight to Docs or Calendar in one tap.
                   </p>
-                  <ul className="mt-6 grid w-full grid-cols-1 gap-2 text-left sm:mt-8 sm:grid-cols-2">
+                  {workspaceActionsEnabled ? (
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDrivePickerOpen(true)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-brand-500 hover:text-[var(--text-ink)]"
+                      >
+                        <HardDrive className="size-3.5 text-brand-500" aria-hidden="true" />
+                        <span>Drive</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGmailPickerOpen(true)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-brand-500 hover:text-[var(--text-ink)]"
+                      >
+                        <Mail className="size-3.5 text-brand-500" aria-hidden="true" />
+                        <span>Gmail</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCalendarPickerOpen(true)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-brand-500 hover:text-[var(--text-ink)]"
+                      >
+                        <Calendar className="size-3.5 text-brand-500" aria-hidden="true" />
+                        <span>Calendar</span>
+                      </button>
+                      {urlReaderEnabled ? (
+                        <button
+                          type="button"
+                          onClick={() => setUrlReaderOpen(true)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-brand-500 hover:text-[var(--text-ink)]"
+                        >
+                          <Globe className="size-3.5 text-brand-500" aria-hidden="true" />
+                          <span>Read URL</span>
+                        </button>
+                      ) : null}
+                      {workflowMacrosEnabled ? (
+                        <button
+                          type="button"
+                          onClick={() => setMacroRunnerOpen(true)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-brand-500 hover:text-[var(--text-ink)]"
+                        >
+                          <Workflow className="size-3.5 text-brand-500" aria-hidden="true" />
+                          <span>Macros</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <ul className="mt-6 grid w-full grid-cols-1 gap-2 text-left sm:mt-7 sm:grid-cols-2">
                     {SUGGESTIONS.map((suggestion) => (
                       <li key={suggestion} className="min-w-0">
                         <button
@@ -1193,6 +1360,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                           <AssistantMessage
                             content={message.content}
                             style={message.style ?? outputStyle}
+                            sources={message.sources}
                             streaming={message.streaming === true}
                             stopped={message.stopped === true}
                             failed={message.failed}
@@ -1217,7 +1385,10 @@ function ChatInterface({ tool }: { tool: Tool }) {
 
             {/* Bottom pinned composer — nothing sits beneath it ------------- */}
             <div className="shrink-0 border-t border-[var(--surface-line)]/60 bg-[var(--surface-canvas)] pt-2 sm:border-t-0 sm:pt-1.5">
-              <div className="relative mx-auto w-full max-w-[820px] px-2.5 pb-[max(0.5rem,var(--safe-bottom))] sm:px-4 sm:pb-4">
+              <div
+                ref={composerRef}
+                className="relative mx-auto w-full max-w-[820px] px-2.5 pb-[max(0.5rem,var(--safe-bottom))] sm:px-4 sm:pb-4"
+              >
                 {showJumpToLatest && !empty ? (
                   <div className="pointer-events-none absolute -top-11 left-0 right-0 z-20 flex justify-center">
                     <button
@@ -1254,17 +1425,21 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   </Notice>
                 ) : null}
 
-                {/* Attachment source picker popover */}
+                {/* Unified `+` Add & Tools Popover */}
                 {showAttachMenu ? (
-                  <div className="mb-2 max-h-[45dvh] overflow-y-auto rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl">
+                  <div
+                    role="menu"
+                    aria-label="Add files, integrations, plugins, or settings"
+                    className="mb-2 max-h-[54dvh] overflow-y-auto rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl"
+                  >
                     <div className="flex items-center justify-between border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/70 px-3.5 py-2">
                       <span className="text-[12px] font-semibold text-[var(--text-ink)]">
-                        Attach to chat
+                        Add to chat
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowAttachMenu(false)}
-                        aria-label="Close attachment menu"
+                        aria-label="Close add menu"
                         className="inline-flex size-9 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)] sm:size-7"
                       >
                         <X className="size-3.5" aria-hidden="true" />
@@ -1396,6 +1571,290 @@ function ChatInterface({ tool }: { tool: Tool }) {
                           </p>
                         </div>
                       </button>
+
+                      {urlReaderEnabled ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAttachMenu(false);
+                            setUrlReaderOpen(true);
+                          }}
+                          className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                        >
+                          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                            <Globe className="size-4" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-semibold text-[var(--text-ink)]">
+                              Read webpage URL
+                            </p>
+                            <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                              Fetch clean text from any public URL
+                            </p>
+                          </div>
+                        </button>
+                      ) : null}
+
+                      {enabledWebhookPlugins.map((plugin) => (
+                        <button
+                          key={plugin.id}
+                          type="button"
+                          onClick={() => {
+                            setShowAttachMenu(false);
+                            setRunningWebhook(plugin);
+                          }}
+                          className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                        >
+                          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                            <Webhook className="size-4" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-semibold text-[var(--text-ink)]">
+                              {plugin.name}
+                            </p>
+                            <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                              Run custom webhook &amp; attach response
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="border-t border-[var(--surface-line)] px-3.5 pt-2.5 pb-1">
+                      <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                        Tools &amp; controls
+                      </span>
+                    </div>
+                    <div className="grid gap-1 p-1.5 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          setShowPluginsMenu(true);
+                        }}
+                        className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                          <Puzzle className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[var(--text-ink)]">
+                            Plugins
+                          </p>
+                          <p className="truncate text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                            {activePluginCount > 0
+                              ? `${activePluginCount} active · Web search & skills`
+                              : "Web search, URLs & custom skills"}
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          setShowTemplates(true);
+                        }}
+                        className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                          <Sparkles className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[var(--text-ink)]">
+                            Prompt templates
+                          </p>
+                          <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                            Slash commands &amp; writing presets
+                          </p>
+                        </div>
+                      </button>
+
+                      {workflowMacrosEnabled ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAttachMenu(false);
+                            setMacroRunnerOpen(true);
+                          }}
+                          className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                        >
+                          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                            <Workflow className="size-4" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-semibold text-[var(--text-ink)]">
+                              Workflow macros
+                            </p>
+                            <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                              Run chained Balu Tools pipelines
+                            </p>
+                          </div>
+                        </button>
+                      ) : null}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          setShowSettings(true);
+                        }}
+                        className="flex min-h-[48px] items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-[var(--surface-card-2)]"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--surface-card-2)] text-brand-500">
+                          <Settings2 className="size-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-[var(--text-ink)]">
+                            Chat settings
+                          </p>
+                          <p className="truncate text-[11.5px] tabular-nums text-[var(--text-muted)]">
+                            Persona &amp; creativity ({temperature.toFixed(1)})
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* Inline Plugins Switcher Popover */}
+                {showPluginsMenu ? (
+                  <div className="mb-2 max-h-[52dvh] overflow-y-auto rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl">
+                    <div className="flex items-center justify-between border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/70 px-3.5 py-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowPluginsMenu(false);
+                            setShowAttachMenu(true);
+                          }}
+                          aria-label="Back to add menu"
+                          className="inline-flex size-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)]"
+                        >
+                          <ArrowLeft className="size-3.5" aria-hidden="true" />
+                        </button>
+                        <span className="text-[12px] font-semibold text-[var(--text-ink)]">
+                          Active Plugins
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href="/plugins"
+                          className="text-[11.5px] font-medium text-brand-500 hover:underline"
+                        >
+                          Plugin Hub
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => setShowPluginsMenu(false)}
+                          aria-label="Close plugins menu"
+                          className="inline-flex size-8 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)] sm:size-7"
+                        >
+                          <X className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-[var(--surface-line)]">
+                      {builtins.map((plugin) => {
+                        const enabled = isBuiltinEnabled(plugin.id);
+                        return (
+                          <div
+                            key={plugin.id}
+                            className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-[13px] font-medium text-[var(--text-ink)]">
+                                {plugin.name}
+                              </p>
+                              <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                                {plugin.tagline}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={enabled}
+                              aria-label={`Toggle ${plugin.name}`}
+                              onClick={() => void toggleBuiltin(plugin.id)}
+                              className={cn(
+                                "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors",
+                                enabled
+                                  ? "border-brand-500 bg-brand-500"
+                                  : "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)]",
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  "inline-block size-3.5 rounded-full bg-white transition-transform",
+                                  enabled ? "translate-x-4" : "translate-x-0.5",
+                                )}
+                              />
+                            </button>
+                          </div>
+                        );
+                      })}
+
+                      {customPlugins.length > 0 ? (
+                        <div className="bg-[var(--surface-card-2)]/30 px-3.5 py-2">
+                          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                            Your Custom Plugins
+                          </p>
+                          <div className="space-y-2">
+                            {customPlugins.map((plugin) => (
+                              <div
+                                key={plugin.id}
+                                className="flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate text-[12.5px] font-medium text-[var(--text-ink)]">
+                                    {plugin.name}
+                                  </p>
+                                  <p className="truncate text-[11px] text-[var(--text-muted)]">
+                                    {plugin.kind === "webhook"
+                                      ? `Webhook · ${plugin.webhookMethod ?? "POST"}`
+                                      : `Prompt${plugin.slashCommand ? ` · /${plugin.slashCommand}` : ""}`}
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  {plugin.kind === "webhook" && plugin.enabled ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowPluginsMenu(false);
+                                        setRunningWebhook(plugin);
+                                      }}
+                                      className="text-[11.5px] font-medium text-brand-500 hover:underline"
+                                    >
+                                      Run
+                                    </button>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={plugin.enabled}
+                                    aria-label={`Toggle ${plugin.name}`}
+                                    onClick={() => void toggleCustomPlugin(plugin.id)}
+                                    className={cn(
+                                      "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors",
+                                      plugin.enabled
+                                        ? "border-brand-500 bg-brand-500"
+                                        : "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)]",
+                                    )}
+                                  >
+                                    <span
+                                      className={cn(
+                                        "inline-block size-3.5 rounded-full bg-white transition-transform",
+                                        plugin.enabled ? "translate-x-4" : "translate-x-0.5",
+                                      )}
+                                    />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 ) : null}
@@ -1403,9 +1862,22 @@ function ChatInterface({ tool }: { tool: Tool }) {
                 {showSettings ? (
                   <div className="mb-2 flex max-h-[48dvh] flex-col gap-3.5 overflow-y-auto rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-3.5 shadow-lg sm:p-4">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12px] font-semibold text-[var(--text-ink)]">
-                        Chat settings
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowSettings(false);
+                            setShowAttachMenu(true);
+                          }}
+                          aria-label="Back to add menu"
+                          className="inline-flex size-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+                        >
+                          <ArrowLeft className="size-3.5" aria-hidden="true" />
+                        </button>
+                        <span className="text-[12px] font-semibold text-[var(--text-ink)]">
+                          Chat settings
+                        </span>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setShowSettings(false)}
@@ -1500,7 +1972,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                               <button
                                 type="button"
                                 onMouseEnter={() => setTemplateIndex(idx)}
-                                onClick={() => applyTemplate(item.prefix)}
+                                onClick={() => applyTemplate(item.prefix, item.preferredStyle)}
                                 className={cn(
                                   "flex min-h-11 w-full items-center justify-between gap-3 px-3.5 py-2 text-left transition-colors",
                                   active
@@ -1692,7 +2164,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                           const chosen = matchingTemplates[templateIndex];
                           if (chosen) {
                             event.preventDefault();
-                            applyTemplate(chosen.prefix);
+                            applyTemplate(chosen.prefix, chosen.preferredStyle);
                             return;
                           }
                         }
@@ -1708,94 +2180,52 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   />
 
                   <div className="flex min-w-0 items-center justify-between gap-1 px-2 pb-2 sm:px-2.5 sm:pb-2.5">
-                    <div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
+                    <div className="flex min-w-0 items-center gap-2">
                       <button
                         type="button"
                         onClick={() => {
-                          setShowAttachMenu(false);
-                          setShowTemplates(false);
-                          setShowSettings(false);
-                          imageInputRef.current?.click();
+                          if (anyComposerMenuOpen) {
+                            setShowAttachMenu(false);
+                            setShowPluginsMenu(false);
+                            setShowTemplates(false);
+                            setShowSettings(false);
+                          } else {
+                            setShowAttachMenu(true);
+                          }
                         }}
                         disabled={!ready || busy || attaching || overBudget}
-                        aria-label="Attach image to read"
-                        title="Attach image to read (or paste / drag & drop)"
-                        className="inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:opacity-40 sm:h-8 sm:w-auto sm:px-2.5"
-                      >
-                        <ImageIcon className="size-[18px] text-brand-500 sm:size-3.5" aria-hidden="true" />
-                        <span className="hidden sm:inline">Image</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowAttachMenu((current) => !current);
-                          setShowTemplates(false);
-                          setShowSettings(false);
-                        }}
-                        disabled={!ready || busy || attaching || overBudget}
-                        aria-expanded={showAttachMenu}
-                        aria-label="Attach file, Drive, Gmail, or Calendar"
-                        title="Attach file, Drive, Gmail, or Calendar"
+                        aria-expanded={anyComposerMenuOpen}
+                        aria-label={
+                          anyComposerMenuOpen
+                            ? "Close add menu"
+                            : "Add files, integrations, plugins, or settings"
+                        }
+                        title="Add files, integrations, plugins, or settings"
                         className={cn(
-                          "inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full text-[12px] font-medium transition-colors disabled:opacity-40 sm:h-8 sm:w-auto sm:px-2.5",
-                          showAttachMenu || attachments.length > 0
-                            ? "bg-[var(--surface-line)] text-[var(--text-ink)]"
-                            : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                          "grid size-10 shrink-0 place-items-center rounded-full border transition-colors duration-150 disabled:opacity-40 sm:size-8",
+                          anyComposerMenuOpen
+                            ? "border-[var(--text-ink)] bg-[var(--text-ink)] text-[var(--surface-card)]"
+                            : "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)]/70 text-[var(--text-ink)] hover:border-[var(--text-muted)] hover:bg-[var(--surface-card-2)]",
                         )}
                       >
-                        <Paperclip className="size-[18px] sm:size-3.5" aria-hidden="true" />
-                        <span className="hidden sm:inline">Attach</span>
+                        <Plus
+                          className={cn(
+                            "size-[18px] transition-transform duration-150 sm:size-4",
+                            anyComposerMenuOpen && "rotate-45",
+                          )}
+                          strokeWidth={2.25}
+                          aria-hidden="true"
+                        />
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowTemplates((current) => !current);
-                          setShowAttachMenu(false);
-                          setShowSettings(false);
-                        }}
-                        disabled={!ready || busy || overBudget}
-                        aria-expanded={templateMenuOpen}
-                        aria-label={templateMenuOpen ? "Hide prompt templates" : "Show prompt templates"}
-                        title="Prompt templates (/)"
-                        className={cn(
-                          "inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full text-[12px] font-medium transition-colors disabled:opacity-40 sm:h-8 sm:w-auto sm:px-2.5",
-                          templateMenuOpen
-                            ? "bg-[var(--text-ink)] text-[var(--surface-card)]"
-                            : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
-                        )}
-                      >
-                        <Sparkles className="size-[18px] sm:size-3.5" aria-hidden="true" />
-                        <span className="hidden sm:inline">Prompts</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowSettings((current) => !current);
-                          setShowAttachMenu(false);
-                          setShowTemplates(false);
-                        }}
-                        aria-expanded={showSettings}
-                        aria-label={showSettings ? "Hide settings" : "Show settings"}
-                        title={showSettings ? "Hide settings" : "Persona and creativity"}
-                        className={cn(
-                          "grid size-10 shrink-0 place-items-center rounded-full transition-colors sm:size-8",
-                          showSettings
-                            ? "bg-[var(--surface-line)] text-[var(--text-ink)]"
-                            : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
-                        )}
-                      >
-                        <Settings2 className="size-[18px]" aria-hidden="true" />
-                      </button>
-
-                      <span className="hidden min-w-0 truncate pl-1 text-[12px] text-[var(--text-muted)] md:inline">
+                      <span className="hidden min-w-0 truncate text-[12px] text-[var(--text-muted)] sm:inline">
                         {hasCustomSettings
                           ? `${persona.trim() ? "Custom persona · " : ""}Creativity ${temperature.toFixed(1)}`
-                          : outputStyle === "docs"
-                            ? "Docs style output"
-                            : "Standard chat"}
+                          : webSearchEnabled
+                            ? `Live Web Search · ${activePluginCount} active`
+                            : outputStyle === "docs"
+                              ? "Docs style output"
+                              : "Standard chat"}
                       </span>
                     </div>
 
@@ -1948,6 +2378,41 @@ function ChatInterface({ tool }: { tool: Tool }) {
         defaultDescription={calendarTarget?.content ?? ""}
       />
 
+      {/* Webpage & URL Reader Plugin Dialog */}
+      <UrlReaderDialog
+        open={urlReaderOpen}
+        onClose={() => setUrlReaderOpen(false)}
+        onAttach={({ name, text }) => {
+          addAttachment({
+            name,
+            kind: "url",
+            text,
+          });
+          toast.success("Webpage attached", `${name} added to your message.`);
+        }}
+      />
+
+      {/* Chained Workflow Macros Runner Modal */}
+      <WorkflowMacroRunnerModal
+        open={macroRunnerOpen}
+        onClose={() => setMacroRunnerOpen(false)}
+      />
+
+      {/* Custom Webhook Plugin Runner Modal */}
+      <WebhookRunDialog
+        open={Boolean(runningWebhook)}
+        plugin={runningWebhook}
+        onClose={() => setRunningWebhook(null)}
+        onAttach={({ name, text }) => {
+          addAttachment({
+            name,
+            kind: "webhook",
+            text,
+          });
+          toast.success("Webhook output attached", `${name} added to your message.`);
+        }}
+      />
+
       {/* Full-size attached image preview lightbox */}
       {lightboxImage ? (
         <div
@@ -2019,6 +2484,7 @@ function IconAction({
 function AssistantMessage({
   content,
   style,
+  sources,
   streaming,
   stopped,
   failed,
@@ -2028,6 +2494,7 @@ function AssistantMessage({
 }: {
   content: string;
   style: OutputStyle;
+  sources?: GroundingSource[];
   streaming: boolean;
   stopped: boolean;
   failed?: string;
@@ -2043,6 +2510,31 @@ function AssistantMessage({
     [content],
   );
   const readMinutes = Math.max(1, Math.ceil(wordCount / 220));
+
+  const sourcesStrip =
+    sources && sources.length > 0 ? (
+      <div className="mt-4 border-t border-[var(--surface-line)] pt-3">
+        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+          <Search className="size-3 text-brand-500" aria-hidden="true" />
+          <span>Web Sources</span>
+        </p>
+        <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
+          {sources.map((src) => (
+            <li key={src.uri} className="min-w-0">
+              <a
+                href={src.uri}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex max-w-[260px] items-center gap-1 text-[12px] text-[var(--text-muted)] underline-offset-2 transition-colors hover:text-brand-500 hover:underline"
+              >
+                <span className="truncate">{src.title}</span>
+                <ExternalLink className="size-3 shrink-0 opacity-70" aria-hidden="true" />
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null;
 
   const body = (
     <>
@@ -2062,6 +2554,7 @@ function AssistantMessage({
         )}
       </div>
       {streaming && !empty ? <StreamingTypingTail /> : null}
+      {sourcesStrip}
       {stopped ? (
         <p className="mt-2 text-[12px] text-[var(--text-muted)]">
           Stopped early — this is only what arrived.

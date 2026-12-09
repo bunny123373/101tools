@@ -30,7 +30,7 @@ export function RecentClient() {
 
   if (count === 0) {
     return (
-      <div className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
+      <div className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
         <ToolEmptyState
           title="Nothing used yet"
           description="Open any tool and it shows up here with the time you last used it. Like favourites, this is stored in this browser only."
@@ -58,7 +58,7 @@ export function RecentClient() {
       </div>
 
       {/* The record view: name, icon, category, last used. */}
-      <ul className="overflow-hidden rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
+      <ul className="motion-fade-up panel-hover overflow-hidden rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
         {tools.map(({ entry, tool }, index) => {
           const category = CATEGORY_MAP[tool.category];
           return (
@@ -101,7 +101,7 @@ export function RecentClient() {
 
       <section>
         <h2 className="mb-3 text-sm font-medium text-[var(--text-muted)]">Open again</h2>
-        <div className="grid-auto-fill-tools grid gap-3">
+        <div className="stagger-grid grid-auto-fill-tools grid gap-3">
           {tools.slice(0, 8).map(({ tool }) => (
             <ToolCard key={tool.id} tool={tool} variant="dense" />
           ))}

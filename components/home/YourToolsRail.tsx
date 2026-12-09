@@ -55,7 +55,7 @@ export function YourToolsRail() {
         title="Your toolbox"
         description="Tools you open and favourite show up here, on this device only."
       >
-        <div className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
+        <div className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
           <ToolEmptyState
             title="Nothing here yet"
             description="Open a few tools and hit the heart on the ones you like. We'll remember them here — and only here, in your browser."
@@ -84,7 +84,7 @@ export function YourToolsRail() {
               <History className="size-3.5" aria-hidden="true" />
               Recently used
             </h3>
-            <div className="grid-auto-fill-tools grid gap-3">
+            <div className="stagger-grid grid-auto-fill-tools grid gap-3">
               {recent.slice(0, 4).map((entry) => {
                 const tool = getTool(entry.toolId);
                 return tool ? <ToolCard key={tool.id} tool={tool} variant="dense" /> : null;
@@ -99,7 +99,7 @@ export function YourToolsRail() {
               <Heart className="size-3.5" aria-hidden="true" />
               Favourites ({favoriteCount})
             </h3>
-            <div className="grid-auto-fill-tools grid gap-3">
+            <div className="stagger-grid grid-auto-fill-tools grid gap-3">
               {favoriteIds.slice(0, 4).map((id) => {
                 const tool = getTool(id);
                 return tool ? <ToolCard key={tool.id} tool={tool} variant="dense" /> : null;
@@ -135,7 +135,7 @@ export function TrendingRail() {
         title="Trending for you"
         description="A ranking appears here once you've used enough tools for it to be meaningful."
       >
-        <div className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
+        <div className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
           <ToolEmptyState
             title="Not enough data yet — and we won't fake it"
             description="Trending is ranked from real usage. Use a few tools and your own most-used list will appear here. We don't show made-up popularity numbers."
@@ -156,7 +156,7 @@ export function TrendingRail() {
       title="Trending for you"
       description="Ranked from the tools you have actually used on this device."
     >
-      <div className="grid-auto-fill-tools grid gap-3">
+      <div className="stagger-grid grid-auto-fill-tools grid gap-3">
         {tools.map((tool) => (
           <ToolCard key={tool.id} tool={tool} variant="dense" />
         ))}
@@ -184,7 +184,7 @@ export function InstallPrompt() {
   if (!deferred) return null;
 
   return (
-    <div className="flex flex-col gap-3 rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5 sm:flex-row sm:items-center sm:justify-between">
+    <div className="motion-fade-up panel-hover flex flex-col gap-3 rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"

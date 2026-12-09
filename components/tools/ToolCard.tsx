@@ -32,10 +32,9 @@ export function ToolCard({ tool, className, variant = "grid" }: ToolCardProps) {
         href={tool.route}
         className={cn(
           "flex h-full rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]",
-          "ring-hairline transition-all duration-200",
-          "hover:-translate-y-0.5 hover:border-[var(--surface-line-strong)] hover:bg-[var(--surface-card-2)]",
+          "ring-hairline",
+          row ? "card-hover-row" : "card-hover",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500",
-          "motion-reduce:hover:translate-y-0",
           row
             ? "flex-row items-center gap-4 p-3.5"
             : "flex-col p-4",
@@ -46,8 +45,9 @@ export function ToolCard({ tool, className, variant = "grid" }: ToolCardProps) {
             aria-hidden="true"
             className={cn(
               "grid shrink-0 place-items-center rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card-2)]",
-              "text-[var(--text-muted)] transition-colors duration-200",
-              "group-hover:border-brand-500/40 group-hover:bg-brand-500/10 group-hover:text-brand-500",
+              "text-[var(--text-muted)] transition-[transform,border-color,background-color,color] duration-200 ease-[var(--ease-out-soft)]",
+              "group-hover:scale-[1.04] group-hover:border-brand-500/40 group-hover:bg-brand-500/10 group-hover:text-brand-500",
+              "motion-reduce:group-hover:scale-100",
               variant === "dense" ? "size-8" : row ? "size-9" : "size-10",
             )}
           >
@@ -57,7 +57,7 @@ export function ToolCard({ tool, className, variant = "grid" }: ToolCardProps) {
           <div className="min-w-0 flex-1">
             <h3
               className={cn(
-                "font-semibold tracking-[-0.01em] text-[var(--text-ink)]",
+                "font-semibold tracking-[-0.01em] text-[var(--text-ink)] transition-colors duration-150",
                 variant === "dense" ? "text-[13px]" : "text-sm",
               )}
             >
@@ -95,7 +95,7 @@ export function ToolCard({ tool, className, variant = "grid" }: ToolCardProps) {
               Open Tool
               <ArrowRight
                 aria-hidden="true"
-                className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:translate-x-0"
+                className="size-3.5 transition-transform duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-1 motion-reduce:translate-x-0"
               />
             </span>
           </>
@@ -106,7 +106,7 @@ export function ToolCard({ tool, className, variant = "grid" }: ToolCardProps) {
             Open
             <ArrowRight
               aria-hidden="true"
-              className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:translate-x-0"
+              className="size-3.5 transition-transform duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-1 motion-reduce:translate-x-0"
             />
           </span>
         ) : null}
@@ -115,8 +115,8 @@ export function ToolCard({ tool, className, variant = "grid" }: ToolCardProps) {
       {/* Sits above the card link so it stays independently clickable. */}
       <div
         className={cn(
-          "absolute right-2 top-2 transition-opacity duration-200",
-          "opacity-0 focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100",
+          "absolute right-2 top-2 transition-[opacity,transform] duration-200 ease-[var(--ease-out-soft)]",
+          "opacity-0 scale-95 focus-within:opacity-100 focus-within:scale-100 group-hover:opacity-100 group-hover:scale-100 max-sm:opacity-100 max-sm:scale-100",
         )}
       >
         <FavoriteButton toolId={tool.id} toolName={tool.name} />
@@ -143,16 +143,14 @@ export function CategoryCard({ categorySlug, toolCount, className }: CategoryCar
       href={category.route}
       className={cn(
         "group flex flex-col rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]",
-        "ring-hairline p-5 transition-all duration-200",
-        "hover:-translate-y-0.5 hover:border-brand-500/40 hover:bg-[var(--surface-card-2)]",
+        "ring-hairline card-hover p-5 hover:border-brand-500/40",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500",
-        "motion-reduce:hover:translate-y-0",
         className,
       )}
     >
       <span
         aria-hidden="true"
-        className="grid size-11 place-items-center rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] text-[var(--text-muted)] transition-colors duration-200 group-hover:border-brand-500/40 group-hover:bg-brand-500/10 group-hover:text-brand-500"
+        className="grid size-11 place-items-center rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] text-[var(--text-muted)] transition-[transform,border-color,background-color,color] duration-200 ease-[var(--ease-out-soft)] group-hover:scale-[1.05] group-hover:border-brand-500/40 group-hover:bg-brand-500/10 group-hover:text-brand-500 motion-reduce:group-hover:scale-100"
       >
         <ToolIcon name={category.icon} size={20} />
       </span>
@@ -164,11 +162,11 @@ export function CategoryCard({ categorySlug, toolCount, className }: CategoryCar
         {category.tagline}
       </p>
 
-      <span className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors group-hover:text-brand-500">
+      <span className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors duration-200 group-hover:text-brand-500">
         {toolCount} {toolCount === 1 ? "tool" : "tools"}
         <ArrowRight
           aria-hidden="true"
-          className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:translate-x-0"
+          className="size-3.5 transition-transform duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-1 motion-reduce:translate-x-0"
         />
       </span>
     </Link>

@@ -33,7 +33,7 @@ export default function ToolsPage() {
         items={[{ label: "Home", href: "/" }, { label: "All Tools" }]}
       />
 
-      <header className="mb-8 max-w-2xl">
+      <header className="motion-fade-up mb-8 max-w-2xl">
         <h1 className="text-2xl font-semibold tracking-[-0.02em] text-[var(--text-ink)] sm:text-3xl">
           All tools
         </h1>

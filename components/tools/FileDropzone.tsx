@@ -62,8 +62,8 @@ export function FileRow({
       }}
       onDragEnd={() => onDragStart?.()}
       className={cn(
-        "flex items-center gap-2.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5",
-        "transition-colors duration-150 hover:border-[var(--surface-line-strong)]",
+        "motion-fade-up flex items-center gap-2.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5",
+        "transition-[border-color,background-color,transform,opacity] duration-150 ease-[var(--ease-out-soft)] hover:border-[var(--surface-line-strong)] hover:bg-[var(--surface-card)]",
         dragging && "opacity-40",
         reorderable && "cursor-grab active:cursor-grabbing",
       )}
@@ -322,20 +322,21 @@ export function FileDropzone({
         className={cn(
           "group relative flex cursor-pointer flex-col items-center justify-center gap-3",
           "rounded-[14px] border-2 border-dashed px-6 py-12 text-center",
-          "transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500",
+          "transition-[border-color,background-color,box-shadow,transform] duration-200 ease-[var(--ease-out-soft)]",
+          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500",
           dragging
-            ? "border-brand-500 bg-brand-500/[0.07]"
-            : "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)] hover:border-brand-500/50 hover:bg-[var(--surface-card-2)]",
+            ? "scale-[1.005] border-brand-500 bg-brand-500/[0.07]"
+            : "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)] hover:border-brand-500/50 hover:bg-[var(--surface-card)] hover:shadow-[var(--shadow-panel-hover)]",
           disabled && "cursor-not-allowed opacity-50",
         )}
       >
         <span
           aria-hidden="true"
           className={cn(
-            "grid size-12 place-items-center rounded-xl border transition-colors duration-200",
+            "grid size-12 place-items-center rounded-xl border transition-[transform,border-color,background-color,color] duration-200 ease-[var(--ease-out-soft)]",
             dragging
-              ? "border-brand-500/40 bg-brand-500/15 text-brand-500"
-              : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-muted)] group-hover:text-brand-500",
+              ? "scale-105 border-brand-500/40 bg-brand-500/15 text-brand-500"
+              : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-muted)] group-hover:-translate-y-0.5 group-hover:scale-[1.04] group-hover:border-brand-500/35 group-hover:text-brand-500 motion-reduce:group-hover:translate-y-0 motion-reduce:group-hover:scale-100",
           )}
         >
           <UploadCloud className="size-5" />

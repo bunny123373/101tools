@@ -249,7 +249,7 @@ function FavoritesTab() {
       </div>
 
       {tools.length === 0 ? (
-        <div className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
+        <div className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
           <ToolEmptyState
             title="Nothing matches that filter"
             description="Try a different word."
@@ -257,7 +257,7 @@ function FavoritesTab() {
           />
         </div>
       ) : (
-        <div className="grid-auto-fill-tools grid gap-3">
+        <div className="stagger-grid grid-auto-fill-tools grid gap-3">
           {tools.map((tool) => (
             <ToolCard key={tool.id} tool={tool} />
           ))}

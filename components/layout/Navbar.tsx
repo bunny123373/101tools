@@ -11,6 +11,7 @@ import {
   Mail,
   Menu,
   Moon,
+  Puzzle,
   Search,
   Sun,
   X,
@@ -222,6 +223,21 @@ export function Navbar() {
               </Button>
             </Tooltip>
 
+            <Tooltip content="Plugin Hub">
+              <Button
+                variant="ghost"
+                size="icon"
+                href="/plugins"
+                aria-label="Open Plugin Hub"
+                className="hidden sm:inline-flex"
+              >
+                <Puzzle
+                  className={cn("size-4", isActive("/plugins") && "text-brand-500")}
+                  aria-hidden="true"
+                />
+              </Button>
+            </Tooltip>
+
             <Tooltip content={mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
               <Button
                 variant="ghost"
@@ -324,6 +340,7 @@ export function Navbar() {
                   { label: "Google Drive", href: "/drive" },
                   { label: "Gmail", href: "/gmail" },
                   { label: "Google Calendar", href: "/calendar" },
+                  { label: "Plugin Hub", href: "/plugins" },
                   { label: "Favourites", href: "/favorites" },
                   { label: "Recently used", href: "/recent" },
                   { label: "History", href: "/dashboard" },

@@ -38,7 +38,7 @@ export default function HomePage() {
           description="The ones people come back for. This list is curated by us, not generated from invented usage numbers."
           action={{ label: "All tools", href: "/tools" }}
         >
-          <div className="grid-auto-fill-tools grid gap-3">
+          <div className="stagger-grid grid-auto-fill-tools grid gap-3">
             {popular.map((tool) => (
               <ToolCard key={tool.id} tool={tool} />
             ))}
@@ -53,7 +53,7 @@ export default function HomePage() {
           description="The newest additions to the toolbox."
           action={{ label: "Browse everything", href: "/tools?sort=newest" }}
         >
-          <div className="grid-auto-fill-tools grid gap-3">
+          <div className="stagger-grid grid-auto-fill-tools grid gap-3">
             {newest.map((tool) => (
               <ToolCard key={tool.id} tool={tool} variant="dense" />
             ))}

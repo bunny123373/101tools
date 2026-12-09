@@ -1,4 +1,5 @@
 import * as React from "react";
+import { cn } from "@/lib/utils/cn";
 import { CATEGORY_MAP } from "@/lib/tools/categories";
 import type { Tool, ToolStatus } from "@/lib/tools/types";
 import { Breadcrumb } from "@/components/ui/breadcrumb";
@@ -24,7 +25,7 @@ export function ToolHeader({ tool, status, className }: ToolHeaderProps) {
   const effectiveStatus = status ?? tool.status;
 
   return (
-    <header className={className}>
+    <header className={cn("motion-fade-up", className)}>
       <Breadcrumb
         className="mb-5"
         items={[
@@ -39,7 +40,7 @@ export function ToolHeader({ tool, status, className }: ToolHeaderProps) {
         <div className="flex min-w-0 flex-1 items-start gap-4">
           <span
             aria-hidden="true"
-            className="hidden size-12 shrink-0 place-items-center rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] text-brand-500 sm:grid"
+            className="hidden size-12 shrink-0 place-items-center rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] text-brand-500 transition-[border-color,background-color,transform] duration-200 ease-[var(--ease-out-soft)] hover:border-brand-500/40 hover:bg-brand-500/[0.06] sm:grid"
           >
             <ToolIcon name={tool.icon} size={22} />
           </span>

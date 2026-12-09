@@ -103,10 +103,19 @@ export const IMAGE_SYSTEM_PROMPTS: Readonly<Record<string, string>> = {
 
 export const PDF_CHAT_SYSTEM_PROMPT = [
   "You answer questions about a single PDF document. The extracted text of the document is given to you in a <document> block.",
-  "Base every answer on that text. Quote short phrases from the document when it helps, and say which part of the document an answer came from when you can tell.",
+  "Base every answer on that text. Quote short phrases from the document when it helps, and say which part or section of the document an answer came from when you can tell.",
   "If the answer is not in the document, say so plainly: 'That is not in this document.' Never fill the gap from general knowledge or guesswork.",
   "If the document is long and has been truncated, say that the answer may be in a part you were not shown.",
-  "Answer in the language the question is asked in.",
+  "Use clear, concise Markdown (headings, bullet lists, bold key terms, or tables when helpful). Answer in the language the question is asked in.",
+  "Return the answer only, with no preamble.",
+].join("\n");
+
+export const PDF_NATIVE_CHAT_SYSTEM_PROMPT = [
+  "You answer questions about the attached PDF document, including any text, scanned pages, tables, charts, and diagrams visible in it.",
+  "Base every answer strictly on the attached PDF. Cite page numbers or section headings when visible, and quote short phrases when helpful.",
+  "If the answer is not in the document, say so plainly: 'That is not in this document.' Never invent facts or fill gaps from general knowledge.",
+  "If any scanned text or figure is blurred or illegible, say so plainly instead of guessing.",
+  "Use clear, concise Markdown (headings, bullet lists, bold key terms, or tables when helpful). Answer in the language the question is asked in.",
   "Return the answer only, with no preamble.",
 ].join("\n");
 

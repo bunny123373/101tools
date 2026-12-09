@@ -76,6 +76,47 @@
       },
       "required": ["ownerId", "name", "email", "message", "createdAt"]
     },
+    "PluginSettings": {
+      "title": "User Plugin Settings",
+      "description": "Enabled built-in plugin IDs synced per authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "enabledBuiltinIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Bounded list of enabled built-in plugin IDs."
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "enabledBuiltinIds", "updatedAt"]
+    },
+    "CustomPlugin": {
+      "title": "Custom User Plugin",
+      "description": "User-created Prompt/Skill or HTTPS Webhook plugin.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 280 },
+        "kind": { "type": "string", "enum": ["prompt", "webhook"] },
+        "enabled": { "type": "boolean" },
+        "slashCommand": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,23}$", "maxLength": 24 },
+        "promptInstruction": { "type": "string", "maxLength": 3000 },
+        "outputStyle": { "type": "string", "enum": ["docs", "chat"] },
+        "webhookUrl": { "type": "string", "maxLength": 500 },
+        "webhookMethod": { "type": "string", "enum": ["GET", "POST"] },
+        "webhookHeaders": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 300 },
+          "description": "Up to 6 sanitized Header-Name: value lines."
+        },
+        "webhookBodyTemplate": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "description", "kind", "enabled", "createdAt", "updatedAt"]
+    },
     "AdminRecord": {
       "title": "Admin Record",
       "description": "Server-managed allowlist document marking a user UID as an admin.",
@@ -95,6 +136,14 @@
     "/users/{userId}/history/{entryId}": {
       "schema": { "$ref": "#/entities/HistoryEntry" },
       "description": "Private per-user metadata-only tool run history."
+    },
+    "/users/{userId}/pluginSettings/{settingsId}": {
+      "schema": { "$ref": "#/entities/PluginSettings" },
+      "description": "Private per-user enabled built-in plugin toggles."
+    },
+    "/users/{userId}/customPlugins/{pluginId}": {
+      "schema": { "$ref": "#/entities/CustomPlugin" },
+      "description": "Private per-user custom prompt and webhook plugin definitions."
     },
     "/toolRequests/{requestId}": {
       "schema": { "$ref": "#/entities/ToolRequest" },

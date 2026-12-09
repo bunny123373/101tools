@@ -1,12 +1,18 @@
 import * as React from "react";
 import { cn } from "@/lib/utils/cn";
 
-export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** Enables subtle lift-on-hover styling for clickable cards. */
+  interactive?: boolean;
+}
+
+export function Card({ className, interactive = false, ...props }: CardProps) {
   return (
     <div
       className={cn(
-        "rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]",
-        "ring-hairline transition-colors duration-200",
+        "motion-fade-up rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]",
+        "ring-hairline",
+        interactive ? "card-hover" : "panel-hover",
         className,
       )}
       {...props}

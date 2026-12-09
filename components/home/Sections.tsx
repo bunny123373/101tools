@@ -46,10 +46,13 @@ export function Section({
         {action ? (
           <Link
             href={action.href}
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg px-1 py-1 text-[13px] font-medium text-[var(--text-muted)] transition-colors hover:text-brand-500 sm:self-auto"
+            className="group inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg px-1 py-1 text-[13px] font-medium text-[var(--text-muted)] transition-colors duration-150 hover:text-brand-500 sm:self-auto"
           >
             {action.label}
-            <ArrowRight className="size-3.5" aria-hidden="true" />
+            <ArrowRight
+              className="size-3.5 transition-transform duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-0.5 motion-reduce:translate-x-0"
+              aria-hidden="true"
+            />
           </Link>
         ) : null}
       </div>
@@ -70,7 +73,7 @@ export function CategoriesSection() {
       title="Everything, by category"
       description="Seven focused collections. Pick a category or use the search box to jump straight to a tool."
     >
-      <div className="grid-auto-fill-cats grid gap-3">
+      <div className="stagger-grid grid-auto-fill-cats grid gap-3">
         {CATEGORIES.map((category) => (
           <CategoryCard
             key={category.slug}
@@ -112,11 +115,11 @@ export function PrivacyStrip() {
       title="Where your files actually go"
       description="Every tool declares its processing mode, and the site reflects that declaration everywhere it appears."
     >
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="stagger-grid grid gap-3 sm:grid-cols-3">
         {PRIVACY_POINTS.map((point) => (
           <div
             key={point.title}
-            className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5"
+            className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5"
           >
             <span
               aria-hidden="true"
@@ -143,7 +146,7 @@ export function PrivacyStrip() {
 
 export function ClosingCta() {
   return (
-    <section className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-8 text-center sm:p-12">
+    <section className="motion-fade-up panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-8 text-center sm:p-12">
       <h2 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-ink)] sm:text-2xl">
         Can&apos;t find the tool you need?
       </h2>

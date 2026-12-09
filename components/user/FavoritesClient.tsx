@@ -49,7 +49,7 @@ export function FavoritesClient() {
 
   if (count === 0) {
     return (
-      <div className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
+      <div className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
         <ToolEmptyState
           title="No favourites yet"
           description="Tap the heart on any tool to pin it here. Favourites are stored in this browser, so they work without a sign-in and never leave your device."
@@ -95,7 +95,7 @@ export function FavoritesClient() {
       </div>
 
       {tools.length === 0 ? (
-        <div className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
+        <div className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
           <ToolEmptyState
             title="Nothing matches that filter"
             description="Try a different word, or clear the filter to see all of your favourites."
@@ -110,7 +110,7 @@ export function FavoritesClient() {
                 {CATEGORY_MAP[category as keyof typeof CATEGORY_MAP].name}
                 <span className="font-mono text-[11px] tabular-nums opacity-60">{list.length}</span>
               </h2>
-              <div className="grid-auto-fill-tools grid gap-3">
+              <div className="stagger-grid grid-auto-fill-tools grid gap-3">
                 {list.map((tool) => (
                   <ToolCard key={tool.id} tool={tool} />
                 ))}

@@ -102,8 +102,8 @@ export default async function ToolPage({
           <Faq tool={tool} />
         </div>
 
-        <aside className="flex flex-col gap-6 lg:sticky lg:top-24 lg:self-start">
-          <div className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5">
+        <aside className="stagger-grid flex flex-col gap-6 lg:sticky lg:top-24 lg:self-start">
+          <div className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5">
             <h2 className="text-[13px] font-semibold text-[var(--text-ink)]">Keep exploring</h2>
             <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--text-muted)]">
               More {categoryInfo.navLabel.toLowerCase()} tools
@@ -116,12 +116,12 @@ export default async function ToolPage({
                   <li key={item.id}>
                     <Link
                       href={item.route}
-                      className="group flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[13px] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+                      className="group flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[13px] text-[var(--text-muted)] transition-colors duration-150 hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
                     >
                       <span className="truncate">{item.name}</span>
                       <ArrowRight
                         aria-hidden="true"
-                        className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                        className="size-3.5 shrink-0 opacity-0 transition-[opacity,transform] duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-0.5 group-hover:opacity-100 motion-reduce:translate-x-0"
                       />
                     </Link>
                   </li>
@@ -137,7 +137,7 @@ export default async function ToolPage({
             </Button>
           </div>
 
-          <div className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5">
+          <div className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5">
             <h2 className="text-[13px] font-semibold text-[var(--text-ink)]">Share</h2>
             <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--text-muted)]">
               The link points at this tool&apos;s page only — never at your files or your input.
@@ -147,7 +147,7 @@ export default async function ToolPage({
             </div>
           </div>
 
-          <div className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5">
+          <div className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5">
             <h2 className="text-[13px] font-semibold text-[var(--text-ink)]">Missing something?</h2>
             <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--text-muted)]">
               Tell us what you were trying to do and we&apos;ll look at it.
@@ -174,7 +174,7 @@ export default async function ToolPage({
           <p className="mt-1.5 text-[13px] text-[var(--text-muted)]">
             Frequently used alongside {tool.name.toLowerCase()}.
           </p>
-          <div className="mt-5 grid-auto-fill-tools grid gap-3">
+          <div className="stagger-grid mt-5 grid-auto-fill-tools grid gap-3">
             {related.map((item) => (
               <ToolCard key={item.id} tool={item} />
             ))}
@@ -199,11 +199,11 @@ function HowItWorks({ tool }: { tool: (typeof TOOLS)[number] }) {
         <ListOrdered className="size-4 text-brand-500" aria-hidden="true" />
         How to use {tool.name}
       </h2>
-      <ol className="mt-4 grid gap-3 sm:grid-cols-2">
+      <ol className="stagger-grid mt-4 grid gap-3 sm:grid-cols-2">
         {tool.howItWorks.map((step, index) => (
           <li
             key={index}
-            className="flex gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-4"
+            className="panel-hover flex gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-4"
           >
             <span
               aria-hidden="true"
@@ -298,7 +298,7 @@ function Faq({ tool }: { tool: (typeof TOOLS)[number] }) {
         {tool.faq.map((item, index) => (
           <details
             key={index}
-            className="group rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-4 py-3.5 transition-colors hover:border-[var(--surface-line-strong)]"
+            className="group panel-hover rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-4 py-3.5"
           >
             <summary className="cursor-pointer list-none text-[14px] font-medium text-[var(--text-ink)] marker:content-none">
               <span className="flex items-start justify-between gap-3">

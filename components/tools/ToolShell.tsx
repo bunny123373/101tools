@@ -41,10 +41,10 @@ export function PrivacyNote({
   return (
     <div
       className={cn(
-        "flex items-start gap-2.5 rounded-xl border px-3.5 py-3",
+        "flex items-start gap-2.5 rounded-xl border px-3.5 py-3 transition-colors duration-200 ease-[var(--ease-out-soft)]",
         mode === "local"
-          ? "border-emerald-500/25 bg-emerald-500/[0.05]"
-          : "border-amber-500/25 bg-amber-500/[0.05]",
+          ? "border-emerald-500/25 bg-emerald-500/[0.05] hover:border-emerald-500/40"
+          : "border-amber-500/25 bg-amber-500/[0.05] hover:border-amber-500/40",
         className,
       )}
     >
@@ -82,7 +82,7 @@ export function SetupRequired({ tool, className }: { tool: Tool; className?: str
   return (
     <div
       className={cn(
-        "flex flex-col gap-4 rounded-[14px] border border-amber-500/30 bg-amber-500/[0.05] p-5 sm:p-6",
+        "motion-fade-up flex flex-col gap-4 rounded-[14px] border border-amber-500/30 bg-amber-500/[0.05] p-5 transition-colors duration-200 hover:border-amber-500/45 sm:p-6",
         className,
       )}
     >
@@ -150,8 +150,8 @@ export function ToolShell({ children, className, footer, flush, fullScreen }: To
       aria-label="Tool workspace"
       className={cn(
         fullScreen
-          ? "flex h-full min-h-0 w-full flex-1 flex-col bg-[var(--surface-canvas)]"
-          : "rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] ring-hairline",
+          ? "motion-fade-in flex h-full min-h-0 w-full flex-1 flex-col bg-[var(--surface-canvas)]"
+          : "motion-fade-up panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] ring-hairline",
         flush ? "overflow-hidden" : !fullScreen && "p-4 sm:p-6",
         className,
       )}

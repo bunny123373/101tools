@@ -3,23 +3,28 @@
 /**
  * The shared PDF-chat workspace.
  *
- * The flow, and why it is this shape:
- *
- *  1. Drop in a PDF. Its text layer is extracted **in the browser** with pdf.js,
- *     so the file itself never leaves the device.
- *  2. The workspace shows the exact character count it will send, and warns
- *     before the first question when the document is bigger than the limit.
- *  3. Each question sends the text plus the previous turns. Truncation is never
- *     silent: the panel says how many characters went out, how many the document
- *     held, and that the rest was cut.
- *
- * If in-browser extraction fails, the page says why and offers to send the file
- * to the server instead. That is an explicit, labelled choice — the tool never
- * quietly uploads a document you assumed it had read locally.
+ * Flow:
+ *  1. Drop in a PDF. Its text layer is extracted locally in the browser with
+ *     pdf.js by default so the file stays on the device.
+ *  2. If the PDF is a scan (image-only, no text layer) or the browser worker
+ *     cannot run, the workspace automatically switches to AI Direct PDF mode
+ *     (up to 20 MB), letting Gemini read scanned pages, tables, charts, and
+ *     diagrams directly — with a clear, transparent notice.
+ *  3. Each question sends either the extracted text OR the PDF (never both)
+ *     plus up to 6 prior Q&A exchanges (12 messages), and answers render with
+ *     formatted Markdown and per-turn copy buttons.
  */
 
 import * as React from "react";
-import { FileQuestion, Info, MessageSquareText, Send, TriangleAlert } from "lucide-react";
+import {
+  FileQuestion,
+  Info,
+  MessageSquareText,
+  ScanSearch,
+  Send,
+  Sparkles,
+  TriangleAlert,
+} from "lucide-react";
 import { ToolShell, PrivacyNote } from "@/components/tools/ToolShell";
 import { ProgressBar } from "@/components/tools/ProgressBar";
 import { FileDropzone } from "@/components/tools/FileDropzone";
@@ -43,10 +48,24 @@ import {
 import type { Tool } from "@/lib/tools/types";
 import { AiRequestError, runPdf } from "./ai-client";
 import { AiCheckingState, AiSetupState, useAiStatus } from "./useAiStatus";
-import { PdfExtractError, extractPdfTextInBrowser } from "./pdf-text";
+import { ChatMarkdown } from "./ChatMarkdown";
+import {
+  PdfExtractError,
+  type PdfExtractErrorReason,
+  extractPdfTextInBrowser,
+} from "./pdf-text";
 
 /** The tighter of the site-wide PDF ceiling and what the route accepts. */
 const MAX_PDF_BYTES = Math.min(SITE.limits.pdf, AI_MAX_PDF_BYTES);
+/** Direct AI PDF upload ceiling for scanned/visual PDFs (20 MB). */
+const MAX_DIRECT_AI_PDF_BYTES = 20 * 1024 * 1024;
+
+const STARTER_QUESTIONS = [
+  "Summarize this PDF in clear bullet points.",
+  "What are the key takeaways and action items?",
+  "Extract important dates, numbers, and names.",
+  "Explain this document in simple terms.",
+] as const;
 
 interface Turn {
   question: string;
@@ -62,7 +81,12 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
   const [pageCount, setPageCount] = React.useState<number | null>(null);
   const [extracting, setExtracting] = React.useState(false);
   const [extractError, setExtractError] = React.useState<string | null>(null);
+  const [extractErrorReason, setExtractErrorReason] = React.useState<PdfExtractErrorReason | null>(
+    null,
+  );
   const [serverMode, setServerMode] = React.useState(false);
+  const [autoFallbackReason, setAutoFallbackReason] =
+    React.useState<PdfExtractErrorReason | null>(null);
 
   const [question, setQuestion] = React.useState("");
   const [turns, setTurns] = React.useState<Turn[]>([]);
@@ -71,11 +95,11 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
+  const conversationEndRef = React.useRef<HTMLDivElement | null>(null);
+
   const ready = status.state === "ready";
   const disabled = busy || !ready || extracting;
 
-  // Local extraction is the default. This flag is set only when the browser
-  // could not read the document and the visitor explicitly chose the server.
   const useServerExtraction = serverMode;
 
   React.useEffect(() => {
@@ -84,6 +108,7 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
 
     setExtracting(true);
     setExtractError(null);
+    setExtractErrorReason(null);
     setDocumentText(null);
     setPageCount(null);
     setContext(null);
@@ -96,11 +121,32 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
       })
       .catch((caught: unknown) => {
         if (!active) return;
-        setExtractError(
+        const reason: PdfExtractErrorReason =
+          caught instanceof PdfExtractError ? caught.reason : "corrupt";
+        const message =
           caught instanceof PdfExtractError
             ? caught.message
-            : "That PDF could not be read in the browser.",
-        );
+            : "That PDF could not be read in the browser.";
+
+        if (caught instanceof PdfExtractError && caught.pageCount !== null) {
+          setPageCount(caught.pageCount);
+        }
+
+        // Automatically switch scanned PDFs or browser-worker failures to
+        // direct server / AI PDF reading so the user can ask questions right away.
+        if (
+          (reason === "scanned" || reason === "worker") &&
+          file.size <= MAX_DIRECT_AI_PDF_BYTES
+        ) {
+          setAutoFallbackReason(reason);
+          setServerMode(true);
+          setExtractError(null);
+          setExtractErrorReason(null);
+          return;
+        }
+
+        setExtractErrorReason(reason);
+        setExtractError(message);
       })
       .finally(() => {
         if (active) setExtracting(false);
@@ -111,18 +157,29 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
     };
   }, [file, useServerExtraction]);
 
+  React.useEffect(() => {
+    if (turns.length > 0) {
+      conversationEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [turns.length]);
+
   const documentReady = useServerExtraction ? file !== null : documentText !== null;
   const totalCharacters = documentText?.length ?? 0;
   /** Longer than the transport ceiling, so the upload is a clamped excerpt. */
   const overTransport = !useServerExtraction && totalCharacters > AI_PDF_TRANSPORT_CHARS;
   const tooLarge = !useServerExtraction && totalCharacters > AI_PDF_CONTEXT_CHARS;
-  const history = turns.slice(-AI_PDF_HISTORY_TURNS).flatMap((turn) => [
-    { role: "user" as const, content: turn.question },
-    { role: "assistant" as const, content: turn.answer },
-  ]);
 
-  const ask = async () => {
-    const trimmed = question.trim();
+  const history = React.useMemo(
+    () =>
+      turns.slice(-AI_PDF_HISTORY_TURNS).flatMap((turn) => [
+        { role: "user" as const, content: turn.question },
+        { role: "assistant" as const, content: turn.answer },
+      ]),
+    [turns],
+  );
+
+  const ask = async (overrideQuestion?: string) => {
+    const trimmed = (overrideQuestion ?? question).trim();
     if (!ready || busy || !documentReady || !trimmed) return;
 
     setBusy(true);
@@ -131,8 +188,11 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
     try {
       const response = await runPdf({
         ...(file ? { fileName: file.name } : {}),
-        ...(useServerExtraction && file ? { file } : {}),
-        ...(documentText ? { text: documentText } : {}),
+        ...(useServerExtraction && file
+          ? { file }
+          : documentText
+            ? { text: documentText }
+            : {}),
         question: trimmed,
         history,
       });
@@ -141,6 +201,9 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
         { question: trimmed, answer: response.output, model: response.model },
       ]);
       setContext(response.context);
+      if (response.context.pageCount !== null) {
+        setPageCount(response.context.pageCount);
+      }
       setModel(response.model);
       setQuestion("");
       toast.processingComplete("Answered", `Written by ${response.model}.`);
@@ -150,10 +213,23 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
           ? caught.message
           : "Something went wrong on the way to the model. Try again in a moment.";
       setError(message);
-      toast.error("The model could not be reached", message);
+      toast.error("Could not answer question", message);
     } finally {
       setBusy(false);
     }
+  };
+
+  const resetFileState = () => {
+    setFile(null);
+    setDocumentText(null);
+    setPageCount(null);
+    setContext(null);
+    setTurns([]);
+    setError(null);
+    setExtractError(null);
+    setExtractErrorReason(null);
+    setServerMode(false);
+    setAutoFallbackReason(null);
   };
 
   const transcript = turns
@@ -162,6 +238,13 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
         `## ${turn.question}\n\n${turn.answer}\n\n<!-- answered by ${turn.model} -->`,
     )
     .join("\n\n");
+
+  const contextSourceLabel =
+    context?.source === "gemini-pdf"
+      ? "AI direct PDF"
+      : context?.source === "server-extracted"
+        ? "our server"
+        : "your browser";
 
   return (
     <ToolShell>
@@ -180,40 +263,32 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
               files={file ? [file] : []}
               onAdd={(files) => {
                 setFile(files[0] ?? null);
+                setDocumentText(null);
+                setPageCount(null);
                 setTurns([]);
                 setContext(null);
                 setError(null);
                 setExtractError(null);
+                setExtractErrorReason(null);
                 setServerMode(false);
+                setAutoFallbackReason(null);
               }}
               {...(file
                 ? {
-                    onRemove: () => {
-                      setFile(null);
-                      setDocumentText(null);
-                      setPageCount(null);
-                      setContext(null);
-                      setTurns([]);
-                    },
-                    onClear: () => {
-                      setFile(null);
-                      setDocumentText(null);
-                      setPageCount(null);
-                      setContext(null);
-                      setTurns([]);
-                    },
+                    onRemove: resetFileState,
+                    onClear: resetFileState,
                     renderMeta: () =>
-                      pageCount !== null
-                        ? `${formatNumber(pageCount)} pages · ${formatNumber(totalCharacters)} characters extracted`
-                        : extracting
-                          ? "Reading the text layer…"
-                          : serverMode
-                            ? `${formatBytes(file?.size ?? 0)} · will be read on the server`
+                      extracting
+                        ? "Reading the document…"
+                        : useServerExtraction
+                          ? `${formatBytes(file.size)}${pageCount !== null ? ` · ${formatNumber(pageCount)} pages` : ""} · AI direct PDF mode`
+                          : pageCount !== null
+                            ? `${formatNumber(pageCount)} pages · ${formatNumber(totalCharacters)} characters extracted`
                             : null,
                   }
                 : {})}
               label="Drop a PDF here"
-              hint={`Text-based PDF, up to ${formatBytes(MAX_PDF_BYTES)}. The text is read in your browser, so the file itself is not uploaded.`}
+              hint={`Text-based or scanned PDF, up to ${formatBytes(MAX_PDF_BYTES)}. Text PDFs are read locally in your browser; scans use AI direct PDF reading.`}
               disabled={busy}
             />
 
@@ -227,17 +302,30 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
 
             {extractError ? (
               <ToolError
-                title="The text could not be read in your browser."
+                title="Could not read this PDF in your browser."
                 detail={extractError}
               >
-                {!serverMode ? (
+                {!serverMode &&
+                extractErrorReason !== "encrypted" &&
+                extractErrorReason !== "too-large" &&
+                file &&
+                file.size <= MAX_DIRECT_AI_PDF_BYTES ? (
                   <div className="flex flex-col items-center gap-2">
                     <p className="max-w-md text-[13px] leading-relaxed text-[var(--text-muted)]">
-                      You can send the PDF to our server instead, which extracts the text there. The
-                      file is processed for this request and not stored.
+                      You can let our server and AI read the PDF directly (supports scanned pages,
+                      tables, and diagrams). The file is processed for this request only and not
+                      stored.
                     </p>
-                    <Button variant="secondary" onClick={() => setServerMode(true)}>
-                      Send the file to the server instead
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        setExtractError(null);
+                        setExtractErrorReason(null);
+                        setServerMode(true);
+                      }}
+                    >
+                      <ScanSearch className="size-4" aria-hidden="true" />
+                      Read PDF directly with AI
                     </Button>
                   </div>
                 ) : null}
@@ -246,62 +334,131 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
 
             {useServerExtraction && file ? (
               <Notice
-                tone="warning"
-                icon={<TriangleAlert className="size-4" />}
-                title="This PDF will be uploaded."
+                tone={autoFallbackReason === "scanned" ? "info" : "warning"}
+                icon={
+                  autoFallbackReason === "scanned" ? (
+                    <ScanSearch className="size-4" />
+                  ) : (
+                    <TriangleAlert className="size-4" />
+                  )
+                }
+                title={
+                  autoFallbackReason === "scanned"
+                    ? "Scanned PDF detected — AI direct reading is active."
+                    : "AI direct PDF mode is active."
+                }
               >
-                Server-side extraction is on, so the file itself is sent to our server and read there
-                for this request only. The extracted text is what reaches the AI provider either way.
-                {" "}
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="h-auto p-0 align-baseline"
-                  onClick={() => setServerMode(false)}
-                >
-                  Go back to reading it here
-                </Button>
+                {autoFallbackReason === "scanned"
+                  ? "This PDF has no selectable text layer, so the PDF is sent directly to our server and AI to read the pages visually (including scans, tables, and diagrams) for each question. It is not stored."
+                  : "The PDF file itself is sent to our server for each question (processed in memory and not stored). If it is a scan or has complex tables, AI reads the pages directly."}{" "}
+                {autoFallbackReason !== "scanned" ? (
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 align-baseline"
+                    onClick={() => {
+                      setAutoFallbackReason(null);
+                      setServerMode(false);
+                    }}
+                  >
+                    Switch back to local text mode
+                  </Button>
+                ) : null}
               </Notice>
             ) : null}
 
             {documentReady && !useServerExtraction ? (
-              <div className="grid gap-2 sm:grid-cols-3">
-                <Readout
-                  label="Sent to the model"
-                  value={`${formatNumber(Math.min(totalCharacters, AI_PDF_CONTEXT_CHARS))} chars`}
-                />
-                <Readout
-                  label="Document size"
-                  value={`${formatNumber(totalCharacters)} chars`}
-                  tone={tooLarge ? "warning" : "default"}
-                />
-                <Readout label="Pages read" value={pageCount === null ? "—" : formatNumber(pageCount)} />
+              <div className="flex flex-col gap-2">
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <Readout
+                    label="Sent to the model"
+                    value={`${formatNumber(Math.min(totalCharacters, AI_PDF_CONTEXT_CHARS))} chars`}
+                  />
+                  <Readout
+                    label="Document size"
+                    value={`${formatNumber(totalCharacters)} chars`}
+                    tone={tooLarge ? "warning" : "default"}
+                  />
+                  <Readout
+                    label="Pages read"
+                    value={pageCount === null ? "—" : formatNumber(pageCount)}
+                  />
+                </div>
+                {file && file.size <= MAX_DIRECT_AI_PDF_BYTES ? (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)]/60 px-3.5 py-2 text-[12px] text-[var(--text-muted)]">
+                    <span>Reading text locally in your browser. Have charts or scanned pages?</span>
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="h-auto shrink-0 p-0 text-[12px]"
+                      onClick={() => {
+                        setAutoFallbackReason(null);
+                        setServerMode(true);
+                      }}
+                    >
+                      Use AI visual PDF mode
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
             {overTransport ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />} title="Only an excerpt is uploaded.">
+              <Notice
+                tone="warning"
+                icon={<TriangleAlert className="size-4" />}
+                title="Only an excerpt is uploaded."
+              >
                 This document is {formatNumber(totalCharacters)} characters long, so only the first{" "}
-                {formatNumber(AI_PDF_TRANSPORT_CHARS)} are uploaded with your question — uploading the
-                rest would cost time and bandwidth for text the model would never see. Answers about
-                the remainder of the document will not be reliable.
+                {formatNumber(AI_PDF_TRANSPORT_CHARS)} are uploaded with your question — uploading
+                the rest would cost time and bandwidth for text the model would never see. Answers
+                about the remainder of the document will not be reliable.
               </Notice>
             ) : null}
 
             {tooLarge ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />} title="This document is long.">
-                Only the first {formatNumber(AI_PDF_CONTEXT_CHARS)} characters will be sent, which is
-                about {formatNumber(AI_PDF_CONTEXT_CHARS)} characters of the{" "}
-                {formatNumber(totalCharacters)} available. Answers about the rest of the document may
-                be wrong, and the model is told to say so. This is a deliberate limit, not a failure.
+              <Notice
+                tone="warning"
+                icon={<TriangleAlert className="size-4" />}
+                title="This document is long."
+              >
+                Only the first {formatNumber(AI_PDF_CONTEXT_CHARS)} characters will be sent out of{" "}
+                {formatNumber(totalCharacters)} available. Answers about the rest of the document
+                may be incomplete, and the model is told to say so.
               </Notice>
             ) : null}
 
             {documentReady ? (
               <div className="flex flex-col gap-4">
+                {turns.length === 0 ? (
+                  <div className="flex flex-col gap-2">
+                    <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                      <Sparkles className="size-3.5" aria-hidden="true" />
+                      Quick prompts
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {STARTER_QUESTIONS.map((prompt) => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => void ask(prompt)}
+                          className="rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-1.5 text-left text-[12.5px] text-[var(--text-ink)] transition-colors hover:border-brand-500/40 hover:bg-[var(--surface-card)] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
                 <Field
                   label="Ask a question"
-                  hint="Answered from this document's text only. Ask about a specific section when you can."
+                  hint={
+                    useServerExtraction
+                      ? "Answered strictly from this PDF. Ask about specific sections, tables, or pages."
+                      : "Answered from this document's text only. Ask about a specific section when you can."
+                  }
                 >
                   {({ id, describedBy }) => (
                     <Textarea
@@ -310,11 +467,14 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
                       rows={3}
                       disabled={disabled}
                       maxLength={AI_MAX_QUESTION_CHARS}
-                      placeholder="What are the termination conditions in clause 7?"
+                      placeholder="What are the key findings, dates, or terms in this document?"
                       value={question}
                       onChange={(event) => setQuestion(event.target.value)}
                       onKeyDown={(event) => {
-                        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                        if (
+                          event.key === "Enter" &&
+                          (!event.shiftKey || event.metaKey || event.ctrlKey)
+                        ) {
                           event.preventDefault();
                           void ask();
                         }
@@ -348,14 +508,18 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
                     </Button>
                   ) : null}
                   <span className="text-xs text-[var(--text-muted)]">
-                    ⌘/Ctrl + Enter to ask
+                    Enter to ask · Shift + Enter for new line
                   </span>
                 </div>
 
                 {busy ? (
                   <div className="flex flex-col gap-2">
                     <TypingIndicator
-                      label="Reading document and typing answer"
+                      label={
+                        useServerExtraction
+                          ? "Reading PDF pages and writing answer"
+                          : "Reading document and typing answer"
+                      }
                       size="sm"
                       surface="bubble"
                       className="w-fit"
@@ -365,7 +529,9 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
               </div>
             ) : null}
 
-            {error ? <ToolError title="That question could not be answered." detail={error} /> : null}
+            {error ? (
+              <ToolError title="That question could not be answered." detail={error} />
+            ) : null}
 
             {turns.length > 0 ? (
               <section className="flex flex-col gap-3" aria-label="Conversation">
@@ -391,16 +557,26 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
                       key={`${turn.question}-${index}`}
                       className="rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3.5"
                     >
-                      <p className="flex items-start gap-2 text-[13px] font-medium text-[var(--text-ink)]">
-                        <MessageSquareText className="mt-0.5 size-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-                        {turn.question}
-                      </p>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="flex items-start gap-2 text-[13.5px] font-medium text-[var(--text-ink)]">
+                          <MessageSquareText
+                            className="mt-0.5 size-3.5 shrink-0 text-[var(--text-muted)]"
+                            aria-hidden="true"
+                          />
+                          {turn.question}
+                        </p>
+                        <CopyButton
+                          value={turn.answer}
+                          label="Copy"
+                          what="Answer copied to clipboard"
+                        />
+                      </div>
                       <div
                         role="region"
                         aria-label="Answer"
-                        className="mt-2.5 whitespace-pre-wrap break-words pl-6 text-[13px] leading-relaxed text-[var(--text-ink)]"
+                        className="mt-2.5 pl-6 text-[13.5px] leading-relaxed text-[var(--text-ink)]"
                       >
-                        {turn.answer}
+                        <ChatMarkdown content={turn.answer} className="text-[13.5px] sm:text-[14px]" />
                       </div>
                       <p className="mt-2.5 pl-6 font-mono text-[11px] text-[var(--text-muted)]">
                         answered by {turn.model}
@@ -408,25 +584,34 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
                     </li>
                   ))}
                 </ol>
+                <div ref={conversationEndRef} />
 
                 {context ? (
-                  <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                    <Readout label="Characters sent" value={formatNumber(context.characters)} />
-                    <Readout
-                      label="Document had"
-                      value={formatNumber(context.totalCharacters)}
-                      tone={context.truncated ? "warning" : "default"}
-                    />
-                    <Readout
-                      label="Truncated"
-                      value={context.truncated ? "Yes — visibly" : "No"}
-                      tone={context.truncated ? "warning" : "success"}
-                    />
-                    <Readout
-                      label="Text read by"
-                      value={context.source === "server-extracted" ? "our server" : "your browser"}
-                    />
-                  </dl>
+                  context.source === "gemini-pdf" ? (
+                    <dl className="grid gap-2 sm:grid-cols-3">
+                      <Readout label="Reading mode" value="AI direct PDF" tone="success" />
+                      <Readout
+                        label="Pages"
+                        value={context.pageCount !== null ? formatNumber(context.pageCount) : "Full PDF"}
+                      />
+                      <Readout label="Truncated" value="No" tone="success" />
+                    </dl>
+                  ) : (
+                    <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                      <Readout label="Characters sent" value={formatNumber(context.characters)} />
+                      <Readout
+                        label="Document had"
+                        value={formatNumber(context.totalCharacters)}
+                        tone={context.truncated ? "warning" : "default"}
+                      />
+                      <Readout
+                        label="Truncated"
+                        value={context.truncated ? "Yes — visibly" : "No"}
+                        tone={context.truncated ? "warning" : "success"}
+                      />
+                      <Readout label="Read by" value={contextSourceLabel} />
+                    </dl>
+                  )
                 ) : null}
               </section>
             ) : null}
@@ -436,7 +621,7 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
                 <ToolEmptyState
                   title="Drop a PDF to get started."
                   icon={<FileQuestion className="size-5" />}
-                  description="It needs a text layer, so a scan of a page will not work. If the document has no extractable text the page will tell you rather than answering from nothing."
+                  description="Works with both text-based PDFs (extracted privately in your browser) and scanned PDFs (read directly by AI)."
                 />
               </div>
             ) : null}
@@ -444,12 +629,12 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
             <Notice
               tone="info"
               icon={<Info className="size-4" />}
-              title={model ? `Answers come from ${model}.` : "Answers come from a third-party model."}
+              title={model ? `Answers come from ${model}.` : "Grounded answers from your PDF."}
             >
-              The model reads the extracted text, not the page images, so it cannot see diagrams,
-              tables that were flattened oddly, or anything that only exists as pixels. It is
-              instructed to say when the answer is not in the document — but it is still a model, and
-              it can still be wrong.
+              For text PDFs, only the extracted text is sent. For scanned PDFs or AI visual mode,
+              the PDF pages are read directly so tables, charts, and scans are understood. The model
+              is instructed to say when an answer is not in the document — verify critical details
+              against the original file.
             </Notice>
           </>
         )}

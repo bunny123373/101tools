@@ -24,7 +24,7 @@ export function ToolEmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-3 px-6 py-14 text-center",
+        "motion-fade-up flex flex-col items-center justify-center gap-3 px-6 py-14 text-center",
         className,
       )}
     >
@@ -75,7 +75,7 @@ export function ToolError({
     <div
       role="alert"
       className={cn(
-        "flex flex-col items-center gap-3 rounded-xl border border-brand-500/30 bg-brand-500/[0.06] px-5 py-8 text-center",
+        "motion-fade-up flex flex-col items-center gap-3 rounded-xl border border-brand-500/30 bg-brand-500/[0.06] px-5 py-8 text-center transition-colors duration-200",
         className,
       )}
     >
@@ -122,7 +122,7 @@ export function ToolSuccess({
   return (
     <div
       className={cn(
-        "flex flex-col items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-5 py-8 text-center",
+        "motion-fade-up flex flex-col items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-5 py-8 text-center transition-colors duration-200",
         className,
       )}
     >
@@ -166,7 +166,7 @@ export function Notice({
   return (
     <div
       className={cn(
-        "flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-[13px] leading-relaxed",
+        "motion-fade-up flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-[13px] leading-relaxed transition-colors duration-200",
         NOTICE_TONES[tone],
         className,
       )}

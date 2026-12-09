@@ -229,7 +229,7 @@ export function ToolsBrowser({ tools, lockedCategory }: ToolsBrowserProps) {
 
       {/* Results */}
       {results.length === 0 ? (
-        <div className="rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
+        <div className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
           <ToolEmptyState
             title={`No tools match “${query.trim()}”`}
             description="Try a different keyword, or clear the filters to see everything."
@@ -241,13 +241,13 @@ export function ToolsBrowser({ tools, lockedCategory }: ToolsBrowserProps) {
           </ToolEmptyState>
         </div>
       ) : density === "grid" ? (
-        <div className="grid-auto-fill-tools grid gap-3">
+        <div className="stagger-grid grid-auto-fill-tools grid gap-3">
           {results.map((tool) => (
             <ToolCard key={tool.id} tool={tool} />
           ))}
         </div>
       ) : (
-        <ul className="grid gap-2">
+        <ul className="stagger-grid grid gap-2">
           {results.map((tool) => (
             <li key={tool.id}>
               <ToolCard tool={tool} variant="row" />

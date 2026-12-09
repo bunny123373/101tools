@@ -26,9 +26,12 @@ import {
   AI_ERROR_CODES,
   AI_ERROR_MESSAGES,
   AI_MAX_CHAT_IMAGE_BYTES,
+  AI_PDF_CONTEXT_CHARS,
+  AI_PDF_HISTORY_TURNS,
   AI_PDF_TRANSPORT_CHARS,
   aiErrorResponseSchema,
   chatResponseSchema,
+  groundingSourceSchema,
   imageResponseSchema,
   pdfResponseSchema,
   statusResponseSchema,
@@ -43,8 +46,10 @@ import {
   type AiTextTask,
   type AiVisionTask,
   type ChatResponse,
+  type GroundingSource,
   type ImageResponse,
   type PdfResponse,
+  type StreamPlugins,
   type VisionResponse,
 } from "@/lib/ai/schemas";
 
@@ -376,14 +381,36 @@ export interface PdfRequestInput {
 }
 
 export async function runPdf(input: PdfRequestInput): Promise<PdfResponse> {
+  let fileBase64: string | undefined;
+  if (input.file) {
+    const rawDataUrl = await readBlobAsDataUrl(input.file);
+    const parsed = parseDataUrl(rawDataUrl);
+    if (!parsed) {
+      throw new AiRequestError("bad_request", "That PDF could not be read. Try picking the file again.");
+    }
+    // Always normalize to `application/pdf` so mobile browsers with empty
+    // `file.type` (producing `application/octet-stream`) pass cleanly.
+    fileBase64 = `data:application/pdf;base64,${parsed.base64}`;
+  }
+
+  const normalizedHistory = input.history
+    .slice(-(AI_PDF_HISTORY_TURNS * 2))
+    .map((turn) => ({
+      role: turn.role,
+      content: turn.content.trim().slice(0, AI_PDF_CONTEXT_CHARS),
+    }))
+    .filter((turn) => turn.content.length > 0);
+
   const payload = await postJson("/api/ai/pdf", {
     question: input.question,
-    history: input.history,
+    history: normalizedHistory,
     ...(input.fileName ? { fileName: input.fileName } : {}),
-    // Clamped to the transport ceiling; the workspace says so in the interface
-    // when a document is long enough for the clamp to bite.
-    ...(input.text ? { text: input.text.slice(0, AI_PDF_TRANSPORT_CHARS) } : {}),
-    ...(input.file ? { fileBase64: await readBlobAsDataUrl(input.file) } : {}),
+    // Mutually exclusive: either upload the PDF or send browser-extracted text.
+    ...(fileBase64
+      ? { fileBase64 }
+      : input.text
+        ? { text: input.text.slice(0, AI_PDF_TRANSPORT_CHARS) }
+        : {}),
   });
   return parseOrFail(pdfResponseSchema, payload);
 }
@@ -412,17 +439,21 @@ export interface StreamChatInput {
    * server-side; opt-in because it costs tokens on every turn.
    */
   withSiteContext?: boolean;
+  /** Optional active AI Chat plugin capabilities (live search & URL context). */
+  plugins?: StreamPlugins;
   signal: AbortSignal;
 }
 
 /** One frame off the stream. A closed set, validated before it reaches the UI. */
 export type StreamEvent =
   | { type: "delta"; text: string }
+  | { type: "sources"; sources: GroundingSource[] }
   | { type: "done" }
   | { type: "error"; code: AiErrorCode; message: string };
 
 const streamEventSchema: ZodType<StreamEvent> = z.discriminatedUnion("type", [
   z.object({ type: z.literal("delta"), text: z.string() }),
+  z.object({ type: z.literal("sources"), sources: z.array(groundingSourceSchema) }),
   z.object({ type: z.literal("done") }),
   z.object({ type: z.literal("error"), code: z.enum(AI_ERROR_CODES), message: z.string() }),
 ]);
@@ -438,6 +469,7 @@ const streamEventSchema: ZodType<StreamEvent> = z.discriminatedUnion("type", [
 export async function streamChatTurn(
   input: StreamChatInput,
   onDelta: (text: string) => void,
+  onSources?: (sources: GroundingSource[]) => void,
 ): Promise<string> {
   let response: Response;
   try {
@@ -449,6 +481,9 @@ export async function streamChatTurn(
         ...(input.system ? { system: input.system } : {}),
         ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
         ...(input.withSiteContext ? { withSiteContext: true } : {}),
+        ...(input.plugins && (input.plugins.webSearch || input.plugins.urlContext)
+          ? { plugins: input.plugins }
+          : {}),
       }),
       signal: input.signal,
     });
@@ -492,6 +527,8 @@ export async function streamChatTurn(
         if (event.type === "delta") {
           reply += event.text;
           onDelta(event.text);
+        } else if (event.type === "sources") {
+          onSources?.(event.sources);
         } else if (event.type === "done") {
           sawDone = true;
         } else {
@@ -508,6 +545,8 @@ export async function streamChatTurn(
         if (parsed.success && parsed.data.type === "delta") {
           reply += parsed.data.text;
           onDelta(parsed.data.text);
+        } else if (parsed.success && parsed.data.type === "sources") {
+          onSources?.(parsed.data.sources);
         }
       }
       buffer = "";

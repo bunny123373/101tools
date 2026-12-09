@@ -18,12 +18,15 @@ import { useRouter } from "next/navigation";
 import {
   ArrowUp,
   ArrowUpRight,
+  Calendar,
   Check,
   Compass,
   Copy,
   HardDrive,
   Mail,
   MessageSquarePlus,
+  Plus,
+  Puzzle,
   RotateCcw,
   Search,
   Sparkles,
@@ -471,6 +474,7 @@ export function AgentPanel({
   const abortRef = React.useRef<AbortController | null>(null);
   const endRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const composerRef = React.useRef<HTMLDivElement | null>(null);
   const [pinned, setPinned] = React.useState(true);
 
   // Quick tools state
@@ -706,11 +710,37 @@ export function AgentPanel({
       description: string;
       route: string;
       badge: string;
-      kind?: "drive" | "gmail";
+      kind?: "drive" | "gmail" | "calendar" | "plugins" | "chat";
     }
 
     const q = slashQuery.toLowerCase();
     const items: SlashItem[] = [];
+
+    const aiChatMatches =
+      q.length === 0 || "ai chat full chatbar attach image pdf docs".includes(q);
+    if (aiChatMatches) {
+      items.push({
+        id: "full-ai-chat",
+        name: "Full AI Chat",
+        description: "Attach images, PDFs, URLs, Drive, Gmail, or Calendar",
+        route: "/tools/ai/chat",
+        badge: "AI",
+        kind: "chat",
+      });
+    }
+
+    const pluginsMatches =
+      q.length === 0 || "plugins web search webhook macros custom".includes(q);
+    if (pluginsMatches) {
+      items.push({
+        id: "plugin-hub",
+        name: "Plugin Hub",
+        description: "Toggle Web Search, URL Reader, Macros & Custom Plugins",
+        route: "/plugins",
+        badge: "Plugins",
+        kind: "plugins",
+      });
+    }
 
     const gmailMatches =
       q.length === 0 || "gmail email inbox mail send attachments".includes(q) || q.includes("mail");
@@ -738,15 +768,29 @@ export function AgentPanel({
       });
     }
 
+    const calendarMatches =
+      q.length === 0 || "google calendar events schedule meeting".includes(q);
+    if (calendarMatches) {
+      items.push({
+        id: "google-calendar",
+        name: "Google Calendar",
+        description: "View schedule, create meetings, and plan agendas",
+        route: "/calendar",
+        badge: "Calendar",
+        kind: "calendar",
+      });
+    }
+
     const sourceTools =
       q.length > 0
-        ? searchTools(slashQuery, { limit: 5 })
+        ? searchTools(slashQuery, { limit: 6 })
         : currentTool
-          ? getRelatedTools(currentTool, 5)
-          : getPopularTools(5);
+          ? getRelatedTools(currentTool, 4)
+          : getPopularTools(4);
 
     for (const tool of sourceTools) {
-      if (items.length >= 5) break;
+      if (items.length >= 8) break;
+      if (tool.route === "/tools/ai/chat") continue;
       items.push({
         id: tool.id,
         name: tool.name,
@@ -762,6 +806,17 @@ export function AgentPanel({
   React.useEffect(() => {
     setSlashIndex(0);
   }, [slashQuery, slashOpen]);
+
+  React.useEffect(() => {
+    if (!slashOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target || composerRef.current?.contains(target)) return;
+      setSlashMenuForced(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [slashOpen]);
 
   const openSlashRoute = React.useCallback(
     (route: string) => {
@@ -1148,7 +1203,10 @@ export function AgentPanel({
           </div>
 
           {/* Upgraded Chat Bar Composer ---------------------------------- */}
-          <div className="relative shrink-0 border-t border-[var(--surface-line)] bg-[var(--surface-card)] px-3 pt-2 pb-2.5">
+          <div
+            ref={composerRef}
+            className="relative shrink-0 border-t border-[var(--surface-line)] bg-[var(--surface-card)] px-3 pt-2 pb-2.5"
+          >
             {/* Inline `/` Slash-Command Tool Picker */}
             {slashOpen ? (
               <div
@@ -1204,6 +1262,21 @@ export function AgentPanel({
                               />
                             ) : item.kind === "drive" ? (
                               <HardDrive
+                                className="size-4 shrink-0 text-brand-500"
+                                aria-hidden="true"
+                              />
+                            ) : item.kind === "calendar" ? (
+                              <Calendar
+                                className="size-4 shrink-0 text-brand-500"
+                                aria-hidden="true"
+                              />
+                            ) : item.kind === "plugins" ? (
+                              <Puzzle
+                                className="size-4 shrink-0 text-brand-500"
+                                aria-hidden="true"
+                              />
+                            ) : item.kind === "chat" ? (
+                              <Sparkles
                                 className="size-4 shrink-0 text-brand-500"
                                 aria-hidden="true"
                               />
@@ -1331,17 +1404,23 @@ export function AgentPanel({
                   onClick={toggleSlashPicker}
                   disabled={busy || overBudget || aiAvailable === false}
                   aria-expanded={slashOpen}
-                  aria-label="Browse tools with slash menu"
-                  title="Jump to a tool (/)"
+                  aria-label={slashOpen ? "Close quick menu" : "Open quick tools and shortcuts menu"}
+                  title="Tools, integrations & shortcuts (/)"
                   className={cn(
-                    "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium transition-colors disabled:opacity-40 sm:h-8 sm:px-2.5",
+                    "grid size-10 shrink-0 place-items-center rounded-full border transition-colors duration-150 disabled:opacity-40 sm:size-8",
                     slashOpen
-                      ? "bg-[var(--text-ink)] text-[var(--surface-card)]"
-                      : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                      ? "border-[var(--text-ink)] bg-[var(--text-ink)] text-[var(--surface-card)]"
+                      : "border-[var(--surface-line-strong)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:border-[var(--text-muted)] hover:bg-[var(--surface-card-2)]",
                   )}
                 >
-                  <Wrench className="size-3.5" aria-hidden="true" />
-                  <span>Tools</span>
+                  <Plus
+                    className={cn(
+                      "size-4 transition-transform duration-150",
+                      slashOpen && "rotate-45",
+                    )}
+                    strokeWidth={2.25}
+                    aria-hidden="true"
+                  />
                 </button>
 
                 {hasUserTurn ? (

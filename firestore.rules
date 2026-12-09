@@ -99,6 +99,76 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidPluginSettings(data, userId) {
+      return data.keys().hasAll(['ownerId', 'enabledBuiltinIds', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'enabledBuiltinIds', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.enabledBuiltinIds is list
+        && data.enabledBuiltinIds.size() <= 16
+        && data.enabledBuiltinIds.hasOnly([
+          'web-search',
+          'url-reader',
+          'workspace-actions',
+          'workflow-macros'
+        ])
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomPlugin(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'description', 'kind', 'enabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'description', 'kind', 'enabled',
+          'slashCommand', 'promptInstruction', 'outputStyle',
+          'webhookUrl', 'webhookMethod', 'webhookHeaders', 'webhookBodyTemplate',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 2
+        && data.name.size() <= 80
+        && data.description is string
+        && data.description.size() <= 280
+        && data.kind is string
+        && data.kind.size() <= 20
+        && data.kind in ['prompt', 'webhook']
+        && data.enabled is bool
+        && (
+          !('slashCommand' in data) ||
+          (data.slashCommand is string && data.slashCommand.size() >= 1 && data.slashCommand.size() <= 24 && data.slashCommand.matches('^[a-z0-9][a-z0-9-]{0,23}$'))
+        )
+        && isValidOptionalString(data, 'promptInstruction', 3000)
+        && (
+          !('outputStyle' in data) ||
+          (data.outputStyle is string && data.outputStyle.size() <= 10 && data.outputStyle in ['docs', 'chat'])
+        )
+        && (
+          !('webhookUrl' in data) ||
+          (data.webhookUrl is string && data.webhookUrl.size() <= 500 && data.webhookUrl.matches('^https://.+$'))
+        )
+        && (
+          !('webhookMethod' in data) ||
+          (data.webhookMethod is string && data.webhookMethod.size() <= 10 && data.webhookMethod in ['GET', 'POST'])
+        )
+        && (
+          !('webhookHeaders' in data) ||
+          (
+            data.webhookHeaders is list
+            && data.webhookHeaders.size() <= 6
+            && (
+              data.webhookHeaders.size() == 0 ||
+              (data.webhookHeaders[0] is string && data.webhookHeaders[0].size() <= 300)
+            )
+          )
+        )
+        && isValidOptionalString(data, 'webhookBodyTemplate', 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidToolRequest(data) {
       return data.keys().hasAll(['ownerId', 'toolName', 'category', 'description', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
@@ -202,6 +272,91 @@ service cloud.firestore {
         allow delete: if isVerifiedSignedIn()
           && isValidId(userId)
           && isValidId(entryId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // Subcollection: Synced built-in plugin toggles (Master Gate on parent /users/{userId})
+      match /pluginSettings/{settingsId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(settingsId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if false;
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && settingsId == 'state'
+          && request.auth.uid == userId
+          && isValidPluginSettings(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && settingsId == 'state'
+          && request.auth.uid == userId
+          && isValidPluginSettings(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['enabledBuiltinIds', 'updatedAt'])
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(settingsId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // Subcollection: User-created custom Prompt & Webhook plugins
+      match /customPlugins/{pluginId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(pluginId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isVerifiedSignedIn()
+          && (request.auth.uid == userId || isAdmin())
+          && resource.data.ownerId == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(pluginId)
+          && request.auth.uid == userId
+          && isValidCustomPlugin(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(pluginId)
+          && request.auth.uid == userId
+          && isValidCustomPlugin(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Toggle enabled state
+            incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt']) ||
+            // Action: Edit plugin definition
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'kind', 'enabled',
+              'slashCommand', 'promptInstruction', 'outputStyle',
+              'webhookUrl', 'webhookMethod', 'webhookHeaders', 'webhookBodyTemplate',
+              'updatedAt'
+            ])
+          )
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(pluginId)
           && (request.auth.uid == userId || isAdmin())
           && exists(/databases/$(database)/documents/users/$(userId));
       }

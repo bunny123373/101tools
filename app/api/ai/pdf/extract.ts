@@ -1,25 +1,15 @@
 /**
- * Server-side PDF text extraction for `POST /api/ai/pdf`.
+ * Server-side PDF text extraction & validation for `POST /api/ai/pdf`.
  *
  * ---------------------------------------------------------------------------
  *  WHY THIS RUNS HERE AND NOT IN THE BROWSER
  * ---------------------------------------------------------------------------
  *  The browser is the primary path — the workspace extracts the text with
  *  pdf.js locally and sends only the text, so the document itself never leaves
- *  the visitor's device. This module is the fallback the workspace offers when
- *  the in-browser extraction fails, and the path an API caller uses when they
- *  just want to POST a PDF.
- *
- *  We implemented it server-side rather than pretending it was done, because
- *  `pdfjs-dist` genuinely runs in the Node runtime: the legacy ESM build has no
- *  DOM dependency for `getTextContent()`, which is all we need. Anything the
- *  extractor cannot read comes back as an explicit failure — a scanned
- *  document with no text layer returns "no text layer", never an empty answer
- *  dressed up as a summary of nothing.
- *
- *  What extraction cannot recover, and what the prompt then tells the model:
- *  page numbers, reading order inside multi-column layouts, hyphenation at line
- *  breaks, figures, and any text that is only present as pixels.
+ *  the visitor's device. This module handles server-side extraction when the
+ *  client posts `fileBase64`, and validates the `%PDF-` header so the route can
+ *  also fall back to native Gemini multimodal PDF reading for scanned documents
+ *  that contain no text layer.
  */
 
 import { HttpError } from "../lib/http";
@@ -34,38 +24,85 @@ export interface ExtractedPdf {
   pageCount: number;
 }
 
+export interface DecodedPdfPayload {
+  rawBase64: string;
+  bytes: Uint8Array<ArrayBuffer>;
+  byteLength: number;
+}
+
+export type PdfServerExtractFailureReason = "no-text" | "too-many-pages" | "parse-failed";
+
+/**
+ * Typed server-side extraction failure so `POST /api/ai/pdf` can distinguish
+ * a scanned/no-text-layer PDF (which Gemini can read natively!) from a file
+ * that is not a PDF or exceeds the page ceiling.
+ */
+export class PdfServerExtractError extends HttpError {
+  readonly reason: PdfServerExtractFailureReason;
+  readonly pageCount: number | null;
+
+  constructor(
+    reason: PdfServerExtractFailureReason,
+    message: string,
+    pageCount: number | null = null,
+  ) {
+    super("bad_request", message);
+    this.name = "PdfServerExtractError";
+    this.reason = reason;
+    this.pageCount = pageCount;
+  }
+}
+
 const MAX_PAGES = 400;
 
 /**
- * Decodes a `data:application/pdf;base64,…` URL and pulls out its text.
- *
- * `pdfjs-dist` is imported dynamically: it is a large module and no visitor who
- * never opens a PDF should pay for it. Throws `HttpError` with a message written
- * for the visitor when the document cannot be read.
+ * Decodes a base64 PDF data URL and verifies the `%PDF-` magic header.
+ * Throws `HttpError("bad_request")` if the payload is not a valid PDF.
  */
-export async function extractPdfText(dataUrl: string): Promise<ExtractedPdf> {
-  const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
-  const bytes = base64ToBytes(base64);
+export function decodeAndVerifyPdfDataUrl(dataUrl: string): DecodedPdfPayload {
+  const commaIndex = dataUrl.indexOf(",");
+  const rawBase64 = (commaIndex === -1 ? dataUrl : dataUrl.slice(commaIndex + 1)).replace(
+    /\s+/g,
+    "",
+  );
+  if (!rawBase64) {
+    throw new HttpError("bad_request", "That file is empty or not a valid PDF.");
+  }
 
-  // A PDF always starts with "%PDF-". Checking it here turns a mislabelled
-  // upload into a clear message instead of a parser stack trace.
-  const header = new TextDecoder("latin1").decode(bytes.subarray(0, 5));
-  if (header !== "%PDF-") {
+  let bytes: Uint8Array<ArrayBuffer>;
+  try {
+    bytes = base64ToBytes(rawBase64);
+  } catch {
+    throw new HttpError("bad_request", "That PDF could not be decoded.");
+  }
+
+  // A PDF always starts with "%PDF-" (allowing a few leading whitespace/BOM bytes).
+  const headText = new TextDecoder("latin1").decode(bytes.subarray(0, 1024));
+  if (!headText.includes("%PDF-")) {
     throw new HttpError("bad_request", "That file is not a PDF.");
   }
 
+  return { rawBase64, bytes, byteLength: bytes.byteLength };
+}
+
+/**
+ * Pulls the text layer out of a verified PDF payload using `pdfjs-dist`.
+ * Throws `PdfServerExtractError` when the PDF has no extractable text (e.g. a
+ * scanned PDF) or cannot be parsed by pdf.js.
+ */
+export async function extractPdfText(
+  input: string | DecodedPdfPayload,
+): Promise<ExtractedPdf> {
+  const decoded = typeof input === "string" ? decodeAndVerifyPdfDataUrl(input) : input;
+
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
 
-  // `destroy()` lives on the loading task, not on the document, so the task
-  // has to be kept for the whole extraction — that is what frees the worker and
-  // the parsed page cache when we are done, including on an error path.
   const task = pdfjs.getDocument({
-    data: bytes,
-    // Nothing in this process renders a glyph or evaluates a font program, and
-    // both are pure attack surface for a malicious document.
+    // Pass a copy because pdf.js may transfer/detach the underlying ArrayBuffer.
+    data: decoded.bytes.slice(),
     useSystemFonts: false,
     disableFontFace: true,
-    stopAtErrors: true,
+    stopAtErrors: false,
     verbosity: 0,
   });
 
@@ -74,9 +111,9 @@ export async function extractPdfText(dataUrl: string): Promise<ExtractedPdf> {
     document = await task.promise;
   } catch {
     await task.destroy().catch(() => undefined);
-    throw new HttpError(
-      "bad_request",
-      "That PDF could not be opened. It may be encrypted, damaged, or not a PDF at all.",
+    throw new PdfServerExtractError(
+      "parse-failed",
+      "That PDF could not be opened. It may be encrypted, damaged, or password protected.",
     );
   }
 
@@ -84,9 +121,10 @@ export async function extractPdfText(dataUrl: string): Promise<ExtractedPdf> {
 
   try {
     if (pageCount > MAX_PAGES) {
-      throw new HttpError(
-        "bad_request",
+      throw new PdfServerExtractError(
+        "too-many-pages",
         `That PDF has ${pageCount} pages. This tool reads up to ${MAX_PAGES}.`,
+        pageCount,
       );
     }
 
@@ -94,8 +132,6 @@ export async function extractPdfText(dataUrl: string): Promise<ExtractedPdf> {
     for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
       const page = await document.getPage(pageNumber);
       const content = await page.getTextContent();
-      // `TextMarkedContent` entries have no `str`; anything without text
-      // contributes nothing rather than the string "undefined".
       const text = content.items
         .map((item) => {
           const str = (item as PdfTextItem).str;
@@ -109,18 +145,20 @@ export async function extractPdfText(dataUrl: string): Promise<ExtractedPdf> {
     const text = pages.join("\n\n").replace(/[ \t]+\n/g, "\n").trim();
 
     if (!text) {
-      throw new HttpError(
-        "bad_request",
-        "No text could be extracted from that PDF. It is most likely a scan — the page images contain no text layer for a model to read. Run it through OCR first.",
+      throw new PdfServerExtractError(
+        "no-text",
+        "No text could be extracted from that PDF. It appears to be a scanned or image-only PDF.",
+        pageCount,
       );
     }
 
     return { text, pageCount };
   } catch (error) {
     if (error instanceof HttpError) throw error;
-    throw new HttpError(
-      "bad_request",
+    throw new PdfServerExtractError(
+      "parse-failed",
       "That PDF could not be read to the end. It may be damaged or password protected.",
+      pageCount,
     );
   } finally {
     await task.destroy().catch(() => undefined);
@@ -130,14 +168,14 @@ export async function extractPdfText(dataUrl: string): Promise<ExtractedPdf> {
 /** Decodes standard base64 into bytes without a Node-only Buffer dependency. */
 function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   const clean = base64.replace(/\s+/g, "");
-  if (typeof atob === "function") {
-    const binary = atob(clean);
-    const bytes = new Uint8Array(new ArrayBuffer(binary.length));
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  if (typeof Buffer !== "undefined") {
+    const source = Buffer.from(clean, "base64");
+    const bytes = new Uint8Array(new ArrayBuffer(source.length));
+    bytes.set(source);
     return bytes;
   }
-  const source = Buffer.from(clean, "base64");
-  const bytes = new Uint8Array(new ArrayBuffer(source.length));
-  bytes.set(source);
+  const binary = atob(clean);
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }

@@ -2,7 +2,7 @@ import "server-only";
 
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { AiError, redactCredentials } from "./provider";
-import type { AiErrorCode } from "./schemas";
+import type { AiErrorCode, AiUsage } from "./schemas";
 import type { StreamChatMessage } from "./stream";
 
 export const GEMINI_ASSISTANT_MODEL = "gemini-4-hydrogen";
@@ -120,7 +120,10 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 export function streamGeminiChat(
   systemInstruction: string,
   turns: readonly StreamChatMessage[],
-  options: { signal?: AbortSignal } = {},
+  options: {
+    signal?: AbortSignal;
+    plugins?: { webSearch?: boolean; urlContext?: boolean };
+  } = {},
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const frame = (payload: Record<string, unknown>) =>
@@ -177,6 +180,16 @@ export function streamGeminiChat(
             };
           });
 
+        const tools: Array<
+          { googleSearch: Record<string, never> } | { urlContext: Record<string, never> }
+        > = [];
+        if (options.plugins?.webSearch) {
+          tools.push({ googleSearch: {} });
+        }
+        if (options.plugins?.urlContext) {
+          tools.push({ urlContext: {} });
+        }
+
         const modelAttempts: { model: string; useLowThinking: boolean }[] = [
           { model: GEMINI_ASSISTANT_MODEL, useLowThinking: true },
           { model: GEMINI_FALLBACK_MODEL, useLowThinking: false },
@@ -184,6 +197,7 @@ export function streamGeminiChat(
 
         let emitted = false;
         let lastError: unknown = null;
+        const sourceMap = new Map<string, { title: string; uri: string }>();
 
         for (let attempt = 0; attempt < modelAttempts.length; attempt += 1) {
           if (closed || options.signal?.aborted) break;
@@ -194,6 +208,7 @@ export function streamGeminiChat(
               contents,
               config: {
                 systemInstruction,
+                ...(tools.length > 0 ? { tools } : {}),
                 ...(target.useLowThinking
                   ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
                   : {}),
@@ -210,6 +225,27 @@ export function streamGeminiChat(
                 totalChars += text.length;
                 enqueue({ type: "delta", text });
                 if (totalChars >= 100_000) break;
+              }
+
+              const groundingChunks = chunk.candidates?.[0]?.groundingMetadata?.groundingChunks;
+              if (Array.isArray(groundingChunks)) {
+                for (const item of groundingChunks) {
+                  const uri = item?.web?.uri;
+                  if (typeof uri === "string" && /^https?:\/\//i.test(uri) && !sourceMap.has(uri)) {
+                    const rawTitle = typeof item?.web?.title === "string" ? item.web.title.trim() : "";
+                    let fallbackTitle = uri;
+                    try {
+                      fallbackTitle = new URL(uri).hostname.replace(/^www\./, "");
+                    } catch {
+                      // Use raw uri
+                    }
+                    sourceMap.set(uri, {
+                      title: (rawTitle || fallbackTitle).slice(0, 160),
+                      uri: uri.slice(0, 1000),
+                    });
+                    if (sourceMap.size >= 10) break;
+                  }
+                }
               }
             }
 
@@ -238,6 +274,9 @@ export function streamGeminiChat(
         }
 
         if (!closed && !options.signal?.aborted) {
+          if (sourceMap.size > 0) {
+            enqueue({ type: "sources", sources: [...sourceMap.values()] });
+          }
           enqueue({ type: "done" });
         }
       } catch (error) {
@@ -339,3 +378,105 @@ export async function runGeminiVision(params: {
     : new AiError("upstream", { detail: "Gemini vision failed", cause: lastError });
 }
 
+/**
+ * Multi-turn PDF Q&A using Gemini (`gemini-4-hydrogen`, with automatic fallback
+ * to `gemini-3.1-flash-lite`). Supports both extracted text prompts and native
+ * multimodal PDF uploads (`inlineData: application/pdf`) for scanned pages,
+ * tables, and diagrams.
+ */
+export async function runGeminiPdfChat(params: {
+  systemInstruction: string;
+  prompt: string;
+  history?: readonly { role: "user" | "assistant"; content: string }[];
+  pdfBase64?: string;
+}): Promise<{ text: string; model: string; usage?: AiUsage }> {
+  const ai = getGeminiClient();
+  const modelAttempts: { model: string; useLowThinking: boolean }[] = [
+    { model: GEMINI_ASSISTANT_MODEL, useLowThinking: true },
+    { model: GEMINI_FALLBACK_MODEL, useLowThinking: false },
+  ];
+
+  const contents: Array<{
+    role: "user" | "model";
+    parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>;
+  }> = [];
+
+  if (params.history && params.history.length > 0) {
+    for (const turn of params.history) {
+      const content = turn.content.trim();
+      if (!content) continue;
+      contents.push({
+        role: turn.role === "assistant" ? "model" : "user",
+        parts: [{ text: content }],
+      });
+    }
+  }
+
+  const finalParts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> =
+    [];
+  if (params.pdfBase64) {
+    finalParts.push({
+      inlineData: {
+        mimeType: "application/pdf",
+        data: params.pdfBase64,
+      },
+    });
+  }
+  finalParts.push({ text: params.prompt });
+  contents.push({ role: "user", parts: finalParts });
+
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < modelAttempts.length; attempt += 1) {
+    const target = modelAttempts[attempt]!;
+    try {
+      const response = await ai.models.generateContent({
+        model: target.model,
+        contents,
+        config: {
+          systemInstruction: params.systemInstruction,
+          ...(target.useLowThinking
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+            : {}),
+        },
+      });
+
+      const text = response.text?.trim() ?? "";
+      if (text.length > 0) {
+        const meta = response.usageMetadata;
+        const usage: AiUsage | undefined = meta
+          ? {
+              promptTokens: typeof meta.promptTokenCount === "number" ? meta.promptTokenCount : null,
+              completionTokens:
+                typeof meta.candidatesTokenCount === "number" ? meta.candidatesTokenCount : null,
+              totalTokens: typeof meta.totalTokenCount === "number" ? meta.totalTokenCount : null,
+            }
+          : undefined;
+        return { text, model: target.model, ...(usage ? { usage } : {}) };
+      }
+      throw new AiError("upstream", { detail: "Gemini PDF chat returned an empty response" });
+    } catch (error) {
+      lastError = error;
+      if (error instanceof AiError) {
+        if (attempt >= modelAttempts.length - 1) throw error;
+        continue;
+      }
+      const classified = classifyGeminiError(error);
+      if (!classified.retryable || attempt >= modelAttempts.length - 1) {
+        const status = extractStatus(error);
+        const raw = error instanceof Error ? error.message : String(error ?? "");
+        console.error(
+          "[gemini-pdf]",
+          status ?? "unknown",
+          redactCredentials(raw).slice(0, 240),
+        );
+        throw new AiError(classified.code, { detail: classified.message, cause: error });
+      }
+      await sleep(attempt === 0 ? 150 : 500);
+    }
+  }
+
+  throw lastError instanceof AiError
+    ? lastError
+    : new AiError("upstream", { detail: "Gemini PDF chat failed", cause: lastError });
+}

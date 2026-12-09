@@ -21,7 +21,7 @@ export default function OfflinePage() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-      <div className="rounded-[14px] border border-amber-500/30 bg-amber-500/[0.05] p-6 sm:p-8">
+      <div className="motion-fade-up rounded-[14px] border border-amber-500/30 bg-amber-500/[0.05] p-6 sm:p-8">
         <h1 className="text-2xl font-semibold tracking-[-0.02em] text-[var(--text-ink)]">
           You&apos;re offline
         </h1>
@@ -39,12 +39,12 @@ export default function OfflinePage() {
 
       <section className="mt-10">
         <h2 className="text-sm font-medium text-[var(--text-muted)]">Categories</h2>
-        <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <ul className="stagger-grid mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {CATEGORIES.map((category) => (
             <li key={category.slug}>
               <a
                 href={category.route}
-                className="flex items-center gap-2 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-2.5 text-[13px] text-[var(--text-ink)] transition-colors hover:border-[var(--surface-line-strong)]"
+                className="card-hover flex items-center gap-2 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-2.5 text-[13px] text-[var(--text-ink)]"
               >
                 <span aria-hidden="true" className="text-[var(--text-muted)]">
                   <ToolIcon name={category.icon} size={14} />
@@ -58,7 +58,7 @@ export default function OfflinePage() {
 
       <section className="mt-8">
         <h2 className="text-sm font-medium text-[var(--text-muted)]">Popular tools</h2>
-        <div className="mt-3 grid-auto-fill-tools grid gap-3">
+        <div className="stagger-grid mt-3 grid-auto-fill-tools grid gap-3">
           {popular.map((tool) => (
             <ToolCard key={tool.id} tool={tool} variant="dense" />
           ))}

@@ -39,10 +39,10 @@
   --radius-card: 14px;
 
   /* Motion */
-  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
 
-  --animate-fade-up: fade-up 0.5s var(--ease-out-soft) both;
-  --animate-fade-in: fade-in 0.35s var(--ease-out-soft) both;
+  --animate-fade-up: fade-up 0.42s var(--ease-out-soft) both;
+  --animate-fade-in: fade-in 0.3s var(--ease-out-soft) both;
   --animate-shimmer: shimmer 1.6s linear infinite;
   --animate-pulse-ring: pulse-ring 2.4s var(--ease-out-soft) infinite;
 
@@ -64,7 +64,7 @@
 @keyframes fade-up {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
@@ -176,6 +176,13 @@
     --text-ink: #ffffff;
     --text-muted: #8a8a8a;
     --text-ink-dim: #6b6b6b;
+    --shadow-card-hover:
+      0 10px 26px -14px rgba(0, 0, 0, 0.72),
+      0 2px 8px -2px rgba(0, 0, 0, 0.45),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+    --shadow-panel-hover:
+      0 12px 30px -18px rgba(0, 0, 0, 0.65),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.07);
   }
 
   [data-theme="light"] {
@@ -188,6 +195,13 @@
     --text-ink: #0a0a0a;
     --text-muted: #5c5c66;
     --text-ink-dim: #8e8e96;
+    --shadow-card-hover:
+      0 10px 24px -12px rgba(10, 10, 18, 0.14),
+      0 2px 6px -1px rgba(10, 10, 18, 0.06),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
+    --shadow-panel-hover:
+      0 10px 26px -16px rgba(10, 10, 18, 0.1),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.85);
   }
 
   * {
@@ -350,6 +364,88 @@
 }
 
 /* ------------------------------------------------------------------ */
+/*  Subtle fade-up transitions & smooth hover surfaces                 */
+/* ------------------------------------------------------------------ */
+
+.motion-fade-up {
+  animation: fade-up 0.4s var(--ease-out-soft) both;
+}
+
+.motion-fade-in {
+  animation: fade-in 0.28s var(--ease-out-soft) both;
+}
+
+/* Gentle cascade for card grids — capped at 260ms so long grids stay snappy. */
+.stagger-grid > * {
+  animation: fade-up 0.4s var(--ease-out-soft) both;
+}
+.stagger-grid > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-grid > *:nth-child(2) { animation-delay: 26ms; }
+.stagger-grid > *:nth-child(3) { animation-delay: 52ms; }
+.stagger-grid > *:nth-child(4) { animation-delay: 78ms; }
+.stagger-grid > *:nth-child(5) { animation-delay: 104ms; }
+.stagger-grid > *:nth-child(6) { animation-delay: 130ms; }
+.stagger-grid > *:nth-child(7) { animation-delay: 156ms; }
+.stagger-grid > *:nth-child(8) { animation-delay: 182ms; }
+.stagger-grid > *:nth-child(9) { animation-delay: 204ms; }
+.stagger-grid > *:nth-child(10) { animation-delay: 224ms; }
+.stagger-grid > *:nth-child(11) { animation-delay: 242ms; }
+.stagger-grid > *:nth-child(n + 12) { animation-delay: 260ms; }
+
+/* Interactive tool, category, and plugin cards. */
+.card-hover {
+  transition:
+    transform 180ms var(--ease-out-soft),
+    border-color 180ms var(--ease-out-soft),
+    background-color 180ms var(--ease-out-soft),
+    box-shadow 180ms var(--ease-out-soft);
+}
+
+.card-hover:hover {
+  transform: translate3d(0, -2px, 0);
+  border-color: var(--surface-line-strong);
+  background-color: var(--surface-card-2);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.card-hover:active {
+  transform: translate3d(0, 0, 0);
+}
+
+/* Tighter lift for compact list-view rows. */
+.card-hover-row {
+  transition:
+    transform 160ms var(--ease-out-soft),
+    border-color 160ms var(--ease-out-soft),
+    background-color 160ms var(--ease-out-soft),
+    box-shadow 160ms var(--ease-out-soft);
+}
+
+.card-hover-row:hover {
+  transform: translate3d(0, -1px, 0);
+  border-color: var(--surface-line-strong);
+  background-color: var(--surface-card-2);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.card-hover-row:active {
+  transform: translate3d(0, 0, 0);
+}
+
+/* Workspace panels, sidebars, and informational cards (no vertical jump). */
+.panel-hover {
+  transition:
+    border-color 180ms var(--ease-out-soft),
+    background-color 180ms var(--ease-out-soft),
+    box-shadow 180ms var(--ease-out-soft);
+}
+
+.panel-hover:hover {
+  border-color: var(--surface-line-strong);
+  box-shadow: var(--shadow-panel-hover);
+}
+
+/* ------------------------------------------------------------------ */
 /*  Theme-conditional visibility                                      */
 /*  Both icons are always rendered; the active theme reveals one.      */
 /* ------------------------------------------------------------------ */
@@ -371,6 +467,11 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .card-hover:hover,
+  .card-hover-row:hover {
+    transform: none !important;
   }
 
   .typing-dot {
