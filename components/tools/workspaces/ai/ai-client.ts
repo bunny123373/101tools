@@ -20,7 +20,9 @@
  * knows a route path.
  */
 
+import * as React from "react";
 import { z, type ZodType } from "zod";
+import type { Tool, ToolStatus } from "@/lib/tools/types";
 import {
   AI_ALLOWED_IMAGE_MIME,
   AI_ERROR_CODES,
@@ -181,6 +183,64 @@ export async function fetchAiStatus(signal?: AbortSignal): Promise<AiAvailabilit
     imageModel: status.imageModel,
     features: status.features,
   };
+}
+
+let cachedCapabilitiesPromise: Promise<{ aiReady: boolean; audioTranscribeReady: boolean }> | null =
+  null;
+
+/**
+ * Shared cached capability check for client-rendered ToolCards (recent, favourites,
+ * trending rails) so multiple rails trigger at most one lightweight fetch.
+ */
+export function getClientLiveCapabilities(): Promise<{
+  aiReady: boolean;
+  audioTranscribeReady: boolean;
+}> {
+  if (!cachedCapabilitiesPromise) {
+    cachedCapabilitiesPromise = fetch("/api/ai/status", { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return { aiReady: false, audioTranscribeReady: false };
+        const body = (await res.json().catch(() => null)) as unknown;
+        const parsed = statusResponseSchema.safeParse(body);
+        if (!parsed.success) return { aiReady: false, audioTranscribeReady: false };
+        return {
+          aiReady: parsed.data.configured,
+          audioTranscribeReady: Boolean(parsed.data.transcription || parsed.data.configured),
+        };
+      })
+      .catch(() => ({ aiReady: false, audioTranscribeReady: false }));
+  }
+  return cachedCapabilitiesPromise;
+}
+
+export function useClientLiveCapabilities(): {
+  aiReady: boolean;
+  audioTranscribeReady: boolean;
+} {
+  const [caps, setCaps] = React.useState({ aiReady: false, audioTranscribeReady: false });
+
+  React.useEffect(() => {
+    let active = true;
+    void getClientLiveCapabilities().then((next) => {
+      if (active) setCaps(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return caps;
+}
+
+export function resolveClientToolStatus(
+  tool: Tool,
+  caps: { aiReady: boolean; audioTranscribeReady: boolean },
+): ToolStatus {
+  if (tool.status === "setup-required") {
+    if (tool.processing === "ai" && caps.aiReady) return "stable";
+    if (tool.id === "audio-to-text" && caps.audioTranscribeReady) return "stable";
+  }
+  return tool.status;
 }
 
 /* ------------------------------------------------------------------ */

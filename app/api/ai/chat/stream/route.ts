@@ -72,8 +72,7 @@ export async function POST(request: Request): Promise<Response> {
     const abort = new AbortController();
     request.signal.addEventListener("abort", () => abort.abort(), { once: true });
 
-    const wantsGeminiPlugins = Boolean(body.plugins?.webSearch || body.plugins?.urlContext);
-    const useGemini = hasGemini && (!hasCustomProvider || wantsGeminiPlugins);
+    const useGemini = hasGemini;
 
     const stream = useGemini
       ? streamGeminiChat(system, turns, {
@@ -83,6 +82,15 @@ export async function POST(request: Request): Promise<Response> {
       : streamChat([{ role: "system", content: system }, ...turns], {
           ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
           signal: abort.signal,
+          ...(hasGemini
+            ? {
+                fallbackStream: () =>
+                  streamGeminiChat(system, turns, {
+                    signal: abort.signal,
+                    ...(body.plugins ? { plugins: body.plugins } : {}),
+                  }),
+              }
+            : {}),
         });
 
     return new Response(stream, {

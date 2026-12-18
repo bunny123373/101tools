@@ -4,16 +4,20 @@ import * as React from "react";
 import Link from "next/link";
 import {
   Calendar,
+  CheckCircle2,
   Clock,
   HardDrive,
+  LayoutDashboard,
   LogIn,
   LogOut,
   Mail,
   Menu,
   Moon,
   Puzzle,
+  RefreshCw,
   Search,
   Sun,
+  UserRoundCheck,
   X,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -25,6 +29,8 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useTheme } from "./theme-provider";
 import { SearchDialog } from "./SearchDialog";
+import { GoogleProfileAvatar } from "./GoogleProfileAvatar";
+import { PWAInstallButton } from "@/components/pwa/PWAInstallButton";
 
 /* Desktop navigation links. Home + All Tools + one per category. */
 const DESKTOP_LINKS = [
@@ -39,9 +45,19 @@ const DESKTOP_LINKS = [
 export function Navbar() {
   const pathname = usePathname();
   const { theme, toggle, mounted } = useTheme();
-  const { user, workspaceConnected, authReady, signingIn, signIn, logOut } = useAuth();
+  const {
+    user,
+    workspaceConnected,
+    needsWorkspaceReconnect,
+    authReady,
+    signingIn,
+    signIn,
+    logOut,
+  } = useAuth();
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [profileOpen, setProfileOpen] = React.useState(false);
+  const profileRef = React.useRef<HTMLDivElement>(null);
 
   // Global Ctrl/Cmd + K, and "/" as a secondary trigger.
   React.useEffect(() => {
@@ -66,10 +82,30 @@ export function Navbar() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Close the mobile sheet on navigation.
+  // Close the mobile sheet and profile menu on navigation.
   React.useEffect(() => {
     setMobileOpen(false);
+    setProfileOpen(false);
   }, [pathname]);
+
+  // Close the profile dropdown on outside click or Escape.
+  React.useEffect(() => {
+    if (!profileOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
+        setProfileOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProfileOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [profileOpen]);
 
   // Lock the page behind the mobile sheet.
   React.useEffect(() => {
@@ -149,6 +185,7 @@ export function Navbar() {
            */}
           <div className="ml-auto flex items-center gap-1 lg:ml-0">
             <HeaderClock />
+            <PWAInstallButton variant="header" />
             {/*
              * Search is the one control here that widens with its content, so it
              * is `size="md"` (auto width) rather than `size="icon"`, which pins
@@ -251,33 +288,163 @@ export function Navbar() {
               </Button>
             </Tooltip>
 
-            <Tooltip
-              content={
-                authReady && workspaceConnected
-                  ? `Signed in as ${user?.email ?? "Google user"} (Drive, Gmail, Calendar & Docs active) — click to sign out`
-                  : authReady && user
-                    ? `Click to connect Drive, Gmail, Calendar & Docs for ${user.email ?? "your account"}`
-                    : "Sign in once with Google (Drive, Gmail, Calendar & Docs)"
-              }
-            >
-              <Button
-                variant="ghost"
-                size="icon"
-                loading={signingIn}
-                onClick={() => void (authReady && workspaceConnected ? logOut() : signIn())}
-                aria-label={
-                  authReady && workspaceConnected
-                    ? `Sign out (${user?.email ?? "account"})`
-                    : "Sign in with Google"
-                }
-              >
-                {authReady && workspaceConnected ? (
-                  <LogOut className="size-4 text-brand-500" aria-hidden="true" />
-                ) : (
+            {authReady && user ? (
+              <div ref={profileRef} className="relative">
+                <Tooltip
+                  content={
+                    profileOpen
+                      ? ""
+                      : `${user.displayName ?? user.email ?? "Google Profile"} · ${workspaceConnected ? "Workspace connected" : "Signed in"}`
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => setProfileOpen((open) => !open)}
+                    aria-expanded={profileOpen}
+                    aria-haspopup="menu"
+                    aria-label={`Google profile menu (${user.displayName ?? user.email ?? "account"})`}
+                    className={cn(
+                      "inline-flex size-10 items-center justify-center rounded-lg transition-colors duration-150",
+                      "hover:bg-[var(--surface-card-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40",
+                      profileOpen && "bg-[var(--surface-card-2)]",
+                    )}
+                  >
+                    <GoogleProfileAvatar
+                      user={user}
+                      size="sm"
+                      status={workspaceConnected ? "connected" : "paused"}
+                    />
+                  </button>
+                </Tooltip>
+
+                {profileOpen ? (
+                  <div
+                    role="menu"
+                    aria-label="Google profile"
+                    className="animate-fade-up absolute right-0 top-[calc(100%+8px)] z-50 w-72 overflow-hidden rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] shadow-2xl sm:w-80"
+                  >
+                    {/* Profile identity header */}
+                    <div className="border-b border-[var(--surface-line)] p-4">
+                      <div className="flex items-center gap-3">
+                        <GoogleProfileAvatar
+                          user={user}
+                          size="lg"
+                          status={workspaceConnected ? "connected" : "paused"}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-[var(--text-ink)]">
+                            {user.displayName ?? "Google Account"}
+                          </p>
+                          <p className="truncate text-xs text-[var(--text-muted)]">
+                            {user.email ?? "Signed in with Google"}
+                          </p>
+                          <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
+                            <CheckCircle2
+                              className={cn(
+                                "size-3 shrink-0",
+                                workspaceConnected ? "text-emerald-500" : "text-amber-400",
+                              )}
+                              aria-hidden="true"
+                            />
+                            {workspaceConnected
+                              ? "Drive, Gmail, Calendar & Sync active"
+                              : "Signed in · Cloud sync active"}
+                          </p>
+                        </div>
+                      </div>
+
+                      {needsWorkspaceReconnect ? (
+                        <button
+                          type="button"
+                          disabled={signingIn}
+                          onClick={() => {
+                            setProfileOpen(false);
+                            void signIn();
+                          }}
+                          className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-60"
+                        >
+                          <RefreshCw
+                            className={cn("size-3.5", signingIn && "animate-spin")}
+                            aria-hidden="true"
+                          />
+                          {signingIn ? "Connecting…" : "Reconnect Drive, Gmail & Calendar"}
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {/* Quick workspace links */}
+                    <div className="grid grid-cols-2 gap-1 p-2">
+                      {[
+                        { label: "Google Drive", href: "/drive", icon: HardDrive },
+                        { label: "Gmail", href: "/gmail", icon: Mail },
+                        { label: "Calendar", href: "/calendar", icon: Calendar },
+                        { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+                      ].map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            role="menuitem"
+                            onClick={() => setProfileOpen(false)}
+                            className={cn(
+                              "flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors",
+                              isActive(item.href)
+                                ? "bg-brand-500/10 text-brand-500"
+                                : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                            )}
+                          >
+                            <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+
+                    {/* Account actions */}
+                    <div className="border-t border-[var(--surface-line)] p-2">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={signingIn}
+                        onClick={() => {
+                          setProfileOpen(false);
+                          void signIn({ forceAccountPicker: true });
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:opacity-50"
+                      >
+                        <UserRoundCheck className="size-3.5 shrink-0" aria-hidden="true" />
+                        Switch Google account
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          void logOut();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-brand-500 transition-colors hover:bg-brand-500/10"
+                      >
+                        <LogOut className="size-3.5 shrink-0" aria-hidden="true" />
+                        Sign out
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <Tooltip content="Sign in with Google (Drive, Gmail, Calendar & Sync)">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  loading={signingIn}
+                  onClick={() => void signIn()}
+                  aria-label="Sign in with Google"
+                >
                   <LogIn className="size-4" aria-hidden="true" />
-                )}
-              </Button>
-            </Tooltip>
+                </Button>
+              </Tooltip>
+            )}
 
             <Button
               variant="ghost"
@@ -304,6 +471,11 @@ export function Navbar() {
             className="animate-fade-in max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-[var(--surface-line)] bg-[var(--surface-canvas)] lg:hidden"
           >
             <div className="px-4 py-4 sm:px-6">
+              <PWAInstallButton
+                variant="mobile-card"
+                onAfterAction={() => setMobileOpen(false)}
+                className="mb-4"
+              />
               <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
                 Browse
               </p>
@@ -371,45 +543,96 @@ export function Navbar() {
                 */}
               <div className="mt-5 border-t border-[var(--surface-line)] pt-4">
                 <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                  Google Account
+                  Google Profile
                 </p>
-                <button
-                  type="button"
-                  disabled={signingIn}
-                  onClick={() => void (authReady && workspaceConnected ? logOut() : signIn())}
-                  className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-3 text-left text-sm transition-colors hover:bg-[var(--surface-card-2)] disabled:opacity-60"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-[var(--text-ink)]">
-                      {authReady && workspaceConnected
-                        ? (user?.displayName ?? user?.email ?? "Signed in")
-                        : authReady && user
-                          ? `Continue as ${user.displayName ?? user.email ?? "Google user"}`
-                          : "Sign in with Google"}
-                    </span>
-                    <span className="block truncate text-xs text-[var(--text-muted)]">
-                      {authReady && workspaceConnected
-                        ? `${user?.email ?? "Connected"} · Drive, Gmail, Calendar & Docs active`
-                        : authReady && user
-                          ? "Tap once to activate Drive, Gmail, Calendar & Docs"
-                          : "One login for Drive, Gmail, Calendar, Docs & Sync"}
-                    </span>
-                  </span>
-                  {authReady && workspaceConnected ? (
-                    <LogOut className="size-5 shrink-0 text-brand-500" aria-hidden="true" />
-                  ) : (
-                    <LogIn className="size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-                  )}
-                </button>
-                {authReady && user && !workspaceConnected ? (
+                {authReady && user ? (
+                  <div className="space-y-2 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-3">
+                    <div className="flex items-center gap-3">
+                      <GoogleProfileAvatar
+                        user={user}
+                        size="md"
+                        status={workspaceConnected ? "connected" : "paused"}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-[var(--text-ink)]">
+                          {user.displayName ?? "Google Account"}
+                        </p>
+                        <p className="truncate text-xs text-[var(--text-muted)]">
+                          {user.email ?? "Signed in with Google"}
+                        </p>
+                      </div>
+                    </div>
+
+                    {needsWorkspaceReconnect ? (
+                      <button
+                        type="button"
+                        disabled={signingIn}
+                        onClick={() => {
+                          setMobileOpen(false);
+                          void signIn();
+                        }}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-60"
+                      >
+                        <RefreshCw
+                          className={cn("size-3.5", signingIn && "animate-spin")}
+                          aria-hidden="true"
+                        />
+                        {signingIn ? "Connecting…" : "Reconnect Drive, Gmail & Calendar"}
+                      </button>
+                    ) : (
+                      <p className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                        <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
+                        Drive, Gmail, Calendar & Sync active
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={signingIn}
+                        onClick={() => {
+                          setMobileOpen(false);
+                          void signIn({ forceAccountPicker: true });
+                        }}
+                        className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2 text-xs font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-canvas)] disabled:opacity-50"
+                      >
+                        <UserRoundCheck className="size-3.5" aria-hidden="true" />
+                        Switch account
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileOpen(false);
+                          void logOut();
+                        }}
+                        className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-brand-500/30 bg-brand-500/10 px-3 py-2 text-xs font-medium text-brand-500 transition-colors hover:bg-brand-500/15"
+                      >
+                        <LogOut className="size-3.5" aria-hidden="true" />
+                        Sign out
+                      </button>
+                    </div>
+                  </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => void logOut()}
-                    className="mt-2 w-full rounded-lg px-3 py-2 text-left text-xs text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+                    disabled={signingIn}
+                    onClick={() => {
+                      setMobileOpen(false);
+                      void signIn();
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-3 text-left text-sm transition-colors hover:bg-[var(--surface-card-2)] disabled:opacity-60"
                   >
-                    Sign out ({user.email ?? "account"})
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium text-[var(--text-ink)]">
+                        Sign in with Google
+                      </span>
+                      <span className="block truncate text-xs text-[var(--text-muted)]">
+                        One login for Drive, Gmail, Calendar, Docs & Sync
+                      </span>
+                    </span>
+                    <LogIn className="size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                   </button>
-                ) : null}
+                )}
               </div>
 
               <div className="mt-5 border-t border-[var(--surface-line)] pt-4 sm:hidden">

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import * as React from "react";
 import { Gauge, Info } from "lucide-react";
@@ -12,6 +12,7 @@ import {
   type TransformFn,
 } from "@/components/tools/workspaces/shared/FileStage";
 import { DownloadButton, DownloadGroup } from "@/components/tools/DownloadButton";
+import { ToolPresetsBar } from "@/components/tools/ToolPresetsBar";
 import { Notice } from "@/components/tools/states";
 import { Checkbox, Field, Select, Slider, Stat } from "@/components/ui/form";
 import { useFiles } from "@/lib/hooks";
@@ -36,6 +37,18 @@ const DIMENSION_OPTIONS = [
 interface Options extends CompressOptions {
   outputName: string;
 }
+
+interface PdfCompressorPreset {
+  quality: number;
+  maxDimension: number;
+  stripMetadata: boolean;
+}
+
+const PDF_COMPRESS_PRESETS = [
+  { id: "screen", label: "Screen · 60%", values: { quality: 0.6, maxDimension: 1000, stripMetadata: true } },
+  { id: "balanced", label: "Balanced · 72%", values: { quality: 0.72, maxDimension: 1400, stripMetadata: false } },
+  { id: "print", label: "Print · 90%", values: { quality: 0.9, maxDimension: 3000, stripMetadata: false } },
+] as const;
 
 export default function PdfCompressorWorkspace() {
   const queue = useFiles({
@@ -218,6 +231,17 @@ export default function PdfCompressorWorkspace() {
           dropzoneHint={`Up to ${MAX_FILES} files at a time. Only raster images are re-encoded — text and vector art are left alone.`}
           controls={
             <div className="grid gap-4">
+              <ToolPresetsBar<PdfCompressorPreset>
+                toolId={TOOL.id}
+                builtin={PDF_COMPRESS_PRESETS}
+                currentValues={{ quality, maxDimension, stripMetadata }}
+                onApply={(preset) => {
+                  setQuality(preset.quality);
+                  setMaxDimension(preset.maxDimension);
+                  setStripMetadata(preset.stripMetadata);
+                }}
+                disabled={isRunning}
+              />
               <Field
                 label={`JPEG quality — ${Math.round(quality * 100)}%`}
                 hint="Lower quality means a smaller file and softer photos. 70% is a good default; below 50% artefacts become obvious."

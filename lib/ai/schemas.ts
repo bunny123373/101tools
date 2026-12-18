@@ -865,6 +865,7 @@ export const statusResponseSchema = z.strictObject({
    * provider cannot edit" and the setup panel should say so.
    */
   editModel: z.string().nullable().optional(),
+  transcription: z.boolean().optional(),
   features: z.strictObject({
     chat: z.boolean(),
     image: z.boolean(),

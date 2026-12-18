@@ -25,6 +25,7 @@
  */
 
 import { AiError, getAiConfig, isAiConfigured, resolveProvider, type AiImageResult, type AiImageStage } from "@/lib/ai/provider";
+import { isGeminiConfigured, runGeminiImage } from "@/lib/ai/gemini-stream";
 import { HttpError, NO_STORE, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
 import { IMAGE_SYSTEM_PROMPTS, IMAGE_TASK_DIRECTIVES, buildImageUserMessage } from "@/lib/ai/prompt";
 import {
@@ -36,6 +37,7 @@ import {
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(request: Request): Promise<Response> {
   try {
@@ -44,50 +46,20 @@ export async function POST(request: Request): Promise<Response> {
 
     const body = await readJsonBody(request, imageRequestSchema, AI_MAX_IMAGE_BODY_BYTES);
     const task: AiImageTask = body.task;
+    const hasGemini = isGeminiConfigured();
+    const hasCustom = isAiConfigured();
 
-    if (!isAiConfigured()) {
+    if (!hasGemini && !hasCustom) {
       throw new HttpError(
         "not_configured",
-        "No AI provider is configured on this deployment. Set AI_API_KEY, AI_BASE_URL and AI_MODEL, then restart the server.",
+        "No AI provider is configured on this deployment. Set GEMINI_API_KEY or AI_API_KEY, then restart the server.",
       );
     }
 
-    const config = getAiConfig();
     const edit = isImageEditTask(task);
-
-    if (edit) {
-      // Editing needs a model that can edit. Most providers split generation and
-      // editing across different ids — xkiro's own error names the one it wants:
-      //   'Image editing is not available for model "sensenova/sensenova-u1.5-lite".
-      //    Models that support editing: openai/gpt-image-2.5.'
-      // Saying that here means a misconfiguration produces a 501 naming the
-      // variable, rather than a confusing 400 from the provider.
-      if (!config.editModel && !config.imageModel) {
-        throw new HttpError(
-          "not_configured",
-          "Image editing is not configured. Set AI_EDIT_MODEL to a model that supports /v1/images/edits (for example gpt-image-1) and restart the server.",
-        );
-      }
-    } else if (!config.imageModel) {
-      throw new HttpError(
-        "not_configured",
-        "Image generation is not configured. Set AI_IMAGE_MODEL to an image model id your provider offers (for example gpt-image-1 or dall-e-3) and restart the server.",
-      );
-    }
-
-    const provider = resolveProvider();
-
-    if (edit && typeof provider.editImage !== "function") {
-      throw new HttpError(
-        "not_configured",
-        `The "${provider.id}" adapter has no image-editing endpoint, so ${task.replace(/-/g, " ")} cannot run here. Choose an AI_PROVIDER that supports /v1/images/edits.`,
-      );
-    }
-    if (!edit && typeof provider.generateImage !== "function") {
-      throw new HttpError(
-        "not_configured",
-        `The "${provider.id}" adapter has no image-generation endpoint. Choose an AI_PROVIDER that supports /v1/images/generations.`,
-      );
+    const image = body.image;
+    if (edit && !image) {
+      throw new HttpError("bad_request", "This tool needs an uploaded image to work on.");
     }
 
     const prompt = buildImageUserMessage(
@@ -96,17 +68,67 @@ export async function POST(request: Request): Promise<Response> {
       IMAGE_TASK_DIRECTIVES[task] ?? [],
     );
     const size = body.options.size;
-    const image = body.image;
-    if (edit && !image) {
-      throw new HttpError("bad_request", "This tool needs an uploaded image to work on.");
-    }
 
-    /**
-     * The one call, shared by both transports. `onStage` is the provider
-     * reporting where a queued job actually is — measured poll counts and real
-     * elapsed time, never an invented percentage.
-     */
     const run = async (onStage?: (stage: AiImageStage) => void): Promise<AiImageResult> => {
+      if (hasGemini) {
+        const fullPrompt = edit
+          ? `${IMAGE_SYSTEM_PROMPTS.edit ?? ""}\n\n${prompt}`
+          : `${IMAGE_SYSTEM_PROMPTS.generation ?? ""}\n\n${prompt}`;
+        return runGeminiImage({
+          task,
+          prompt: fullPrompt,
+          ...(image ? { image } : {}),
+          ...(size ? { size } : {}),
+          ...(body.options.detail ? { detail: body.options.detail } : {}),
+          ...(body.options.backgroundHandling
+            ? { backgroundHandling: body.options.backgroundHandling }
+            : {}),
+          onStage: onStage
+            ? (stage) => {
+                if (stage.phase === "submitting") {
+                  onStage({ phase: "submitting" });
+                } else {
+                  onStage({
+                    phase: stage.phase,
+                    polls: stage.polls ?? 1,
+                    elapsedMs: stage.elapsedMs ?? 0,
+                  });
+                }
+              }
+            : undefined,
+        });
+      }
+
+      const config = getAiConfig();
+      if (edit) {
+        if (!config.editModel && !config.imageModel) {
+          throw new HttpError(
+            "not_configured",
+            "Image editing is not configured. Set AI_EDIT_MODEL to a model that supports /v1/images/edits (for example gpt-image-1) and restart the server.",
+          );
+        }
+      } else if (!config.imageModel) {
+        throw new HttpError(
+          "not_configured",
+          "Image generation is not configured. Set AI_IMAGE_MODEL to an image model id your provider offers (for example gpt-image-1 or dall-e-3) and restart the server.",
+        );
+      }
+
+      const provider = resolveProvider();
+
+      if (edit && typeof provider.editImage !== "function") {
+        throw new HttpError(
+          "not_configured",
+          `The "${provider.id}" adapter has no image-editing endpoint, so ${task.replace(/-/g, " ")} cannot run here. Choose an AI_PROVIDER that supports /v1/images/edits.`,
+        );
+      }
+      if (!edit && typeof provider.generateImage !== "function") {
+        throw new HttpError(
+          "not_configured",
+          `The "${provider.id}" adapter has no image-generation endpoint. Choose an AI_PROVIDER that supports /v1/images/generations.`,
+        );
+      }
+
       const result = edit
         ? await provider.editImage?.({
             prompt: `${IMAGE_SYSTEM_PROMPTS.edit ?? ""}\n\n${prompt}`,

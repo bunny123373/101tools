@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CATEGORIES } from "@/lib/tools/categories";
 import { SITE } from "@/lib/site";
+import { PWAInstallButton } from "@/components/pwa/PWAInstallButton";
 
 const FULLSCREEN_ROUTES = ["/tools/ai/chat"];
 
@@ -62,8 +63,8 @@ export function Footer() {
             <p className="mt-3 text-[13px] leading-relaxed text-[var(--text-muted)]">
               {SITE.pitch}
             </p>
-
-            </div>
+            <PWAInstallButton variant="footer" />
+          </div>
 
           {COLUMNS.map((column) => (
             <nav key={column.title} aria-label={column.title}>

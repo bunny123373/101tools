@@ -50,7 +50,10 @@ export function ToolHeader({ tool, status, className }: ToolHeaderProps) {
               <h1 className="text-2xl font-semibold tracking-[-0.02em] text-[var(--text-ink)] sm:text-[28px] sm:leading-tight">
                 {tool.name}
               </h1>
-              <StatusBadge status={effectiveStatus} />
+              <StatusBadge
+                status={effectiveStatus}
+                isLive={tool.status === "setup-required" && effectiveStatus === "stable"}
+              />
             </div>
 
             <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-[var(--text-muted)]">

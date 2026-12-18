@@ -8,6 +8,7 @@ COPY package.json ./
 RUN npm install --no-audit --no-fund
 
 FROM base AS builder
+ENV NODE_ENV=production
 ENV NODE_OPTIONS="--max-old-space-size=2048"
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .

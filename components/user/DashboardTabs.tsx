@@ -30,6 +30,10 @@ import { ConfirmDialog } from "@/components/ui/modal";
 import { ToolEmptyState, Notice } from "@/components/tools/states";
 import { ToolIcon } from "@/components/tools/ToolIcon";
 import { ToolCard } from "@/components/tools/ToolCard";
+import {
+  resolveClientToolStatus,
+  useClientLiveCapabilities,
+} from "@/components/tools/workspaces/ai/ai-client";
 import { toast } from "@/lib/utils/toast";
 
 /* ------------------------------------------------------------------ */
@@ -187,6 +191,7 @@ function FavoritesTab() {
   const { favorites, clear, count } = useFavorites();
   const [query, setQuery] = React.useState("");
   const [confirmClear, setConfirmClear] = React.useState(false);
+  const caps = useClientLiveCapabilities();
 
   const tools = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -259,7 +264,7 @@ function FavoritesTab() {
       ) : (
         <div className="stagger-grid grid-auto-fill-tools grid gap-3">
           {tools.map((tool) => (
-            <ToolCard key={tool.id} tool={tool} />
+            <ToolCard key={tool.id} tool={tool} status={resolveClientToolStatus(tool, caps)} />
           ))}
         </div>
       )}

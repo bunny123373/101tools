@@ -1,11 +1,31 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, Download, ExternalLink, FileDown, Loader2, Pencil, Sparkles } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  FileDown,
+  HardDrive,
+  Loader2,
+  Mail,
+  Pencil,
+  Sparkles,
+} from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
-import { downloadBlob, downloadDataUrl, downloadText, sanitizeFilename } from "@/lib/utils/files";
+import {
+  baseName,
+  downloadBlob,
+  downloadDataUrl,
+  downloadText,
+  getExtension,
+  sanitizeFilename,
+} from "@/lib/utils/files";
 import { formatBytes } from "@/lib/utils/format";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { GmailSendDialog, type GmailSendDraft } from "@/components/gmail/GmailSendDialog";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 
@@ -26,6 +46,8 @@ export interface DownloadButtonProps extends Omit<ButtonProps, "onClick" | "chil
   caption?: React.ReactNode;
   /** Ask the browser to open the result in a new tab instead of saving it. */
   open?: boolean;
+  /** Show Save to Drive and Send via Gmail actions beside Download. */
+  workspaceActions?: boolean;
 }
 
 function resolve(blob: Blob | null | undefined, dataUrl: string | null | undefined, text: string | null | undefined): Blob | string | null {
@@ -33,6 +55,23 @@ function resolve(blob: Blob | null | undefined, dataUrl: string | null | undefin
   if (dataUrl) return dataUrl;
   if (typeof text === "string") return text;
   return null;
+}
+
+async function resolveToFile(
+  value: Blob | string,
+  filename: string,
+  mime: string,
+): Promise<File> {
+  const cleanName = sanitizeFilename(filename) || "output";
+  if (value instanceof Blob) {
+    return new File([value], cleanName, { type: value.type || mime });
+  }
+  if (value.startsWith("data:")) {
+    const res = await fetch(value);
+    const fetchedBlob = await res.blob();
+    return new File([fetchedBlob], cleanName, { type: fetchedBlob.type || mime });
+  }
+  return new File([value], cleanName, { type: mime });
 }
 
 /**
@@ -48,11 +87,22 @@ export function DownloadButton({
   label = "Download",
   caption,
   open = false,
+  workspaceActions = true,
   disabled,
   ...props
 }: DownloadButtonProps) {
+  const { ensureWorkspaceAccess, authorizedFetch, user } = useAuth();
+  const [savingDrive, setSavingDrive] = React.useState(false);
+  const [savedDriveLink, setSavedDriveLink] = React.useState<string | null>(null);
+  const [gmailDraft, setGmailDraft] = React.useState<GmailSendDraft | null>(null);
+  const [gmailPreparing, setGmailPreparing] = React.useState(false);
+
   const value = resolve(blob, dataUrl, text);
   const ready = value !== null;
+
+  React.useEffect(() => {
+    setSavedDriveLink(null);
+  }, [value, filename]);
 
   const onClick = () => {
     if (value === null) return;
@@ -88,21 +138,133 @@ export function DownloadButton({
     }
   };
 
+  const handleSaveToDrive = async () => {
+    if (value === null || savingDrive) return;
+    setSavingDrive(true);
+    try {
+      const token = await ensureWorkspaceAccess();
+      if (!token) {
+        toast.info("Connect Google to upload outputs to Google Drive.");
+        return;
+      }
+      const file = await resolveToFile(value, filename, mime);
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const res = await authorizedFetch("/api/drive", {
+        method: "POST",
+        body: formData,
+        headers: { Authorization: `Bearer ${token}` },
+        invalidateOnForbidden: true,
+        serviceLabel: "Google Drive",
+      });
+      const data = (await res.json().catch(() => null)) as {
+        file?: { name?: string; webViewLink?: string };
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        toast.error("Drive upload failed", data?.error ?? "Could not save this file to Drive.");
+        return;
+      }
+      const uploadedName = data?.file?.name ?? file.name;
+      setSavedDriveLink(data?.file?.webViewLink ?? null);
+      toast.success("Saved to Google Drive", `${uploadedName} is now in My Drive.`);
+    } catch {
+      toast.error("Drive upload failed", "Could not upload this file to Google Drive.");
+    } finally {
+      setSavingDrive(false);
+    }
+  };
+
+  const handleOpenGmail = async () => {
+    if (value === null || gmailPreparing) return;
+    setGmailPreparing(true);
+    try {
+      const file = await resolveToFile(value, filename, mime);
+      setGmailDraft({
+        to: user?.email ?? "",
+        subject: `Shared from Balu Tools: ${file.name}`,
+        body: `Attached is ${file.name}, processed with Balu Tools.`,
+        files: [file],
+        heading: "Send output via Gmail",
+        description: `Attach ${file.name} and send directly from your Gmail account.`,
+      });
+    } catch {
+      toast.error("Could not prepare attachment", "Try downloading the file first.");
+    } finally {
+      setGmailPreparing(false);
+    }
+  };
+
   return (
     <div className="flex flex-col items-stretch gap-1.5">
-      <Button
-        variant="primary"
-        onClick={onClick}
-        disabled={disabled || !ready}
-        className="w-full sm:w-auto"
-        {...props}
-      >
-        {open ? <ExternalLink className="size-4" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
-        {label}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="primary"
+          onClick={onClick}
+          disabled={disabled || !ready}
+          className="w-full sm:w-auto"
+          {...props}
+        >
+          {open ? <ExternalLink className="size-4" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
+          {label}
+        </Button>
+
+        {workspaceActions && ready && !open ? (
+          <>
+            <Tooltip content="Upload this output directly to your Google Drive">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={savingDrive}
+                disabled={disabled}
+                onClick={() => void handleSaveToDrive()}
+              >
+                <HardDrive className="size-3.5 text-brand-500" aria-hidden="true" />
+                <span>{savedDriveLink ? "Saved" : "Save to Drive"}</span>
+              </Button>
+            </Tooltip>
+
+            <Tooltip content="Send this output as an email attachment via Gmail">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={gmailPreparing}
+                disabled={disabled}
+                onClick={() => void handleOpenGmail()}
+              >
+                <Mail className="size-3.5 text-brand-500" aria-hidden="true" />
+                <span>Gmail</span>
+              </Button>
+            </Tooltip>
+
+            {savedDriveLink ? (
+              <a
+                href={savedDriveLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand-500 hover:underline"
+              >
+                Open in Drive
+                <ExternalLink className="size-3" aria-hidden="true" />
+              </a>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+
       {caption ? (
         <p className="text-center text-xs text-[var(--text-muted)] sm:text-left">{caption}</p>
       ) : null}
+
+      <GmailSendDialog
+        open={Boolean(gmailDraft)}
+        draft={gmailDraft}
+        onClose={() => setGmailDraft(null)}
+      />
     </div>
   );
 }
@@ -267,6 +429,44 @@ export interface DownloadGroupProps {
   originalTotalBytes?: number;
   className?: string;
   disabled?: boolean;
+  /** Show Save to Drive and Send via Gmail actions for batch ZIP outputs. */
+  workspaceActions?: boolean;
+}
+
+async function buildBatchFile(
+  items: { name: string; blob: Blob }[],
+  zipName: string,
+): Promise<File> {
+  if (items.length === 1 && items[0]) {
+    const clean = sanitizeFilename(items[0].name) || "output";
+    return new File([items[0].blob], clean, {
+      type: items[0].blob.type || "application/octet-stream",
+    });
+  }
+  const { default: JSZip } = await import("jszip");
+  const zip = new JSZip();
+  const used = new Set<string>();
+  for (const item of items) {
+    let name = sanitizeFilename(item.name) || "file";
+    if (used.has(name)) {
+      const ext = getExtension(name);
+      const stem = baseName(name);
+      let n = 2;
+      while (used.has(`${stem}-${n}${ext ? `.${ext}` : ""}`)) n += 1;
+      name = `${stem}-${n}${ext ? `.${ext}` : ""}`;
+    }
+    used.add(name);
+    zip.file(name, item.blob);
+  }
+  const blob = await zip.generateAsync({
+    type: "blob",
+    compression: "DEFLATE",
+    compressionOptions: { level: 6 },
+  });
+  const finalZipName = zipName.endsWith(".zip") ? zipName : `${zipName}.zip`;
+  return new File([blob], sanitizeFilename(finalZipName) || "batch.zip", {
+    type: "application/zip",
+  });
 }
 
 /**
@@ -279,12 +479,22 @@ export function DownloadGroup({
   originalTotalBytes,
   className,
   disabled,
+  workspaceActions = true,
 }: DownloadGroupProps) {
+  const { ensureWorkspaceAccess, authorizedFetch, user } = useAuth();
   const [zipping, setZipping] = React.useState(false);
   const [zipProgress, setZipProgress] = React.useState<number | null>(null);
+  const [savingDrive, setSavingDrive] = React.useState(false);
+  const [savedDriveLink, setSavedDriveLink] = React.useState<string | null>(null);
+  const [gmailDraft, setGmailDraft] = React.useState<GmailSendDraft | null>(null);
+  const [gmailPreparing, setGmailPreparing] = React.useState(false);
 
   const outputTotal = items.reduce((sum, item) => sum + item.blob.size, 0);
   const saved = originalTotalBytes ? originalTotalBytes - outputTotal : 0;
+
+  React.useEffect(() => {
+    setSavedDriveLink(null);
+  }, [items, zipName]);
 
   const downloadZip = async () => {
     setZipping(true);
@@ -301,6 +511,64 @@ export function DownloadGroup({
     }
   };
 
+  const handleSaveBatchToDrive = async () => {
+    if (items.length === 0 || savingDrive) return;
+    setSavingDrive(true);
+    try {
+      const token = await ensureWorkspaceAccess();
+      if (!token) {
+        toast.info("Connect Google to upload outputs to Google Drive.");
+        return;
+      }
+      const batchFile = await buildBatchFile(items, zipName);
+      const formData = new FormData();
+      formData.append("file", batchFile);
+
+      const res = await authorizedFetch("/api/drive", {
+        method: "POST",
+        body: formData,
+        headers: { Authorization: `Bearer ${token}` },
+        invalidateOnForbidden: true,
+        serviceLabel: "Google Drive",
+      });
+      const data = (await res.json().catch(() => null)) as {
+        file?: { name?: string; webViewLink?: string };
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        toast.error("Drive upload failed", data?.error ?? "Could not upload to Google Drive.");
+        return;
+      }
+      setSavedDriveLink(data?.file?.webViewLink ?? null);
+      toast.success("Saved to Google Drive", `${data?.file?.name ?? batchFile.name} is in My Drive.`);
+    } catch {
+      toast.error("Drive upload failed", "Could not upload batch output to Google Drive.");
+    } finally {
+      setSavingDrive(false);
+    }
+  };
+
+  const handleEmailBatch = async () => {
+    if (items.length === 0 || gmailPreparing) return;
+    setGmailPreparing(true);
+    try {
+      const batchFile = await buildBatchFile(items, zipName);
+      setGmailDraft({
+        to: user?.email ?? "",
+        subject: `Shared from Balu Tools: ${batchFile.name}`,
+        body: `Attached ${items.length === 1 ? batchFile.name : `${items.length} processed files (${batchFile.name})`} created with Balu Tools.`,
+        files: [batchFile],
+        heading: "Send batch via Gmail",
+        description: `Attach ${batchFile.name} and send from your Gmail account.`,
+      });
+    } catch {
+      toast.error("Could not prepare attachment", "Try downloading the ZIP instead.");
+    } finally {
+      setGmailPreparing(false);
+    }
+  };
+
   return (
     <div className={cn("flex flex-col gap-3", className)}>
       <div className="flex flex-wrap items-center gap-2">
@@ -308,6 +576,47 @@ export function DownloadGroup({
           {zipping ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <FileDown className="size-4" aria-hidden="true" />}
           Download all ({items.length})
         </Button>
+
+        {workspaceActions && items.length > 0 ? (
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={savingDrive}
+              disabled={disabled}
+              onClick={() => void handleSaveBatchToDrive()}
+            >
+              <HardDrive className="size-3.5 text-brand-500" aria-hidden="true" />
+              <span>{savedDriveLink ? "Saved" : items.length > 1 ? "Save ZIP to Drive" : "Save to Drive"}</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={gmailPreparing}
+              disabled={disabled}
+              onClick={() => void handleEmailBatch()}
+            >
+              <Mail className="size-3.5 text-brand-500" aria-hidden="true" />
+              <span>Gmail</span>
+            </Button>
+
+            {savedDriveLink ? (
+              <a
+                href={savedDriveLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-medium text-brand-500 hover:underline"
+              >
+                Open in Drive
+                <ExternalLink className="size-3" aria-hidden="true" />
+              </a>
+            ) : null}
+          </>
+        ) : null}
+
         <span className="text-xs text-[var(--text-muted)]">
           {formatBytes(outputTotal)}
           {saved > 0 ? ` · ${formatBytes(saved)} smaller` : ""}
@@ -358,6 +667,12 @@ export function DownloadGroup({
           ))}
         </ul>
       ) : null}
+
+      <GmailSendDialog
+        open={Boolean(gmailDraft)}
+        draft={gmailDraft}
+        onClose={() => setGmailDraft(null)}
+      />
     </div>
   );
 }

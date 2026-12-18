@@ -16,21 +16,22 @@ import { ShareTool } from "@/components/tools/ShareTool";
 import { Button } from "@/components/ui/button";
 
 /**
- * Every tool page is statically generated from the registry, so the whole site
- * ships as HTML and each tool's code is a lazily loaded chunk on top.
+ * Popular tool pages are pre-rendered at build time; remaining tool routes are
+ * built on demand and revalidated hourly so full builds stay fast and light on
+ * memory while every tool still returns static HTML and clean 404s.
  */
 export function generateStaticParams() {
-  // Take category and slug from the registry fields rather than re-parsing
-  // `route`. An earlier version did `const [, category, slug] = route.split("/")`,
-  // which silently took "tools" as the category and the real category as the
-  // slug — collapsing every tool in the registry onto a handful of wrong params
-  // and 404ing every tool page. The count is deliberately not written here; it
-  // changes every time a tool is added.
-  return TOOLS.map((tool) => ({ category: tool.category, slug: tool.slug }));
+  return TOOLS.filter((tool) => tool.popular).map((tool) => ({
+    category: tool.category,
+    slug: tool.slug,
+  }));
 }
 
-/** 404 for anything not in the registry, rather than a 200 with a shell. */
-export const dynamicParams = false;
+/** Allow on-demand ISR for non-popular tools; unknown slugs still call notFound(). */
+export const dynamicParams = true;
+
+/** Revalidate hourly so runtime provider keys update tool status cleanly. */
+export const revalidate = 3600;
 
 export async function generateMetadata({
   params,
@@ -176,7 +177,7 @@ export default async function ToolPage({
           </p>
           <div className="stagger-grid mt-5 grid-auto-fill-tools grid gap-3">
             {related.map((item) => (
-              <ToolCard key={item.id} tool={item} />
+              <ToolCard key={item.id} tool={item} status={resolveToolStatus(item)} />
             ))}
           </div>
         </section>

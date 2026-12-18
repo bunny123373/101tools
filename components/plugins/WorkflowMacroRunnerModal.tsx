@@ -6,18 +6,24 @@ import {
   CalendarPlus,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   FileText,
+  HardDrive,
   Loader2,
+  Mail,
   Play,
   Workflow,
   X,
 } from "lucide-react";
 import { WORKFLOW_MACROS, type WorkflowMacro } from "@/lib/plugins/registry";
 import { runChat } from "@/components/tools/workspaces/ai/ai-client";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { GoogleDocsExportDialog } from "@/components/docs/GoogleDocsExportDialog";
 import { CalendarQuickEventDialog } from "@/components/calendar/CalendarQuickEventDialog";
 import { GoogleCalendarPickerDialog } from "@/components/calendar/GoogleCalendarPickerDialog";
+import { GmailSendDialog, type GmailSendDraft } from "@/components/gmail/GmailSendDialog";
+import { sanitizeFilename } from "@/lib/utils/files";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
 
@@ -81,11 +87,19 @@ function profileJsonPayload(raw: string): { summary: string; pretty: string } {
   };
 }
 
+interface StepTrace {
+  step: number;
+  label: string;
+  summary: string;
+  content: string;
+}
+
 export function WorkflowMacroRunnerModal({
   open,
   initialMacroId,
   onClose,
 }: WorkflowMacroRunnerModalProps) {
+  const { ensureWorkspaceAccess, authorizedFetch, user } = useAuth();
   const [selectedId, setSelectedId] = React.useState<WorkflowMacro["id"]>(
     initialMacroId ?? WORKFLOW_MACROS[0]!.id,
   );
@@ -96,11 +110,15 @@ export function WorkflowMacroRunnerModal({
   } | null>(null);
   const [activeStep, setActiveStep] = React.useState<number>(-1);
   const [stepNote, setStepNote] = React.useState<string | null>(null);
+  const [stepTraces, setStepTraces] = React.useState<StepTrace[]>([]);
+  const [showSteps, setShowSteps] = React.useState(false);
   const [running, setRunning] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [output, setOutput] = React.useState<string | null>(null);
   const [outputTitle, setOutputTitle] = React.useState<string>("");
   const [copied, setCopied] = React.useState(false);
+  const [savingDrive, setSavingDrive] = React.useState(false);
+  const [gmailDraft, setGmailDraft] = React.useState<GmailSendDraft | null>(null);
 
   const [calendarPickerOpen, setCalendarPickerOpen] = React.useState(false);
   const [docsExportOpen, setDocsExportOpen] = React.useState(false);
@@ -118,6 +136,8 @@ export function WorkflowMacroRunnerModal({
     setCalendarContext(null);
     setActiveStep(-1);
     setStepNote(null);
+    setStepTraces([]);
+    setShowSteps(false);
     setError(null);
     setOutput(null);
     setCopied(false);
@@ -126,13 +146,20 @@ export function WorkflowMacroRunnerModal({
   React.useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !running && !calendarPickerOpen && !docsExportOpen && !calendarExportOpen) {
+      if (
+        event.key === "Escape" &&
+        !running &&
+        !calendarPickerOpen &&
+        !docsExportOpen &&
+        !calendarExportOpen &&
+        !gmailDraft
+      ) {
         onClose();
       }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, running, calendarPickerOpen, docsExportOpen, calendarExportOpen, onClose]);
+  }, [open, running, calendarPickerOpen, docsExportOpen, calendarExportOpen, gmailDraft, onClose]);
 
   if (!open) return null;
 
@@ -143,6 +170,8 @@ export function WorkflowMacroRunnerModal({
     setCalendarContext(null);
     setActiveStep(-1);
     setStepNote(null);
+    setStepTraces([]);
+    setShowSteps(false);
     setError(null);
     setOutput(null);
   };
@@ -154,12 +183,14 @@ export function WorkflowMacroRunnerModal({
     setRunning(true);
     setError(null);
     setOutput(null);
+    setStepTraces([]);
     setActiveStep(0);
     setStepNote(null);
 
     try {
       let preparedPrompt = "";
       let resolvedTitle = macro.defaultOutputTitle;
+      let step1Summary = "";
 
       if (macro.inputKind === "url") {
         const rawUrl = inputValue.trim();
@@ -182,7 +213,7 @@ export function WorkflowMacroRunnerModal({
             (data && "error" in data && data.error) || "Could not read that webpage.",
           );
         }
-        setStepNote(`Extracted ${data.charCount.toLocaleString()} characters from "${data.title}"`);
+        step1Summary = `Extracted ${data.charCount.toLocaleString()} characters from "${data.title}"`;
         resolvedTitle = `Brief — ${data.title}`.slice(0, 120);
         preparedPrompt = `Webpage Title: ${data.title}\nURL: ${data.url}\n\nExtracted Content:\n${data.text}`;
       } else if (macro.inputKind === "text") {
@@ -190,11 +221,10 @@ export function WorkflowMacroRunnerModal({
           throw new Error("Paste at least a few lines of rough notes to organize.");
         }
         const cleaned = cleanLocalNotes(inputValue);
-        setStepNote(
+        step1Summary =
           cleaned.removedLines > 0
-            ? `Normalized notes locally and removed ${cleaned.removedLines} duplicate line${cleaned.removedLines === 1 ? "" : "s"}`
-            : "Normalized whitespace and structure locally",
-        );
+            ? `Normalized notes and removed ${cleaned.removedLines} duplicate line${cleaned.removedLines === 1 ? "" : "s"}`
+            : "Normalized whitespace and structure locally";
         preparedPrompt = `Cleaned Notes:\n${cleaned.text}`;
       } else if (macro.inputKind === "json") {
         if (!inputValue.trim()) {
@@ -206,17 +236,15 @@ export function WorkflowMacroRunnerModal({
         } catch {
           throw new Error("That input is not valid JSON. Check brackets, quotes, and commas.");
         }
-        setStepNote(profiled.summary);
+        step1Summary = profiled.summary;
         preparedPrompt = `JSON Profile: ${profiled.summary}\n\nFormatted JSON Data:\n${profiled.pretty}`;
       } else if (macro.inputKind === "calendar") {
         if (!calendarContext && inputValue.trim().length < 5) {
           throw new Error("Pick an upcoming Google Calendar event or enter meeting details below.");
         }
-        setStepNote(
-          calendarContext
-            ? `Loaded "${calendarContext.name}" from Google Calendar`
-            : "Prepared manual meeting context",
-        );
+        step1Summary = calendarContext
+          ? `Loaded "${calendarContext.name}" from Google Calendar`
+          : "Prepared manual meeting context";
         resolvedTitle = calendarContext
           ? `Prep — ${calendarContext.name}`.slice(0, 120)
           : macro.defaultOutputTitle;
@@ -228,17 +256,58 @@ export function WorkflowMacroRunnerModal({
           .join("\n\n");
       }
 
+      setStepNote(step1Summary);
+      setStepTraces([
+        {
+          step: 1,
+          label: macro.steps[0] ?? "Step 1",
+          summary: step1Summary,
+          content: preparedPrompt.slice(0, 3_500),
+        },
+      ]);
+
+      // Step 2: Primary Gemini structured analysis / extraction
       setActiveStep(1);
-      const chatResult = await runChat({
+      setStepNote("Running Step 2: Gemini extraction & synthesis…");
+      const stageTwoResult = await runChat({
         task: macro.aiTask,
-        prompt: preparedPrompt.slice(0, 28_000),
+        prompt: preparedPrompt.slice(0, 26_000),
         options: { format: "markdown" },
         extraInstructions: macro.systemInstruction,
       });
 
+      setStepTraces((prev) => [
+        ...prev,
+        {
+          step: 2,
+          label: macro.steps[1] ?? "Step 2",
+          summary: `Synthesized ${stageTwoResult.output.length.toLocaleString()} characters`,
+          content: stageTwoResult.output,
+        },
+      ]);
+
+      // Step 3: Chained refinement pass consuming Step 1 facts + Step 2 synthesis
       setActiveStep(2);
+      setStepNote("Running Step 3: Compiling final polished output…");
+      const stageThreeResult = await runChat({
+        task: "rewriter",
+        prompt: `Context Title: ${resolvedTitle}\n\nPipeline Step 1 Summary:\n${step1Summary}\n\nPipeline Step 2 Draft & Extracted Points:\n${stageTwoResult.output.slice(0, 22_000)}`,
+        options: { format: "markdown" },
+        extraInstructions: macro.refineInstruction,
+      });
+
+      setStepTraces((prev) => [
+        ...prev,
+        {
+          step: 3,
+          label: macro.steps[2] ?? "Step 3",
+          summary: `Completed final deliverable (${stageThreeResult.output.length.toLocaleString()} chars)`,
+          content: stageThreeResult.output,
+        },
+      ]);
+      setStepNote("All 3 workflow steps completed");
       setOutputTitle(resolvedTitle);
-      setOutput(chatResult.output);
+      setOutput(stageThreeResult.output);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Workflow macro failed. Try again.");
       setActiveStep(-1);
@@ -257,6 +326,58 @@ export function WorkflowMacroRunnerModal({
     } catch {
       toast.error("Could not copy to clipboard");
     }
+  };
+
+  const handleSaveToDrive = async () => {
+    if (!output || savingDrive) return;
+    setSavingDrive(true);
+    try {
+      const token = await ensureWorkspaceAccess();
+      if (!token) {
+        toast.info("Connect Google to upload workflow outputs to Drive.");
+        return;
+      }
+      const fileName = `${sanitizeFilename(outputTitle || macro.defaultOutputTitle) || "workflow-output"}.md`;
+      const file = new File([output], fileName, { type: "text/markdown;charset=utf-8" });
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const res = await authorizedFetch("/api/drive", {
+        method: "POST",
+        body: formData,
+        headers: { Authorization: `Bearer ${token}` },
+        invalidateOnForbidden: true,
+        serviceLabel: "Google Drive",
+      });
+      const data = (await res.json().catch(() => null)) as {
+        file?: { name?: string };
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        toast.error("Drive upload failed", data?.error ?? "Could not upload to Google Drive.");
+        return;
+      }
+      toast.success("Saved to Google Drive", `${data?.file?.name ?? fileName} added to My Drive.`);
+    } catch {
+      toast.error("Drive upload failed", "Could not save workflow output to Google Drive.");
+    } finally {
+      setSavingDrive(false);
+    }
+  };
+
+  const handleOpenGmail = () => {
+    if (!output) return;
+    const fileName = `${sanitizeFilename(outputTitle || macro.defaultOutputTitle) || "workflow-output"}.md`;
+    const file = new File([output], fileName, { type: "text/markdown;charset=utf-8" });
+    setGmailDraft({
+      to: user?.email ?? "",
+      subject: outputTitle || macro.defaultOutputTitle,
+      body: output,
+      files: [file],
+      heading: "Send workflow output via Gmail",
+      description: "Send this brief directly or edit the email below before sending.",
+    });
   };
 
   return (
@@ -475,11 +596,32 @@ export function WorkflowMacroRunnerModal({
                     </button>
                     <button
                       type="button"
+                      disabled={savingDrive}
+                      onClick={() => void handleSaveToDrive()}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-ink)] hover:border-brand-500 disabled:opacity-50"
+                    >
+                      {savingDrive ? (
+                        <Loader2 className="size-3.5 animate-spin text-brand-500" aria-hidden="true" />
+                      ) : (
+                        <HardDrive className="size-3.5 text-brand-500" aria-hidden="true" />
+                      )}
+                      <span>Save to Drive</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleOpenGmail}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-ink)] hover:border-brand-500"
+                    >
+                      <Mail className="size-3.5 text-brand-500" aria-hidden="true" />
+                      <span>Gmail</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setDocsExportOpen(true)}
                       className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-ink)] hover:border-brand-500"
                     >
                       <FileText className="size-3.5 text-brand-500" aria-hidden="true" />
-                      <span>Save to Docs</span>
+                      <span>Docs</span>
                     </button>
                     <button
                       type="button"
@@ -487,13 +629,51 @@ export function WorkflowMacroRunnerModal({
                       className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[12px] font-medium text-[var(--text-ink)] hover:border-brand-500"
                     >
                       <CalendarPlus className="size-3.5 text-brand-500" aria-hidden="true" />
-                      <span>Add to Calendar</span>
+                      <span>Calendar</span>
                     </button>
                   </div>
                 </div>
                 <div className="max-h-64 overflow-y-auto rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-3.5 text-[13px] leading-relaxed whitespace-pre-wrap text-[var(--text-ink)]">
                   {output}
                 </div>
+
+                {stepTraces.length > 0 ? (
+                  <div className="border-t border-[var(--surface-line)] pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowSteps((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--text-muted)] hover:text-[var(--text-ink)]"
+                    >
+                      <ChevronDown
+                        className={cn("size-3.5 transition-transform", showSteps && "rotate-180")}
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {showSteps ? "Hide" : "Inspect"} intermediate step outputs ({stepTraces.length})
+                      </span>
+                    </button>
+                    {showSteps ? (
+                      <div className="mt-2 space-y-2">
+                        {stepTraces.map((trace) => (
+                          <div
+                            key={trace.step}
+                            className="rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-2.5"
+                          >
+                            <p className="text-[11.5px] font-semibold text-[var(--text-ink)]">
+                              Step {trace.step}: {trace.label}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                              {trace.summary}
+                            </p>
+                            <pre className="mt-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
+                              {trace.content}
+                            </pre>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -518,6 +698,12 @@ export function WorkflowMacroRunnerModal({
         onClose={() => setCalendarExportOpen(false)}
         defaultTitle={outputTitle || macro.defaultOutputTitle}
         defaultDescription={output ?? ""}
+      />
+
+      <GmailSendDialog
+        open={Boolean(gmailDraft)}
+        draft={gmailDraft}
+        onClose={() => setGmailDraft(null)}
       />
     </>
   );

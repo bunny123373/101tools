@@ -3,9 +3,12 @@ import { Suspense } from "react";
 import { Breadcrumb } from "@/components/ui/breadcrumb";
 import { ToolsBrowser } from "@/components/tools/ToolsBrowser";
 import { CATEGORIES, PLATFORM_STATS, TOOLS, TOOL_COUNT } from "@/lib/tools/registry";
+import { getResolvedStatusMap } from "@/lib/tools/runtime";
 import { clampDescription } from "@/lib/seo";
 import { JsonLd } from "@/components/layout/JsonLd";
 import { SITE } from "@/lib/site";
+
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: `All ${TOOL_COUNT} Free Online Tools`,
@@ -24,6 +27,7 @@ export const metadata: Metadata = {
 };
 
 export default function ToolsPage() {
+  const statusMap = getResolvedStatusMap(TOOLS);
   return (
     <div className="mx-auto max-w-[1400px] px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
       <JsonLd data={breadcrumbJsonLdForTools()} />
@@ -57,7 +61,7 @@ export default function ToolsPage() {
           </div>
         }
       >
-        <ToolsBrowser tools={TOOLS} />
+        <ToolsBrowser tools={TOOLS} statusMap={statusMap} />
       </Suspense>
     </div>
   );

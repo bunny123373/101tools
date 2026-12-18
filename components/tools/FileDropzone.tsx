@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { FileText, GripVertical, Plus, UploadCloud, X } from "lucide-react";
+import { FileText, GripVertical, HardDrive, Plus, UploadCloud, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import {
   buildAccept,
@@ -11,6 +11,7 @@ import {
 import { formatBytes } from "@/lib/utils/format";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
+import { GoogleDrivePickerDialog } from "@/components/drive/GoogleDrivePickerDialog";
 import { toast } from "@/lib/utils/toast";
 import { ToolEmptyState } from "./states";
 
@@ -142,6 +143,8 @@ export interface FileDropzoneProps {
   children?: React.ReactNode;
   /** Per-file metadata resolver, e.g. page count for PDFs. */
   renderMeta?: (file: File, index: number) => React.ReactNode;
+  /** Show "Import from Google Drive" trigger alongside local file picker. */
+  allowDriveImport?: boolean;
 }
 
 const MB = 1024 * 1024;
@@ -171,9 +174,11 @@ export function FileDropzone({
   className,
   children,
   renderMeta,
+  allowDriveImport = true,
 }: FileDropzoneProps) {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = React.useState(false);
+  const [driveOpen, setDriveOpen] = React.useState(false);
   const dragDepth = React.useRef(0);
   const [dragIndex, setDragIndex] = React.useState<number | null>(null);
 
@@ -237,6 +242,18 @@ export function FileDropzone({
             <Plus className="size-4" aria-hidden="true" />
             Add {multiple ? "files" : "file"}
           </Button>
+          {allowDriveImport ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setDriveOpen(true)}
+              disabled={disabled}
+            >
+              <HardDrive className="size-3.5 text-brand-500" aria-hidden="true" />
+              From Drive
+            </Button>
+          ) : null}
           {hasFiles && onClear ? (
             <Button variant="ghost" size="sm" onClick={onClear} disabled={disabled}>
               Clear all
@@ -270,6 +287,16 @@ export function FileDropzone({
         ) : null}
 
         {children}
+
+        {allowDriveImport ? (
+          <GoogleDrivePickerDialog
+            open={driveOpen}
+            mode="file"
+            fileCategory={category}
+            onClose={() => setDriveOpen(false)}
+            onSelectBrowserFile={(file) => handleFiles([file])}
+          />
+        ) : null}
       </div>
     );
   }
@@ -359,6 +386,24 @@ export function FileDropzone({
         {hint ? <p className="max-w-sm text-[11px] text-[var(--text-muted)]">{hint}</p> : null}
       </div>
 
+      {allowDriveImport ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)]/70 px-3.5 py-2">
+          <span className="text-[12px] text-[var(--text-muted)]">
+            Need a file from cloud storage?
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={disabled}
+            onClick={() => setDriveOpen(true)}
+          >
+            <HardDrive className="size-3.5 text-brand-500" aria-hidden="true" />
+            Import from Google Drive
+          </Button>
+        </div>
+      ) : null}
+
       {hasFiles ? (
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-3">
@@ -395,6 +440,16 @@ export function FileDropzone({
       ) : null}
 
       {children}
+
+      {allowDriveImport ? (
+        <GoogleDrivePickerDialog
+          open={driveOpen}
+          mode="file"
+          fileCategory={category}
+          onClose={() => setDriveOpen(false)}
+          onSelectBrowserFile={(file) => handleFiles([file])}
+        />
+      ) : null}
     </div>
   );
 }

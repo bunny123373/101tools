@@ -236,7 +236,7 @@ export function Switch({ label, ...props }: CheckboxProps) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Slider (native range)                                              */
+/*  Slider (accessible range bar with filled rail & tactile thumb)     */
 /* ------------------------------------------------------------------ */
 
 export interface SliderProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> {
@@ -244,34 +244,139 @@ export interface SliderProps extends Omit<React.InputHTMLAttributes<HTMLInputEle
   min?: number;
   max?: number;
   step?: number;
+  /** Optional value formatter for the active-drag readout bubble & bounds. */
+  formatValue?: (value: number) => string;
+  /** Show min / max bound labels beneath the bar. */
+  showBounds?: boolean;
+}
+
+function formatSliderNumber(value: number, step: number): string {
+  if (Number.isInteger(step) && Number.isInteger(value)) {
+    return String(value);
+  }
+  const decimals = Math.min(3, Math.max(0, (String(step).split(".")[1] ?? "").length));
+  return value.toFixed(decimals);
 }
 
 export const Slider = React.forwardRef<HTMLInputElement, SliderProps>(function Slider(
-  { className, ...props },
+  {
+    className,
+    value,
+    min = 0,
+    max = 100,
+    step = 1,
+    disabled,
+    formatValue,
+    showBounds = false,
+    onPointerDown,
+    onPointerUp,
+    onPointerCancel,
+    onBlur,
+    ...props
+  },
   ref,
 ) {
+  const [dragging, setDragging] = React.useState(false);
+
+  const safeMax = max > min ? max : min + 1;
+  const clamped = Math.min(safeMax, Math.max(min, Number.isFinite(value) ? value : min));
+  const ratio = (clamped - min) / (safeMax - min);
+  const pct = ratio * 100;
+  // Keeps the 20px thumb flush inside [0%, 100%] with zero horizontal overflow.
+  const thumbLeft = `calc(${pct}% + ${10 - ratio * 20}px)`;
+  const chipLeft = `${Math.min(92, Math.max(8, pct))}%`;
+  const displayValue = formatValue ? formatValue(clamped) : formatSliderNumber(clamped, step);
+
   return (
-    <input
-      ref={ref}
-      type="range"
-      className={cn(
-        "h-6 w-full cursor-pointer appearance-none bg-transparent",
-        "accent-brand-500",
-        "[&::-webkit-slider-runnable-track]:h-1.5 [&::-webkit-slider-runnable-track]:rounded-full",
-        "[&::-webkit-slider-runnable-track]:bg-[var(--surface-line-strong)]",
-        "[&::-webkit-slider-thumb]:-mt-[7px] [&::-webkit-slider-thumb]:size-5",
-        "[&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full",
-        "[&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-brand-500",
-        "[&::-webkit-slider-thumb]:bg-[var(--surface-card)]",
-        "[&::-webkit-slider-thumb]:shadow-[0_1px_6px_rgba(0,0,0,0.5)]",
-        "[&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:rounded-full",
-        "[&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-brand-500",
-        "[&::-moz-range-thumb]:bg-[var(--surface-card)]",
-        "disabled:cursor-not-allowed disabled:opacity-50",
-        className,
-      )}
-      {...props}
-    />
+    <div className={cn("flex w-full flex-col gap-1", className)}>
+      <div
+        className={cn(
+          "group/slider relative flex h-8 w-full items-center select-none",
+          disabled && "opacity-50",
+        )}
+      >
+        {/* Visual rail + compositor-only progress fill */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none relative h-2 w-full overflow-hidden rounded-full bg-[var(--surface-line-strong)] shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)]"
+        >
+          <div
+            className="absolute inset-0 rounded-full bg-gradient-to-r from-brand-600 to-brand-500 transition-transform duration-75 ease-out will-change-transform"
+            style={{ transform: `scaleX(${ratio})`, transformOrigin: "left" }}
+          />
+        </div>
+
+        {/* Native accessible range input spanning the entire hit target */}
+        <input
+          ref={ref}
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          disabled={disabled}
+          onPointerDown={(event) => {
+            if (!disabled) setDragging(true);
+            onPointerDown?.(event);
+          }}
+          onPointerUp={(event) => {
+            setDragging(false);
+            onPointerUp?.(event);
+          }}
+          onPointerCancel={(event) => {
+            setDragging(false);
+            onPointerCancel?.(event);
+          }}
+          onBlur={(event) => {
+            setDragging(false);
+            onBlur?.(event);
+          }}
+          className={cn(
+            "peer absolute inset-0 z-10 h-full w-full touch-none appearance-none opacity-0",
+            disabled ? "cursor-not-allowed" : "cursor-pointer",
+          )}
+          {...props}
+        />
+
+        {/* Custom precision thumb */}
+        <span
+          aria-hidden="true"
+          style={{ left: thumbLeft }}
+          className={cn(
+            "pointer-events-none absolute top-1/2 grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full",
+            "border-2 border-brand-500 bg-[var(--surface-card)] shadow-[0_2px_8px_rgba(0,0,0,0.5)]",
+            "transition-transform duration-150 ease-[var(--ease-out-soft)]",
+            !disabled &&
+              "group-hover/slider:scale-105 group-hover/slider:ring-4 group-hover/slider:ring-brand-500/20",
+            "peer-focus-visible:scale-105 peer-focus-visible:ring-4 peer-focus-visible:ring-brand-500/35",
+            dragging && "scale-110 ring-4 ring-brand-500/30",
+          )}
+        >
+          <span className="size-1.5 rounded-full bg-brand-500" />
+        </span>
+
+        {/* Live value readout while actively dragging */}
+        {dragging && !disabled ? (
+          <span
+            aria-hidden="true"
+            style={{ left: chipLeft }}
+            className="pointer-events-none absolute -top-7 z-20 -translate-x-1/2 whitespace-nowrap rounded-md border border-[var(--surface-line-strong)] bg-[var(--surface-card)] px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[var(--text-ink)] shadow-lg"
+          >
+            {displayValue}
+          </span>
+        ) : null}
+      </div>
+
+      {showBounds ? (
+        <div
+          aria-hidden="true"
+          className="flex items-center justify-between font-mono text-[11px] tabular-nums text-[var(--text-muted)]"
+        >
+          <span>{formatValue ? formatValue(min) : formatSliderNumber(min, step)}</span>
+          <span>{formatValue ? formatValue(safeMax) : formatSliderNumber(safeMax, step)}</span>
+        </div>
+      ) : null}
+    </div>
   );
 });
 

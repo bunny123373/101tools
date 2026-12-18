@@ -26,7 +26,11 @@ import {
   providerFeatures,
   resolveProvider,
 } from "@/lib/ai/provider";
-import { GEMINI_ASSISTANT_MODEL, isGeminiConfigured } from "@/lib/ai/gemini-stream";
+import {
+  GEMINI_ASSISTANT_MODEL,
+  GEMINI_IMAGE_MODEL,
+  isGeminiConfigured,
+} from "@/lib/ai/gemini-stream";
 import { NO_STORE, guardRateLimit } from "../lib/http";
 
 export const dynamic = "force-dynamic";
@@ -37,21 +41,13 @@ export async function GET(request: Request): Promise<Response> {
     const limited = guardRateLimit(request, "status");
     if (limited) return limited;
 
-    if (!isAiConfigured()) {
-      if (isGeminiConfigured()) {
-        return Response.json(
-          {
-            configured: true,
-            provider: "Gemini",
-            model: GEMINI_ASSISTANT_MODEL,
-            imageModel: null,
-            editModel: null,
-            features: { chat: true, image: false, edit: false, vision: true },
-          },
-          { status: 200, headers: NO_STORE },
-        );
-      }
+    const hasGemini = isGeminiConfigured();
+    const hasCustom = isAiConfigured();
+    const hasTranscription = Boolean(
+      hasGemini || (process.env.TRANSCRIPTION_API_URL && process.env.TRANSCRIPTION_API_KEY),
+    );
 
+    if (!hasGemini && !hasCustom) {
       return Response.json(
         {
           configured: false,
@@ -59,7 +55,29 @@ export async function GET(request: Request): Promise<Response> {
           model: null,
           imageModel: null,
           editModel: null,
+          transcription: hasTranscription,
           features: { chat: false, image: false, edit: false, vision: false },
+        },
+        { status: 200, headers: NO_STORE },
+      );
+    }
+
+    if (hasGemini) {
+      const customConfig = hasCustom ? getAiConfig() : null;
+      return Response.json(
+        {
+          configured: true,
+          provider: "Gemini",
+          model: GEMINI_ASSISTANT_MODEL,
+          imageModel: customConfig?.imageModel ?? GEMINI_IMAGE_MODEL,
+          editModel: customConfig?.editModel ?? GEMINI_IMAGE_MODEL,
+          transcription: true,
+          features: {
+            chat: true,
+            image: true,
+            edit: true,
+            vision: true,
+          },
         },
         { status: 200, headers: NO_STORE },
       );

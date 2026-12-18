@@ -28,6 +28,7 @@ import { ToolShell, PrivacyNote } from "@/components/tools/ToolShell";
 import { FileDropzone } from "@/components/tools/FileDropzone";
 import { ImagePreview } from "@/components/tools/FilePreview";
 import { CopyButton, DownloadButton } from "@/components/tools/DownloadButton";
+import { ToolPresetsBar } from "@/components/tools/ToolPresetsBar";
 import { Notice, ToolEmptyState, ToolError } from "@/components/tools/states";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/form";
@@ -284,6 +285,13 @@ export default function AiImageWorkspace(props: AiImageWorkspaceProps) {
                   />
                 )}
               </Field>
+
+              <ToolPresetsBar<AiControlValues>
+                toolId={tool.id}
+                currentValues={values}
+                onApply={(preset) => setValues({ ...defaultControlValues(controls), ...preset })}
+                disabled={disabled}
+              />
 
               <AiControls controls={controls} values={values} onChange={setValues} disabled={disabled} />
 

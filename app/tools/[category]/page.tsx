@@ -7,9 +7,12 @@ import { ToolCard } from "@/components/tools/ToolCard";
 import { ToolsBrowser } from "@/components/tools/ToolsBrowser";
 import { JsonLd } from "@/components/layout/JsonLd";
 import { CATEGORY_MAP, CATEGORY_ORDER, getToolsByCategory } from "@/lib/tools/registry";
+import { getResolvedStatusMap } from "@/lib/tools/runtime";
 import { categoryJsonLd, getCategoryMetadata } from "@/lib/seo";
 import { SITE } from "@/lib/site";
 import type { ToolCategory } from "@/lib/tools/types";
+
+export const revalidate = 3600;
 
 /** Only 7 known categories — everything else is a 404. */
 export function generateStaticParams() {
@@ -47,6 +50,7 @@ export default async function CategoryPage({
 
   const category = CATEGORY_MAP[slug];
   const tools = getToolsByCategory(slug);
+  const statusMap = getResolvedStatusMap(tools);
   const popular = tools.filter((tool) => tool.popular);
   const rest = tools.filter((tool) => !tool.popular);
 
@@ -84,7 +88,7 @@ export default async function CategoryPage({
           </h2>
           <div className="stagger-grid grid-auto-fill-tools grid gap-3">
             {popular.map((tool) => (
-              <ToolCard key={tool.id} tool={tool} />
+              <ToolCard key={tool.id} tool={tool} status={statusMap[tool.id]} />
             ))}
           </div>
           {rest.length > 0 ? (
@@ -93,14 +97,14 @@ export default async function CategoryPage({
                 All {category.navLabel.toLowerCase()} tools ({rest.length})
               </h2>
               <Suspense fallback={null}>
-                <ToolsBrowser tools={rest} lockedCategory={slug} />
+                <ToolsBrowser tools={rest} lockedCategory={slug} statusMap={statusMap} />
               </Suspense>
             </>
           ) : null}
         </section>
       ) : (
         <Suspense fallback={null}>
-          <ToolsBrowser tools={tools} lockedCategory={slug} />
+          <ToolsBrowser tools={tools} lockedCategory={slug} statusMap={statusMap} />
         </Suspense>
       )}
     </div>

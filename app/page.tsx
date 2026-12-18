@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CATEGORIES, TOOL_COUNT, getNewTools, getPopularTools } from "@/lib/tools/registry";
+import { getResolvedStatusMap } from "@/lib/tools/runtime";
 import { SITE } from "@/lib/site";
 import { organizationJsonLd, websiteJsonLd } from "@/lib/seo";
 import { Hero } from "@/components/home/Hero";
@@ -20,6 +21,7 @@ export const revalidate = 3600;
 export default function HomePage() {
   const popular = getPopularTools(8);
   const newest = getNewTools(6);
+  const statusMap = getResolvedStatusMap([...popular, ...newest]);
 
   return (
     <>
@@ -40,7 +42,7 @@ export default function HomePage() {
         >
           <div className="stagger-grid grid-auto-fill-tools grid gap-3">
             {popular.map((tool) => (
-              <ToolCard key={tool.id} tool={tool} />
+              <ToolCard key={tool.id} tool={tool} status={statusMap[tool.id]} />
             ))}
           </div>
         </Section>
@@ -55,7 +57,7 @@ export default function HomePage() {
         >
           <div className="stagger-grid grid-auto-fill-tools grid gap-3">
             {newest.map((tool) => (
-              <ToolCard key={tool.id} tool={tool} variant="dense" />
+              <ToolCard key={tool.id} tool={tool} status={statusMap[tool.id]} variant="dense" />
             ))}
           </div>
         </Section>

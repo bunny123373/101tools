@@ -67,6 +67,7 @@ export interface WorkflowMacro {
   steps: readonly string[];
   aiTask: "summarizer" | "text-generator" | "rewriter";
   systemInstruction: string;
+  refineInstruction: string;
   defaultOutputTitle: string;
 }
 
@@ -149,66 +150,74 @@ export const WORKFLOW_MACROS: readonly WorkflowMacro[] = [
     inputPlaceholder: "https://example.com/article",
     steps: [
       "Fetch & extract readable webpage text",
-      "Synthesize structured brief with Gemini",
-      "Copy, download, or export to Google Docs",
+      "Synthesize key findings & data points",
+      "Compile executive brief & action steps",
     ],
     aiTask: "summarizer",
     systemInstruction:
-      "Create a clear, publication-ready research brief in Markdown with `# Title`, an Executive Summary, Key Findings (bulleted), Notable Data or Quotes, and Recommended Next Steps.",
+      "Analyze this extracted webpage text and extract structured facts, core claims, numbers/metrics, and key takeaways in clean bullet points.",
+    refineInstruction:
+      "Transform these structured findings into a polished, publication-ready brief in Markdown with `# Title`, Executive Summary, Key Findings, Notable Data & Evidence, and Recommended Next Steps.",
     defaultOutputTitle: "Webpage Research Brief",
   },
   {
     id: "notes-to-action-plan",
     name: "Notes to Action Plan & Calendar",
     description:
-      "Clean rough meeting notes, extract owners and next steps, and schedule the follow-up straight onto your Google Calendar.",
+      "Clean rough meeting notes, structure owners and milestones, and produce a calendar-ready follow-up plan.",
     inputKind: "text",
     inputLabel: "Raw meeting notes or rough thoughts",
     inputPlaceholder: "Paste messy notes, bullet fragments, or transcript excerpts…",
     steps: [
-      "Normalize whitespace & deduplicate lines locally",
-      "Extract priorities, owners, and timeline with Gemini",
-      "Save to Google Docs or schedule in Google Calendar",
+      "Normalize & deduplicate notes locally",
+      "Extract decisions, owners & blockers",
+      "Format prioritized plan & follow-up schedule",
     ],
     aiTask: "text-generator",
     systemInstruction:
-      "Turn these rough notes into a crisp Action Plan with `# Meeting Action Plan`, Key Decisions, Action Items (Owner / Task / Suggested Timing), and Open Questions.",
+      "Parse these cleaned notes into raw decisions, named action items, unresolved blockers, and suggested deadlines.",
+    refineInstruction:
+      "Refine these extracted items into an executive `# Meeting Action Plan` with Summary, Priority Action Items (table or bulleted with Owner / Deadline), Open Questions, and Suggested Next Calendar Check-in.",
     defaultOutputTitle: "Meeting Action Plan",
   },
   {
     id: "json-to-report",
     name: "JSON Data to Executive Report",
     description:
-      "Validate and profile a JSON payload locally (record count, keys, nesting), then generate a clear stakeholder summary.",
+      "Validate and profile a JSON payload locally, analyze trends and anomalies, and format an executive report.",
     inputKind: "json",
     inputLabel: "JSON payload",
     inputPlaceholder: '[{"region": "North", "revenue": 42500, "growth": 0.18}]',
     steps: [
       "Validate & profile JSON structure locally",
-      "Generate narrative insights & highlights with Gemini",
-      "Copy or export formatted report to Google Docs",
+      "Identify trends, metrics & outliers",
+      "Format stakeholder report with tables",
     ],
     aiTask: "text-generator",
     systemInstruction:
-      "Write a concise stakeholder report summarizing this JSON dataset. Include `# Data Report`, Key Metrics & Patterns, Anomalies or Risks, and Recommendations. Use Markdown tables when helpful.",
+      "Analyze the statistical patterns, notable totals/averages, field distributions, and outliers inside this JSON dataset.",
+    refineInstruction:
+      "Turn this analysis into a concise stakeholder report in Markdown with `# Data Report`, Executive Summary, Key Metrics Table, Anomalies & Risks, and Next Steps.",
     defaultOutputTitle: "JSON Data Report",
   },
   {
     id: "meeting-prep-brief",
     name: "Meeting Prep from Calendar & Notes",
     description:
-      "Pull your next upcoming Google Calendar event (or enter details manually) and generate a focused agenda, talking points, and prep checklist.",
+      "Pull your next Google Calendar event, identify key goals and open risks, and compile a time-blocked prep agenda.",
     inputKind: "calendar",
     inputLabel: "Additional context or goals (optional)",
     inputPlaceholder: "Add extra context, questions to ask, or decisions you want from this meeting…",
     steps: [
-      "Load upcoming Google Calendar event context",
-      "Draft structured agenda & prep checklist with Gemini",
-      "Save brief to Google Docs or add follow-up event",
+      "Load Google Calendar event & goals",
+      "Analyze stakeholder goals & open topics",
+      "Draft time-blocked agenda & prep checklist",
     ],
     aiTask: "text-generator",
     systemInstruction:
-      "Prepare a crisp pre-meeting brief with `# Meeting Prep Brief`, Objective, Suggested Agenda (with time blocks), Key Talking Points & Questions, and Pre-Read Checklist.",
+      "Identify the core meeting objective, key attendee priorities, potential risks or blind spots, and critical questions that need answers.",
+    refineInstruction:
+      "Synthesize this analysis into a crisp `# Meeting Prep Brief` with Meeting Objective, Time-Blocked Agenda, Key Talking Points & Questions, and Pre-Read Checklist.",
     defaultOutputTitle: "Meeting Prep Brief",
   },
 ] as const;

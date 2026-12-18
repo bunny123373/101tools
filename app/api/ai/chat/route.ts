@@ -19,6 +19,7 @@
  */
 
 import { AiError, isAiConfigured, resolveProvider } from "@/lib/ai/provider";
+import { isGeminiConfigured, runGeminiText } from "@/lib/ai/gemini-stream";
 import { chatRequestSchema, type AiTextTask } from "@/lib/ai/schemas";
 import { TEXT_SYSTEM_PROMPTS, buildTextUserMessage } from "@/lib/ai/prompt";
 import { NO_STORE, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
@@ -33,17 +34,45 @@ export async function POST(request: Request): Promise<Response> {
 
     const body = await readJsonBody(request, chatRequestSchema);
 
-    if (!isAiConfigured()) {
+    const hasGemini = isGeminiConfigured();
+    const hasCustomProvider = isAiConfigured();
+
+    if (!hasGemini && !hasCustomProvider) {
       throw new AiError("not_configured", { detail: "no provider is configured" });
     }
 
     const task: AiTextTask = body.task;
+    const systemPrompt = [
+      TEXT_SYSTEM_PROMPTS[task],
+      body.system ? `Additional instructions from the user:\n${body.system}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    const userPrompt = buildTextUserMessage(task, body.prompt, body.options);
+
+    if (hasGemini) {
+      const result = await runGeminiText({
+        systemInstruction: systemPrompt,
+        prompt: userPrompt,
+      });
+
+      return Response.json(
+        {
+          ok: true as const,
+          output: result.text,
+          model: result.model,
+          ...(result.usage ? { usage: result.usage } : {}),
+        },
+        { status: 200, headers: NO_STORE },
+      );
+    }
+
     const provider = resolveProvider();
 
     const result = await provider.chat({
       system: TEXT_SYSTEM_PROMPTS[task],
       ...(body.system ? { extraSystem: `Additional instructions from the user:\n${body.system}` } : {}),
-      prompt: buildTextUserMessage(task, body.prompt, body.options),
+      prompt: userPrompt,
       // A little temperature is fine for prose, but a task that must stay
       // faithful to its input (translate, summarise) must not invent.
       temperature: temperatureForTask(task, body.options),

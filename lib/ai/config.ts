@@ -37,18 +37,20 @@ import "server-only";
 import {
   getAiConfig,
   getConfiguredProviderName,
+  isAiConfigured as isCustomAiConfigured,
   isLocalEndpoint,
   type ProviderConfig,
 } from "./provider";
+import { GEMINI_ASSISTANT_MODEL, isGeminiConfigured } from "./gemini-stream";
 
 export type { ProviderConfig };
 /** Re-exported so callers can narrow on the same type the provider uses. */
 export type AiConfig = ProviderConfig;
 export { isLocalEndpoint };
 
-/** True when an AI provider is available. Never reveals the credential. */
+/** True when an AI provider (Gemini or custom OpenAI-compatible) is available. Never reveals the credential. */
 export function isAiConfigured(): boolean {
-  return getAiConfig() !== null;
+  return isGeminiConfigured() || isCustomAiConfigured();
 }
 
 /**
@@ -69,14 +71,29 @@ export interface AiPublicStatus {
 }
 
 export function getAiPublicStatus(): AiPublicStatus {
-  const config = getAiConfig();
-  if (!config) {
+  const hasGemini = isGeminiConfigured();
+  const hasCustom = isCustomAiConfigured();
+
+  if (!hasGemini && !hasCustom) {
     return {
       configured: false,
       provider: null,
       model: null,
       imageModel: false,
       baseUrlHost: null,
+      localProvider: false,
+    };
+  }
+
+  const config = getAiConfig();
+
+  if (hasGemini) {
+    return {
+      configured: true,
+      provider: "Gemini",
+      model: GEMINI_ASSISTANT_MODEL,
+      imageModel: true,
+      baseUrlHost: "generativelanguage.googleapis.com",
       localProvider: false,
     };
   }

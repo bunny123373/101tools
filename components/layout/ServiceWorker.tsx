@@ -34,9 +34,11 @@ export function ServiceWorker() {
     }
 
     const register = () => {
-      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
-        // Offline support is a progressive enhancement; a failure is silent by design.
-      });
+      navigator.serviceWorker
+        .register("/sw.js", { scope: "/", updateViaCache: "none" })
+        .catch(() => {
+          // Offline support is a progressive enhancement; a failure is silent by design.
+        });
     };
 
     if (document.readyState === "complete") register();

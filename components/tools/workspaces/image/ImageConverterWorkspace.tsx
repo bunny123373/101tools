@@ -20,6 +20,7 @@ import { ToolShell } from "@/components/tools/ToolShell";
 import { BeforeAfter, SizeComparisonStats } from "@/components/tools/BeforeAfter";
 import { DownloadButton, DownloadGroup } from "@/components/tools/DownloadButton";
 import { ImagePreview } from "@/components/tools/FilePreview";
+import { ToolPresetsBar } from "@/components/tools/ToolPresetsBar";
 import { Notice } from "@/components/tools/states";
 import {
   FileStage,
@@ -60,6 +61,18 @@ interface ConvertOptions {
   quality: number;
   background: string;
 }
+
+interface ConverterPreset {
+  format: FormatValue;
+  quality: number;
+  background: string;
+}
+
+const CONVERTER_PRESETS = [
+  { id: "web-webp", label: "Modern WebP · 85%", values: { format: "webp" as const, quality: 85, background: "#ffffff" } },
+  { id: "photo-jpeg", label: "JPEG Photo · 90%", values: { format: "jpeg" as const, quality: 90, background: "#ffffff" } },
+  { id: "lossless-png", label: "Lossless PNG", values: { format: "png" as const, quality: 100, background: "#ffffff" } },
+] as const;
 
 /** Shared by this tool and the four focused single-format converters. */
 const convert: TransformFn<ConvertOptions> = async (files, options, report) => {
@@ -224,6 +237,17 @@ export default function ImageConverterWorkspace() {
         emptyDescription="Convert JPG, PNG, WebP, GIF, BMP or AVIF to JPEG, PNG or WebP. Everything happens in this tab."
         controls={
           <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+            <ToolPresetsBar<ConverterPreset>
+              toolId={TOOL.id}
+              builtin={CONVERTER_PRESETS}
+              currentValues={{ format, quality, background }}
+              onApply={(preset) => {
+                setFormat(preset.format);
+                setQuality(preset.quality);
+                setBackground(preset.background);
+              }}
+              disabled={isRunning}
+            />
             {/* A radiogroup carries its own accessible name, so it is labelled
                 with a span rather than a <label for>. */}
             <div className="flex flex-col gap-1.5">

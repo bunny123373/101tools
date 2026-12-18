@@ -178,9 +178,11 @@ export function ProcessingBadge({ mode }: { mode: ProcessingMode }) {
   );
 }
 
-/** Renders a beta / setup-required pill. Stable tools render nothing. */
-export function StatusBadge({ status }: { status: ToolStatus }) {
-  if (status === "stable") return null;
+/** Renders a Live / Beta / Setup required pill. */
+export function StatusBadge({ status, isLive = false }: { status: ToolStatus; isLive?: boolean }) {
+  if (status === "stable") {
+    return isLive ? <Badge tone="success">Live</Badge> : null;
+  }
   if (status === "beta") {
     return <Badge tone="warning">Beta</Badge>;
   }

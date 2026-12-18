@@ -19,6 +19,7 @@ import { SITE } from "@/lib/site";
 import { ToolShell } from "@/components/tools/ToolShell";
 import { BeforeAfter, SizeComparisonStats } from "@/components/tools/BeforeAfter";
 import { DownloadButton, DownloadGroup } from "@/components/tools/DownloadButton";
+import { ToolPresetsBar } from "@/components/tools/ToolPresetsBar";
 import { Notice } from "@/components/tools/states";
 import {
   FileStage,
@@ -64,6 +65,18 @@ interface CompressOptions {
   quality: number;
   encoders: Record<OutputMime, boolean>;
 }
+
+interface CompressorPreset {
+  choice: TargetChoice;
+  quality: number;
+}
+
+const COMPRESSOR_PRESETS = [
+  { id: "web-webp", label: "Web WebP · 75%", values: { choice: "webp", quality: 75 } },
+  { id: "hi-res", label: "High Quality · 88%", values: { choice: "auto", quality: 88 } },
+  { id: "tiny-jpeg", label: "Small JPEG · 55%", values: { choice: "jpeg", quality: 55 } },
+  { id: "lossless", label: "Lossless PNG", values: { choice: "png", quality: 100 } },
+] as const;
 
 /**
  * "Auto" means WebP when this browser can write it — the smallest option for the
@@ -235,6 +248,16 @@ export default function ImageCompressorWorkspace() {
         emptyDescription="Re-encode up to 20 images at a lower quality and see the real byte difference for every one."
         controls={
           <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+            <ToolPresetsBar<CompressorPreset>
+              toolId={TOOL.id}
+              builtin={COMPRESSOR_PRESETS}
+              currentValues={{ choice, quality }}
+              onApply={(preset) => {
+                setChoice(preset.choice);
+                setQuality(preset.quality);
+              }}
+              disabled={isRunning}
+            />
             <Field
               label={`Quality — ${quality}%`}
               hint="Lower is smaller. Below 60 artefacts become visible in smooth areas; above 90 you are mostly paying for a second generation of JPEG."

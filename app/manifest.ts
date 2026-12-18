@@ -43,6 +43,13 @@ export default function manifest(): MetadataRoute.Manifest {
       name: category.name,
       short_name: category.navLabel,
       url: category.route,
+      icons: [
+        {
+          src: "/icons/icon-192.png",
+          sizes: "192x192",
+          type: "image/png",
+        },
+      ],
     })),
   };
 }

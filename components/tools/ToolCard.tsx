@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { CATEGORY_MAP, type Tool } from "@/lib/tools/registry";
-import type { ToolCategory } from "@/lib/tools/types";
+import type { ToolCategory, ToolStatus } from "@/lib/tools/types";
 import { ToolIcon } from "@/components/tools/ToolIcon";
 import { Badge } from "@/components/ui/badge";
 import { FavoriteButton } from "@/components/user/FavoriteButton";
@@ -13,6 +13,7 @@ import { FavoriteButton } from "@/components/user/FavoriteButton";
 
 export interface ToolCardProps {
   tool: Tool;
+  status?: ToolStatus;
   className?: string;
   /** `grid` is the standard card; `dense` trims padding; `row` is the /tools list view. */
   variant?: "grid" | "dense" | "row";
@@ -22,9 +23,11 @@ export interface ToolCardProps {
  * The canonical tool card. Used on the homepage, /tools, category pages,
  * favourites, recents and related-tools — one component, so they all match.
  */
-export function ToolCard({ tool, className, variant = "grid" }: ToolCardProps) {
+export function ToolCard({ tool, status, className, variant = "grid" }: ToolCardProps) {
   const category = CATEGORY_MAP[tool.category];
   const row = variant === "row";
+  const effectiveStatus = status ?? tool.status;
+  const isLive = effectiveStatus === "stable" && tool.status === "setup-required";
 
   return (
     <div className={cn("group relative", className)}>
@@ -74,8 +77,9 @@ export function ToolCard({ tool, className, variant = "grid" }: ToolCardProps) {
             {row ? (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <Badge tone="outline">{category.navLabel}</Badge>
-                {tool.status === "beta" ? <Badge tone="warning">Beta</Badge> : null}
-                {tool.status === "setup-required" ? <Badge tone="warning">Setup</Badge> : null}
+                {effectiveStatus === "beta" ? <Badge tone="warning">Beta</Badge> : null}
+                {effectiveStatus === "setup-required" ? <Badge tone="warning">Setup</Badge> : null}
+                {isLive ? <Badge tone="success">Live</Badge> : null}
                 {tool.processing === "local" ? <Badge tone="success">Local</Badge> : null}
               </div>
             ) : null}
@@ -86,8 +90,9 @@ export function ToolCard({ tool, className, variant = "grid" }: ToolCardProps) {
           <>
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
               <Badge tone="outline">{category.navLabel}</Badge>
-              {tool.status === "beta" ? <Badge tone="warning">Beta</Badge> : null}
-              {tool.status === "setup-required" ? <Badge tone="warning">Setup</Badge> : null}
+              {effectiveStatus === "beta" ? <Badge tone="warning">Beta</Badge> : null}
+              {effectiveStatus === "setup-required" ? <Badge tone="warning">Setup</Badge> : null}
+              {isLive ? <Badge tone="success">Live</Badge> : null}
               {tool.processing === "local" ? <Badge tone="success">Local</Badge> : null}
             </div>
 

@@ -17,7 +17,10 @@ import {
   getCachedAccessTokenExpiresAt,
   setCachedAccessToken,
 } from "@/lib/firebase/client";
+import { LogOut } from "lucide-react";
 import { toast } from "@/lib/utils/toast";
+import { Modal } from "@/components/ui/modal";
+import { GoogleProfileAvatar } from "@/components/layout/GoogleProfileAvatar";
 
 export interface SignInOptions {
   /** Retained for call-site clarity; unified sign-in always requests all Workspace scopes together. */
@@ -26,6 +29,8 @@ export interface SignInOptions {
   withDocs?: boolean;
   /** Suppress the default success toast when the caller shows its own feedback. */
   silent?: boolean;
+  /** Force Google's account picker so the user can switch to a different Google account. */
+  forceAccountPicker?: boolean;
 }
 
 export interface SignInResult {
@@ -146,9 +151,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
   const [authReady, setAuthReady] = React.useState(false);
   const [signingIn, setSigningIn] = React.useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = React.useState(false);
+  const [signingOut, setSigningOut] = React.useState(false);
 
   const isSigningInRef = React.useRef(false);
   const signInPromiseRef = React.useRef<Promise<SignInResult | null> | null>(null);
+  const logoutResolverRef = React.useRef<(() => void) | null>(null);
   const lastExpiryToastAtRef = React.useRef(0);
   const channelRef = React.useRef<BroadcastChannel | null>(null);
 
@@ -221,7 +229,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isSigningInRef.current = true;
         try {
           await ensureAuthPersistence();
-          const provider = createGoogleWorkspaceProvider(auth.currentUser?.email ?? null);
+          const provider = createGoogleWorkspaceProvider(
+            options?.forceAccountPicker ? null : (auth.currentUser?.email ?? null),
+          );
           const result = await signInWithPopup(auth, provider);
           const credential = GoogleAuthProvider.credentialFromResult(result);
           const token = credential?.accessToken ?? null;
@@ -313,7 +323,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [clearTokenState, notifySessionExpired],
   );
 
-  const logOut = React.useCallback(async () => {
+  const performSignOut = React.useCallback(async () => {
+    setSigningOut(true);
     try {
       await signOut(auth);
       clearTokenState();
@@ -321,7 +332,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       toast.info("Signed out", "Disconnected Google Drive, Gmail, Calendar, Docs, and cloud sync.");
     } catch {
       toast.error("Sign-out failed", "Please try again.");
+    } finally {
+      setSigningOut(false);
+      setLogoutConfirmOpen(false);
+      logoutResolverRef.current?.();
+      logoutResolverRef.current = null;
     }
+  }, [clearTokenState]);
+
+  const cancelSignOut = React.useCallback(() => {
+    if (signingOut) return;
+    setLogoutConfirmOpen(false);
+    logoutResolverRef.current?.();
+    logoutResolverRef.current = null;
+  }, [signingOut]);
+
+  const logOut = React.useCallback(async () => {
+    if (!auth.currentUser) {
+      clearTokenState();
+      return;
+    }
+    return new Promise<void>((resolve) => {
+      logoutResolverRef.current?.();
+      logoutResolverRef.current = resolve;
+      setLogoutConfirmOpen(true);
+    });
   }, [clearTokenState]);
 
   const isAdmin = Boolean(
@@ -381,7 +416,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      <Modal
+        open={logoutConfirmOpen && Boolean(user)}
+        onClose={cancelSignOut}
+        title="Sign out of Google?"
+        description="Confirm before disconnecting your account from Balu Tools."
+        className="sm:max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              data-autofocus
+              disabled={signingOut}
+              onClick={cancelSignOut}
+              className="h-9 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3.5 text-sm font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card)] disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={signingOut}
+              onClick={() => void performSignOut()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-60"
+            >
+              <LogOut className="size-3.5" aria-hidden="true" />
+              {signingOut ? "Signing out…" : "Sign out"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {user ? (
+            <div className="flex items-center gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
+              <GoogleProfileAvatar
+                user={user}
+                size="md"
+                status={workspaceConnected ? "connected" : "paused"}
+              />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-[var(--text-ink)]">
+                  {user.displayName ?? "Google Account"}
+                </p>
+                <p className="truncate text-xs text-[var(--text-muted)]">
+                  {user.email ?? "Signed in with Google"}
+                </p>
+              </div>
+            </div>
+          ) : null}
+          <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+            Signing out disconnects Google Drive, Gmail, Calendar, Docs, and cloud sync in this
+            browser. Local browser tools will keep working without an account.
+          </p>
+        </div>
+      </Modal>
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth(): AuthContextValue {

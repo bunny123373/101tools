@@ -4,9 +4,11 @@ import * as React from "react";
 import {
   ChevronRight,
   File as FileIcon,
+  FileAudio,
   FileCode,
   FileSpreadsheet,
   FileText,
+  FileVideo,
   Folder,
   HardDrive,
   Image as ImageIcon,
@@ -19,6 +21,7 @@ import {
 import { useAuth } from "@/components/providers/AuthProvider";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { cn } from "@/lib/utils/cn";
+import type { FileCategory } from "@/lib/utils/files";
 import {
   AiRequestError,
   prepareChatImage,
@@ -43,7 +46,7 @@ interface BreadcrumbEntry {
   name: string;
 }
 
-type DrivePickerFilter = "all" | "docs" | "pdf" | "image" | "starred";
+type DrivePickerFilter = "all" | "docs" | "pdf" | "image" | "audio" | "video" | "starred";
 
 export interface SelectedDriveAttachment {
   name: string;
@@ -56,7 +59,10 @@ export interface SelectedDriveAttachment {
 interface GoogleDrivePickerDialogProps {
   open: boolean;
   onClose: () => void;
-  onSelectDriveFile: (attachment: SelectedDriveAttachment) => void;
+  mode?: "chat" | "file";
+  fileCategory?: FileCategory;
+  onSelectDriveFile?: (attachment: SelectedDriveAttachment) => void;
+  onSelectBrowserFile?: (file: File) => void;
 }
 
 const FOLDER_MIME = "application/vnd.google-apps.folder";
@@ -68,13 +74,38 @@ const DRAWING_MIME = "application/vnd.google-apps.drawing";
 const TEXT_EXT_RE =
   /\.(txt|md|markdown|csv|tsv|json|jsonl|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|cpp|h|hpp|cs|php|html|htm|css|scss|xml|svg|yaml|yml|toml|ini|env|sql|sh|bash|zsh|log)$/i;
 
-const FILTER_TABS: { id: DrivePickerFilter; label: string }[] = [
+const AUDIO_EXT_RE = /\.(mp3|wav|ogg|oga|aac|m4a|flac|opus|webm)$/i;
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|mkv|ogv|avi|m4v)$/i;
+
+const CHAT_FILTER_TABS: { id: DrivePickerFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "docs", label: "Docs & Sheets" },
   { id: "pdf", label: "PDF" },
   { id: "image", label: "Images" },
   { id: "starred", label: "Starred" },
 ];
+
+const FILE_FILTER_TABS: { id: DrivePickerFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "image", label: "Images" },
+  { id: "pdf", label: "PDF" },
+  { id: "audio", label: "Audio" },
+  { id: "video", label: "Video" },
+  { id: "docs", label: "Docs & Sheets" },
+  { id: "starred", label: "Starred" },
+];
+
+function initialFilterForCategory(
+  mode: "chat" | "file",
+  fileCategory?: FileCategory,
+): DrivePickerFilter {
+  if (mode !== "file" || !fileCategory) return "all";
+  if (fileCategory === "image") return "image";
+  if (fileCategory === "pdf") return "pdf";
+  if (fileCategory === "audio") return "audio";
+  if (fileCategory === "video") return "video";
+  return "all";
+}
 
 function isSupportedInChat(file: DriveFileItem): boolean {
   const mime = (file.mimeType ?? "").toLowerCase();
@@ -99,8 +130,10 @@ function getFileTypeLabel(file: DriveFileItem): string {
   if (mime === DRAWING_MIME) return "Google Drawing";
   if (mime === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) return "PDF";
   if (mime.startsWith("image/")) return "Image";
+  if (mime.startsWith("audio/") || AUDIO_EXT_RE.test(file.name)) return "Audio";
+  if (mime.startsWith("video/") || VIDEO_EXT_RE.test(file.name)) return "Video";
   if (mime.startsWith("text/") || TEXT_EXT_RE.test(file.name)) return "Text";
-  return "Unsupported";
+  return "File";
 }
 
 function formatFileSize(sizeStr?: string): string | null {
@@ -139,6 +172,12 @@ function DriveFileIcon({ file }: { file: DriveFileItem }) {
   if (mime === DRAWING_MIME || mime.startsWith("image/")) {
     return <ImageIcon className="size-4 shrink-0 text-brand-500" aria-hidden="true" />;
   }
+  if (mime.startsWith("audio/") || AUDIO_EXT_RE.test(file.name)) {
+    return <FileAudio className="size-4 shrink-0 text-cyan-500" aria-hidden="true" />;
+  }
+  if (mime.startsWith("video/") || VIDEO_EXT_RE.test(file.name)) {
+    return <FileVideo className="size-4 shrink-0 text-purple-500" aria-hidden="true" />;
+  }
   if (mime === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
     return <FileText className="size-4 shrink-0 text-rose-500" aria-hidden="true" />;
   }
@@ -151,11 +190,16 @@ function DriveFileIcon({ file }: { file: DriveFileItem }) {
 export function GoogleDrivePickerDialog({
   open,
   onClose,
+  mode = "chat",
+  fileCategory,
   onSelectDriveFile,
+  onSelectBrowserFile,
 }: GoogleDrivePickerDialogProps) {
   const { user, accessToken, signingIn, signIn, authorizedFetch } = useAuth();
   const [query, setQuery] = React.useState("");
-  const [filter, setFilter] = React.useState<DrivePickerFilter>("all");
+  const [filter, setFilter] = React.useState<DrivePickerFilter>(() =>
+    initialFilterForCategory(mode, fileCategory),
+  );
   const [breadcrumbs, setBreadcrumbs] = React.useState<BreadcrumbEntry[]>([
     { id: "root", name: "My Drive" },
   ]);
@@ -199,6 +243,10 @@ export function GoogleDrivePickerDialog({
           params.set("fileType", "pdf");
         } else if (opts.activeFilter === "image") {
           params.set("fileType", "image");
+        } else if (opts.activeFilter === "audio") {
+          params.set("fileType", "audio");
+        } else if (opts.activeFilter === "video") {
+          params.set("fileType", "video");
         }
 
         if (opts.pageToken) {
@@ -277,7 +325,7 @@ export function GoogleDrivePickerDialog({
       handleOpenFolder(file);
       return;
     }
-    if (!isSupportedInChat(file)) {
+    if (mode === "chat" && !isSupportedInChat(file)) {
       setError("AI Chat can read Google Docs, Sheets, Slides, PDFs, images, and text/code files.");
       return;
     }
@@ -285,17 +333,18 @@ export function GoogleDrivePickerDialog({
     setReadingId(file.id);
     setError(null);
     try {
-      const res = await authorizedFetch(
-        `/api/drive/content?fileId=${encodeURIComponent(file.id)}`,
-        {
-          cache: "no-store",
-          invalidateOnForbidden: true,
-          serviceLabel: "Google Drive",
-        },
-      );
+      const contentUrl =
+        mode === "file"
+          ? `/api/drive/content?fileId=${encodeURIComponent(file.id)}&mode=file`
+          : `/api/drive/content?fileId=${encodeURIComponent(file.id)}`;
+      const res = await authorizedFetch(contentUrl, {
+        cache: "no-store",
+        invalidateOnForbidden: true,
+        serviceLabel: "Google Drive",
+      });
       const data = (await res.json().catch(() => null)) as {
         ok?: boolean;
-        kind?: "google-doc" | "google-drive" | "image" | "pdf";
+        kind?: "google-doc" | "google-drive" | "image" | "pdf" | "file";
         name?: string;
         mimeType?: string;
         text?: string;
@@ -317,11 +366,26 @@ export function GoogleDrivePickerDialog({
 
       const displayName = data.name ?? file.name;
 
+      if (mode === "file") {
+        if (!data.base64) {
+          setError("Could not download file contents from Google Drive.");
+          return;
+        }
+        const browserFile = base64ToFile(
+          data.base64,
+          displayName,
+          data.mimeType || file.mimeType || "application/octet-stream",
+        );
+        onSelectBrowserFile?.(browserFile);
+        onClose();
+        return;
+      }
+
       if (data.kind === "image" && data.base64) {
         const imageFile = base64ToFile(data.base64, displayName, data.mimeType || "image/png");
         try {
           const prepared = await prepareChatImage(imageFile);
-          onSelectDriveFile({
+          onSelectDriveFile?.({
             name: displayName,
             kind: "image",
             text: "",
@@ -342,7 +406,7 @@ export function GoogleDrivePickerDialog({
         const pdfFile = base64ToFile(data.base64, displayName, "application/pdf");
         try {
           const extracted = await extractPdfTextInBrowser(pdfFile);
-          onSelectDriveFile({
+          onSelectDriveFile?.({
             name: displayName,
             kind: "pdf",
             text: extracted.text,
@@ -365,7 +429,7 @@ export function GoogleDrivePickerDialog({
         return;
       }
 
-      onSelectDriveFile({
+      onSelectDriveFile?.({
         name: displayName,
         kind: data.kind === "google-doc" ? "google-doc" : "google-drive",
         text,
@@ -377,6 +441,8 @@ export function GoogleDrivePickerDialog({
       setReadingId(null);
     }
   };
+
+  const tabs = mode === "file" ? FILE_FILTER_TABS : CHAT_FILTER_TABS;
 
   return (
     <div
@@ -400,10 +466,12 @@ export function GoogleDrivePickerDialog({
                 id="drive-picker-title"
                 className="truncate text-[15px] font-semibold text-[var(--text-ink)]"
               >
-                Attach from Google Drive
+                {mode === "file" ? "Import from Google Drive" : "Attach from Google Drive"}
               </h2>
               <p className="truncate text-[12px] text-[var(--text-muted)]">
-                Docs, Sheets, Slides, PDFs, images, and text files
+                {mode === "file"
+                  ? "Choose a file from Drive to open directly in this tool"
+                  : "Docs, Sheets, Slides, PDFs, images, and text files"}
               </p>
             </div>
           </div>
@@ -422,8 +490,8 @@ export function GoogleDrivePickerDialog({
           <div className="space-y-4 p-6 text-center">
             <p className="text-[13px] leading-relaxed text-[var(--text-muted)]">
               {user
-                ? `Continue with Google (${user.email ?? "your account"}) to browse and attach files directly from your Google Drive.`
-                : "Sign in with Google to attach files directly from your Google Drive."}
+                ? `Continue with Google (${user.email ?? "your account"}) to browse and ${mode === "file" ? "import" : "attach"} files directly from your Google Drive.`
+                : `Sign in with Google to ${mode === "file" ? "import" : "attach"} files directly from your Google Drive.`}
             </p>
             <div className="flex justify-center">
               <GoogleSignInButton
@@ -456,7 +524,7 @@ export function GoogleDrivePickerDialog({
                 aria-label="Filter Drive files"
                 className="scrollbar-none flex items-center gap-1 overflow-x-auto"
               >
-                {FILTER_TABS.map((tab) => {
+                {tabs.map((tab) => {
                   const active = filter === tab.id;
                   return (
                     <button
@@ -538,7 +606,7 @@ export function GoogleDrivePickerDialog({
                   <ul className="divide-y divide-[var(--surface-line)]/60">
                     {files.map((file) => {
                       const isFolder = file.mimeType === FOLDER_MIME;
-                      const supported = isSupportedInChat(file);
+                      const supported = mode === "file" ? true : isSupportedInChat(file);
                       const isReading = readingId === file.id;
                       const sizeLabel = formatFileSize(file.size);
                       const dateLabel = file.modifiedTime
@@ -588,7 +656,7 @@ export function GoogleDrivePickerDialog({
                               />
                             ) : supported ? (
                               <span className="shrink-0 text-[12px] font-medium text-brand-500">
-                                Attach
+                                {mode === "file" ? "Import" : "Attach"}
                               </span>
                             ) : (
                               <span className="shrink-0 text-[11px] text-[var(--text-muted)]">

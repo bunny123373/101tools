@@ -151,6 +151,7 @@ export const AI_RATE_POLICIES = {
   image: { limit: 6, windowMs: MINUTE },
   vision: { limit: 8, windowMs: MINUTE },
   pdf: { limit: 6, windowMs: MINUTE },
+  transcribe: { limit: 6, windowMs: MINUTE },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export type AiRateBucket = keyof typeof AI_RATE_POLICIES;

@@ -6,6 +6,10 @@ import { Heart, Search, Trash2 } from "lucide-react";
 import { CATEGORY_MAP, getTool, type Tool } from "@/lib/tools/registry";
 import { useFavorites } from "@/lib/user/hooks";
 import { ToolCard } from "@/components/tools/ToolCard";
+import {
+  resolveClientToolStatus,
+  useClientLiveCapabilities,
+} from "@/components/tools/workspaces/ai/ai-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { ToolEmptyState } from "@/components/tools/states";
@@ -23,6 +27,7 @@ export function FavoritesClient() {
   const { favorites, clear, count } = useFavorites();
   const [query, setQuery] = React.useState("");
   const [confirmClear, setConfirmClear] = React.useState(false);
+  const caps = useClientLiveCapabilities();
 
   const tools = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -112,7 +117,7 @@ export function FavoritesClient() {
               </h2>
               <div className="stagger-grid grid-auto-fill-tools grid gap-3">
                 {list.map((tool) => (
-                  <ToolCard key={tool.id} tool={tool} />
+                  <ToolCard key={tool.id} tool={tool} status={resolveClientToolStatus(tool, caps)} />
                 ))}
               </div>
             </section>

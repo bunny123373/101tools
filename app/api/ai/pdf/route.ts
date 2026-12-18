@@ -60,9 +60,9 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    // Prefer Gemini when it is the configured provider (matches /api/ai/status,
-    // /api/ai/chat/stream, and /api/ai/vision).
-    const useGemini = hasGemini && !hasCustomProvider;
+    // Prefer Gemini whenever GEMINI_API_KEY is configured (matches /api/ai/status,
+    // /api/ai/chat, /api/ai/chat/stream, and /api/ai/vision).
+    const useGemini = hasGemini;
 
     let documentText: string | null = null;
     let source: "server-extracted" | "client-extracted" | "gemini-pdf";

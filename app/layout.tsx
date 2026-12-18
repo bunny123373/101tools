@@ -8,6 +8,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { Toaster } from "@/components/ui/toaster";
 import { ServiceWorker } from "@/components/layout/ServiceWorker";
+import { OfflineIndicator } from "@/components/pwa/OfflineIndicator";
 import { FloatingAgent } from "@/components/layout/FloatingAgent";
 import { AuthProvider } from "@/components/providers/AuthProvider";
 import { FirebaseProvider } from "@/components/providers/FirebaseProvider";
@@ -76,6 +77,14 @@ export const metadata: Metadata = {
     shortcut: ["/icons/favicon-32.png"],
     apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }],
   },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: SITE.name,
+  },
+  other: {
+    "mobile-web-app-capable": "yes",
+  },
   manifest: "/manifest.webmanifest",
 };
 
@@ -97,6 +106,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Script id="theme-init" strategy="beforeInteractive">
           {THEME_INIT_SCRIPT}
         </Script>
+        <Script id="pwa-install-capture" strategy="beforeInteractive">
+          {`window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__baluDeferredInstallPrompt=e;},{once:true});`}
+        </Script>
         <ThemeProvider>
           <AuthProvider>
             <FirebaseProvider>
@@ -113,6 +125,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </main>
                 <Footer />
                 <Toaster />
+                <OfflineIndicator />
                 <ServiceWorker />
                 {/* Renders nothing unless a provider is configured, so no page ever
                     shows a chat button that cannot work. */}

@@ -66,7 +66,7 @@ const MODELS: ReadonlyArray<{ code: string; label: string; note: string }> = [
 ];
 
 const ENDPOINT = "/api/tools/audio/transcribe";
-const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 interface Options {
   language: string;
@@ -146,16 +146,20 @@ export default function AudioToTextWorkspace() {
         throw new Error("No transcription provider is configured on this deployment.");
       }
       if (response.status === 413) {
-        throw new Error("That file is too large for the provider. Split it and try again.");
+        throw new Error("That file is too large (limit 20 MB). Split it with Audio Splitter first.");
       }
       if (response.status === 429) {
         throw new Error("The transcription endpoint is rate limited. Wait a moment and try again.");
       }
       if (!response.ok) {
-        const detail = await response.text().catch(() => "");
-        throw new Error(
-          `Transcription failed with HTTP ${response.status}.${detail ? ` ${detail.slice(0, 200)}` : ""}`,
-        );
+        const errPayload = (await response.json().catch(() => null)) as {
+          error?: string | { message?: string };
+        } | null;
+        const message =
+          typeof errPayload?.error === "string"
+            ? errPayload.error
+            : errPayload?.error?.message;
+        throw new Error(message || `Transcription failed with HTTP ${response.status}.`);
       }
 
       report({ percent: 90, done: 0, total: 1, caption: "Reading the transcript..." });
@@ -232,8 +236,8 @@ export default function AudioToTextWorkspace() {
           category="audio"
           maxBytes={SITE.limits.audio}
           emptyTitle="Drop an audio or video file to transcribe."
-          emptyDescription="The upload, language and model controls are complete. Transcription needs a server-side provider."
-          dropzoneHint={`One file at a time. Transcription providers cap uploads at 25 MB; the panel shows the real size.`}
+          emptyDescription="Choose a language and accuracy tier to transcribe speech with Gemini Audio."
+          dropzoneHint="Supports MP3, WAV, M4A, OGG, FLAC, AAC, and WebM up to 20 MB."
           error={error}
           stage={stage}
           percent={percent}
@@ -254,23 +258,23 @@ export default function AudioToTextWorkspace() {
                     hint={analysis ? undefined : "not decodable locally"}
                   />
                   <Stat
-                    label="Provider limit"
-                    value="25 MB"
+                    label="Upload limit"
+                    value="20 MB"
                     hint={tooLarge ? "this file is over it" : "within limit"}
                     tone={tooLarge ? "default" : "success"}
                   />
                   <Stat
-                    label="Endpoint"
-                    value={ENDPOINT}
-                    hint={setupMissing ? "not implemented" : "POST, multipart"}
-                    tone={setupMissing ? "default" : "brand"}
+                    label="Engine"
+                    value="Gemini Audio"
+                    hint={setupMissing ? "provider required" : "live endpoint"}
+                    tone={setupMissing ? "default" : "success"}
                   />
                 </dl>
               ) : null}
 
               {tooLarge ? (
                 <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                  This file is {formatBytes(source?.size ?? 0)}, over the 25 MB cap most transcription providers impose. Split
+                  This file is {formatBytes(source?.size ?? 0)}, over the 20 MB upload cap. Split
                   it with the Audio Splitter first.
                 </Notice>
               ) : null}

@@ -21,8 +21,9 @@ import { formatBytes, percentSaved } from "@/lib/utils/format";
 import { useFiles, useObjectUrl } from "@/lib/hooks";
 import { SITE } from "@/lib/site";
 import { ToolShell } from "@/components/tools/ToolShell";
-import { BeforeAfter } from "@/components/tools/BeforeAfter";
-import { DownloadButton } from "@/components/tools/DownloadButton";
+import { BeforeAfter, SizeComparisonStats } from "@/components/tools/BeforeAfter";
+import { DownloadButton, DownloadGroup } from "@/components/tools/DownloadButton";
+import { ToolPresetsBar } from "@/components/tools/ToolPresetsBar";
 import { Notice } from "@/components/tools/states";
 import {
   FileStage,
@@ -69,6 +70,56 @@ interface MarkOptions {
   quality: number;
   background: string;
 }
+
+const MAX_FILES = 20;
+
+interface WatermarkPreset {
+  mode: Mode;
+  text: string;
+  color: string;
+  sizePercent: number;
+  rotation: number;
+  opacity: number;
+  position: WatermarkPosition;
+  bold: boolean;
+  italic: boolean;
+  quality: number;
+}
+
+const WATERMARK_PRESETS = [
+  {
+    id: "corner-subtle",
+    label: "Subtle Corner",
+    values: {
+      mode: "text" as const,
+      text: "© Balu Tools",
+      color: "#ffffff",
+      sizePercent: 5,
+      rotation: 0,
+      opacity: 55,
+      position: "bottom-right" as WatermarkPosition,
+      bold: true,
+      italic: false,
+      quality: 92,
+    },
+  },
+  {
+    id: "diagonal-proof",
+    label: "Diagonal Proof",
+    values: {
+      mode: "text" as const,
+      text: "CONFIDENTIAL · PROOF",
+      color: "#ffffff",
+      sizePercent: 8,
+      rotation: -30,
+      opacity: 35,
+      position: "center" as WatermarkPosition,
+      bold: true,
+      italic: false,
+      quality: 90,
+    },
+  },
+] as const;
 
 const transform: TransformFn<MarkOptions> = async (files, options, report) => {
   const results: TransformResult[] = [];
@@ -202,9 +253,11 @@ export default function ImageWatermarkWorkspace() {
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
   const logoInputRef = React.useRef<HTMLInputElement>(null);
 
-  const { files, add, remove, clear } = useFiles({
+  const { files, add, remove, clear, totalBytes } = useFiles({
     category: "image",
     maxBytes: SITE.limits.image,
+    multiple: true,
+    maxFiles: MAX_FILES,
   });
 
   const file = files[0];
@@ -360,10 +413,10 @@ export default function ImageWatermarkWorkspace() {
   }, [file, previewSpec]);
 
   const start = React.useCallback(() => {
-    if (!file || isRunning || !markReady) return;
+    if (files.length === 0 || isRunning || !markReady) return;
     reported.current = null;
-    void run([file]);
-  }, [file, isRunning, markReady, run]);
+    void run(files);
+  }, [files, isRunning, markReady, run]);
 
   const resetAll = React.useCallback(() => {
     reported.current = null;
@@ -379,8 +432,9 @@ export default function ImageWatermarkWorkspace() {
       recordJob(TOOL, {
         status: "success",
         fileName: results[0]?.filename,
-        inputBytes: file?.size,
-        outputBytes: results[0]?.blob.size,
+        fileCount: results.length,
+        inputBytes: totalBytes,
+        outputBytes: results.reduce((sum, item) => sum + item.blob.size, 0),
       });
     }
     if (error && reported.current !== error) {
@@ -388,11 +442,12 @@ export default function ImageWatermarkWorkspace() {
       recordJob(TOOL, {
         status: "error",
         fileName: file?.name,
-        inputBytes: file?.size,
+        fileCount: files.length,
+        inputBytes: totalBytes,
         errorMessage: error,
       });
     }
-  }, [stage, results, error, file]);
+  }, [stage, results, error, file, files.length, totalBytes]);
 
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -415,6 +470,8 @@ export default function ImageWatermarkWorkspace() {
         onRemove={remove}
         onClear={clear}
         category="image"
+        multiple
+        maxFiles={MAX_FILES}
         maxBytes={SITE.limits.image}
         stage={stage}
         percent={percent}
@@ -423,12 +480,41 @@ export default function ImageWatermarkWorkspace() {
         caption={caption}
         error={error}
         onRetry={start}
-        dropzoneLabel="Drop an image here to watermark it"
-        dropzoneHint="One image at a time, plus a logo file if you chose logo mode. Both stay on your device."
+        dropzoneLabel="Drop images here to watermark"
+        dropzoneHint={`Up to ${MAX_FILES} images at a time, plus a logo file if you choose logo mode.`}
         emptyTitle="Drop your files here to get started."
-        emptyDescription="Stamp text or your own logo onto an image at one of nine positions, with opacity, size and rotation control."
+        emptyDescription="Stamp text or your own logo onto a single image or batch at one of nine positions."
         controls={
           <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+            <ToolPresetsBar<WatermarkPreset>
+              toolId={TOOL.id}
+              builtin={WATERMARK_PRESETS}
+              currentValues={{
+                mode,
+                text,
+                color,
+                sizePercent,
+                rotation,
+                opacity,
+                position,
+                bold,
+                italic,
+                quality,
+              }}
+              onApply={(preset) => {
+                setMode(preset.mode);
+                setText(preset.text);
+                setColor(preset.color);
+                setSizePercent(preset.sizePercent);
+                setRotation(preset.rotation);
+                setOpacity(preset.opacity);
+                setPosition(preset.position);
+                setBold(preset.bold);
+                setItalic(preset.italic);
+                setQuality(preset.quality);
+              }}
+              disabled={isRunning}
+            />
             <div className="flex flex-col gap-1.5">
               <span className="text-[13px] font-medium text-[var(--text-ink)]">Watermark type</span>
               <div className="flex flex-wrap gap-2">
@@ -752,7 +838,7 @@ export default function ImageWatermarkWorkspace() {
         </figure>
       ) : null}
 
-      {result?.source ? (
+      {results.length === 1 && result?.source ? (
         <ResultsPanel title="Watermarked image" className="mt-6">
           <div className="flex flex-col gap-4">
             <BeforeAfter
@@ -776,6 +862,20 @@ export default function ImageWatermarkWorkspace() {
               blob={result.blob}
               filename={result.filename}
               caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
+            />
+          </div>
+        </ResultsPanel>
+      ) : results.length > 1 ? (
+        <ResultsPanel title={`Watermarked ${results.length} images`} className="mt-6">
+          <div className="flex flex-col gap-4">
+            <SizeComparisonStats
+              beforeBytes={totalBytes}
+              afterBytes={results.reduce((sum, item) => sum + item.blob.size, 0)}
+            />
+            <DownloadGroup
+              items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
+              zipName="watermarked-images"
+              originalTotalBytes={totalBytes}
             />
           </div>
         </ResultsPanel>

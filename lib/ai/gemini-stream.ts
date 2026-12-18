@@ -7,6 +7,9 @@ import type { StreamChatMessage } from "./stream";
 
 export const GEMINI_ASSISTANT_MODEL = "gemini-4-hydrogen";
 export const GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite";
+export const GEMINI_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
+export const GEMINI_PRO_IMAGE_MODEL = "gemini-nano-banana-3";
+export const GEMINI_TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
 
 export function isGeminiConfigured(): boolean {
   const key = process.env.GEMINI_API_KEY;
@@ -16,6 +19,18 @@ export function isGeminiConfigured(): boolean {
 function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+}
+
+function getGeminiV1BetaClient(): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    apiVersion: "v1beta",
     httpOptions: {
       headers: {
         "User-Agent": "aistudio-build",
@@ -77,8 +92,13 @@ function classifyGeminiError(error: unknown): {
   }
   if (
     status === 503 ||
+    status === 502 ||
+    status === 504 ||
     status === 500 ||
+    (status !== null && status >= 520 && status <= 524) ||
     lower.includes("503") ||
+    lower.includes("502") ||
+    lower.includes("521") ||
     lower.includes("unavailable") ||
     lower.includes("overloaded") ||
     lower.includes("high demand") ||
@@ -479,4 +499,360 @@ export async function runGeminiPdfChat(params: {
   throw lastError instanceof AiError
     ? lastError
     : new AiError("upstream", { detail: "Gemini PDF chat failed", cause: lastError });
+}
+
+/**
+ * One-shot text generation using Gemini (`gemini-4-hydrogen`, with automatic
+ * fallback to `gemini-3.1-flash-lite`). Used by `/api/ai/chat` for AI Writer,
+ * Summarizer, Paraphraser, Grammar Fixer, and Translator.
+ */
+export async function runGeminiText(params: {
+  systemInstruction: string;
+  prompt: string;
+}): Promise<{ text: string; model: string; usage?: AiUsage }> {
+  const ai = getGeminiClient();
+  const modelAttempts: { model: string; useLowThinking: boolean }[] = [
+    { model: GEMINI_ASSISTANT_MODEL, useLowThinking: true },
+    { model: GEMINI_FALLBACK_MODEL, useLowThinking: false },
+  ];
+
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < modelAttempts.length; attempt += 1) {
+    const target = modelAttempts[attempt]!;
+    try {
+      const response = await ai.models.generateContent({
+        model: target.model,
+        contents: params.prompt,
+        config: {
+          systemInstruction: params.systemInstruction,
+          ...(target.useLowThinking
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+            : {}),
+        },
+      });
+
+      const text = response.text?.trim() ?? "";
+      if (text.length > 0) {
+        const meta = response.usageMetadata;
+        const usage: AiUsage | undefined = meta
+          ? {
+              promptTokens: typeof meta.promptTokenCount === "number" ? meta.promptTokenCount : null,
+              completionTokens:
+                typeof meta.candidatesTokenCount === "number" ? meta.candidatesTokenCount : null,
+              totalTokens: typeof meta.totalTokenCount === "number" ? meta.totalTokenCount : null,
+            }
+          : undefined;
+        return { text, model: target.model, ...(usage ? { usage } : {}) };
+      }
+      throw new AiError("upstream", { detail: "Gemini text returned an empty response" });
+    } catch (error) {
+      lastError = error;
+      if (error instanceof AiError) {
+        if (attempt >= modelAttempts.length - 1) throw error;
+        continue;
+      }
+      const classified = classifyGeminiError(error);
+      if (!classified.retryable || attempt >= modelAttempts.length - 1) {
+        const status = extractStatus(error);
+        const raw = error instanceof Error ? error.message : String(error ?? "");
+        console.error(
+          "[gemini-text]",
+          status ?? "unknown",
+          redactCredentials(raw).slice(0, 240),
+        );
+        throw new AiError(classified.code, { detail: classified.message, cause: error });
+      }
+      await sleep(attempt === 0 ? 150 : 500);
+    }
+  }
+
+  throw lastError instanceof AiError
+    ? lastError
+    : new AiError("upstream", { detail: "Gemini text failed", cause: lastError });
+}
+
+type GeminiAspectRatio = "1:1" | "2:3" | "3:2" | "3:4" | "4:3" | "9:16" | "16:9";
+
+function mapSizeToAspectRatio(size?: string): GeminiAspectRatio | undefined {
+  switch (size) {
+    case "256x256":
+    case "512x512":
+    case "1024x1024":
+      return "1:1";
+    case "1024x1536":
+      return "2:3";
+    case "1536x1024":
+      return "3:2";
+    case "1792x1024":
+      return "16:9";
+    default:
+      return undefined;
+  }
+}
+
+export interface GeminiImageStage {
+  phase: "submitting" | "generating" | "fetching";
+  polls?: number;
+  elapsedMs?: number;
+}
+
+/**
+ * Generates or edits an image using Gemini's Interactions API
+ * (`gemini-3.1-flash-lite-image` default, `gemini-nano-banana-3` for upscaling
+ * / high detail / transparent cutout with automatic fallback).
+ */
+export async function runGeminiImage(params: {
+  task: string;
+  prompt: string;
+  image?: { mime: string; base64: string };
+  size?: string;
+  detail?: string;
+  backgroundHandling?: string;
+  onStage?: (stage: GeminiImageStage) => void;
+}): Promise<{ mime: string; base64: string; model: string; revisedPrompt?: string }> {
+  const ai = getGeminiClient();
+  const aspectRatio = mapSizeToAspectRatio(params.size);
+  const preferPro =
+    params.task === "image-upscaler" ||
+    params.detail === "high" ||
+    params.backgroundHandling === "keep-transparent";
+  const modelAttempts = preferPro
+    ? [GEMINI_PRO_IMAGE_MODEL, GEMINI_IMAGE_MODEL]
+    : [GEMINI_IMAGE_MODEL, GEMINI_PRO_IMAGE_MODEL];
+
+  const startedAt = Date.now();
+  params.onStage?.({ phase: "submitting" });
+
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < modelAttempts.length; attempt += 1) {
+    const model = modelAttempts[attempt]!;
+    try {
+      params.onStage?.({
+        phase: "generating",
+        polls: attempt + 1,
+        elapsedMs: Date.now() - startedAt,
+      });
+
+      const interaction = await ai.interactions.create({
+        model,
+        input: params.image
+          ? [
+              {
+                type: "image" as const,
+                data: params.image.base64,
+                mime_type: params.image.mime,
+              },
+              { type: "text" as const, text: params.prompt },
+            ]
+          : params.prompt,
+        response_format: {
+          type: "image",
+          ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+        },
+        store: false,
+      });
+
+      params.onStage?.({
+        phase: "fetching",
+        polls: attempt + 1,
+        elapsedMs: Date.now() - startedAt,
+      });
+
+      const out = interaction.output_image;
+      if (out?.data) {
+        return {
+          mime: out.mime_type || "image/png",
+          base64: out.data,
+          model,
+          ...(interaction.output_text?.trim()
+            ? { revisedPrompt: interaction.output_text.trim().slice(0, 1800) }
+            : {}),
+        };
+      }
+
+      if (out?.uri) {
+        const fetched = await fetch(out.uri);
+        if (fetched.ok) {
+          const buf = Buffer.from(await fetched.arrayBuffer());
+          return {
+            mime: out.mime_type || fetched.headers.get("content-type") || "image/png",
+            base64: buf.toString("base64"),
+            model,
+          };
+        }
+      }
+
+      throw new AiError("upstream", { detail: "Gemini did not return image bytes" });
+    } catch (error) {
+      lastError = error;
+      if (error instanceof AiError) {
+        if (attempt >= modelAttempts.length - 1) throw error;
+        continue;
+      }
+
+      const status = extractStatus(error);
+      const raw = error instanceof Error ? error.message : String(error ?? "");
+      const lower = raw.toLowerCase();
+
+      // Paid-tier / billing gating on image models deserves an explicit billing message.
+      if (
+        lower.includes("paid") ||
+        lower.includes("billing") ||
+        lower.includes("tier") ||
+        status === 402
+      ) {
+        if (attempt < modelAttempts.length - 1) continue;
+        throw new AiError("billing", {
+          detail:
+            "Gemini image generation requires an API key linked to a billing-enabled Google AI project.",
+          cause: error,
+        });
+      }
+
+      const classified = classifyGeminiError(error);
+      if (attempt < modelAttempts.length - 1 && (classified.retryable || status === 404 || status === 400)) {
+        await sleep(200);
+        continue;
+      }
+
+      console.error(
+        "[gemini-image]",
+        status ?? "unknown",
+        redactCredentials(raw).slice(0, 240),
+      );
+      throw new AiError(classified.code, { detail: classified.message, cause: error });
+    }
+  }
+
+  throw lastError instanceof AiError
+    ? lastError
+    : new AiError("upstream", { detail: "Gemini image generation failed", cause: lastError });
+}
+
+export interface GeminiTranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface GeminiTranscriptResult {
+  text: string;
+  language: string;
+  segments: GeminiTranscriptSegment[];
+  model: string;
+}
+
+/**
+ * Transcribes audio using `gemini-3.5-transcribe` over `v1beta`.
+ */
+export async function runGeminiAudioTranscribe(params: {
+  mime: string;
+  base64: string;
+  language?: string;
+  qualityModel?: string;
+}): Promise<GeminiTranscriptResult> {
+  const audioAi = getGeminiV1BetaClient();
+  const lang = params.language && params.language !== "auto" ? params.language : "auto-detect";
+  const enhancedNote =
+    params.qualityModel === "enhanced"
+      ? "Pay extra attention to overlapping speakers, accents, technical terms, and punctuation."
+      : "Produce a clean, faithful verbatim transcript.";
+
+  const prompt = [
+    "Transcribe the provided audio accurately.",
+    `Language hint: ${lang}.`,
+    enhancedNote,
+    'Return valid JSON matching this shape: {"language": "<iso code or language name>", "text": "<full transcript>", "segments": [{"start": <seconds number>, "end": <seconds number>, "text": "<segment text>"}]}.',
+    "Do not invent words not spoken in the audio.",
+  ].join("\n");
+
+  try {
+    const interaction = await audioAi.interactions.create({
+      model: GEMINI_TRANSCRIBE_MODEL,
+      input: [
+        {
+          type: "audio" as const,
+          data: params.base64,
+          mime_type: params.mime,
+        },
+        {
+          type: "text" as const,
+          text: prompt,
+        },
+      ],
+      store: false,
+    });
+
+    const raw = (interaction.output_text ?? "").trim();
+    if (!raw) {
+      throw new AiError("upstream", { detail: "Gemini transcription returned empty text" });
+    }
+
+    const stripped = raw
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/```$/i, "")
+      .trim();
+
+    try {
+      const parsed = JSON.parse(stripped) as {
+        text?: unknown;
+        transcript?: unknown;
+        language?: unknown;
+        segments?: unknown;
+      };
+      const transcriptText =
+        typeof parsed.text === "string"
+          ? parsed.text.trim()
+          : typeof parsed.transcript === "string"
+            ? parsed.transcript.trim()
+            : "";
+
+      if (transcriptText) {
+        const segments: GeminiTranscriptSegment[] = [];
+        if (Array.isArray(parsed.segments)) {
+          for (const item of parsed.segments) {
+            if (!item || typeof item !== "object") continue;
+            const rec = item as Record<string, unknown>;
+            const segText = typeof rec["text"] === "string" ? rec["text"].trim() : "";
+            if (!segText) continue;
+            const start = Number(rec["start"] ?? 0);
+            const end = Number(rec["end"] ?? start);
+            segments.push({
+              start: Number.isFinite(start) ? Math.max(0, start) : 0,
+              end: Number.isFinite(end) ? Math.max(0, end) : Math.max(0, start),
+              text: segText,
+            });
+          }
+        }
+        return {
+          text: transcriptText,
+          language: typeof parsed.language === "string" ? parsed.language : params.language || "",
+          segments,
+          model: GEMINI_TRANSCRIBE_MODEL,
+        };
+      }
+    } catch {
+      // Fall back to plain output_text if the model returned non-JSON prose.
+    }
+
+    return {
+      text: raw,
+      language: params.language && params.language !== "auto" ? params.language : "",
+      segments: [],
+      model: GEMINI_TRANSCRIBE_MODEL,
+    };
+  } catch (error) {
+    if (error instanceof AiError) throw error;
+    const status = extractStatus(error);
+    const raw = error instanceof Error ? error.message : String(error ?? "");
+    console.error(
+      "[gemini-transcribe]",
+      status ?? "unknown",
+      redactCredentials(raw).slice(0, 240),
+    );
+    const classified = classifyGeminiError(error);
+    throw new AiError(classified.code, { detail: classified.message, cause: error });
+  }
 }

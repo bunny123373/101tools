@@ -52,6 +52,11 @@ export interface StreamChatOptions {
   maxOutputTokens?: number;
   /** Abort signal, wired to the client's disconnect. */
   signal?: AbortSignal;
+  /**
+   * Optional fallback SSE stream factory (e.g. Gemini) invoked when the primary
+   * upstream fails before emitting any text (such as Cloudflare HTTP 521 or 5xx).
+   */
+  fallbackStream?: () => ReadableStream<Uint8Array>;
 }
 
 /**
@@ -81,6 +86,7 @@ export function streamChat(
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       let closed = false;
+      let emitted = false;
       const enqueue = (payload: Record<string, unknown>) => {
         if (closed) return;
         controller.enqueue(frame(payload));
@@ -126,22 +132,44 @@ export function streamChat(
           // failing a request that succeeded.
           const text = await response.text();
           const whole = text.trim();
-          if (whole) enqueue({ type: "delta", text: whole });
+          if (whole) {
+            emitted = true;
+            enqueue({ type: "delta", text: whole });
+          }
           enqueue({ type: "done" });
           return;
         }
 
-        const usage = await pump(response.body, (delta) => enqueue({ type: "delta", text: delta }));
+        const usage = await pump(response.body, (delta) => {
+          emitted = true;
+          enqueue({ type: "delta", text: delta });
+        });
         enqueue(usage ? { type: "done", usage } : { type: "done" });
       } catch (error) {
+        // If nothing has been streamed yet and a fallback provider (e.g. Gemini)
+        // is available, seamlessly pipe its frames instead of failing on HTTP 521/5xx.
+        if (!emitted && !closed && !options.signal?.aborted && options.fallbackStream) {
+          try {
+            const fallback = options.fallbackStream();
+            const reader = fallback.getReader();
+            for (;;) {
+              const { done, value } = await reader.read();
+              if (done || closed) break;
+              if (value) controller.enqueue(value);
+            }
+            return;
+          } catch {
+            // Fall through to report a safe public error message below.
+          }
+        }
+
         // A cancelled request is not a failure worth reporting.
         if (!options.signal?.aborted) {
           const code = error instanceof AiError ? error.code : "upstream";
-          // `message` is the public, fixed string from the closed set, so it is
-          // safe to send. The upstream hint stays server-side in `detail`.
+          // Always send the reviewed publicMessage, never internal detail like "[ai:upstream] HTTP 521".
           const message =
             error instanceof AiError
-              ? error.message
+              ? error.publicMessage
               : "The model stream ended unexpectedly. Try again.";
           enqueue({ type: "error", code, message });
         }

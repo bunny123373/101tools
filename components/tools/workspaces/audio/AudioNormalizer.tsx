@@ -14,6 +14,7 @@ import {
 } from "@/components/tools/workspaces/shared/FileStage";
 import { AudioPreview } from "@/components/tools/FilePreview";
 import { DownloadButton, DownloadGroup, OpenButton } from "@/components/tools/DownloadButton";
+import { ToolPresetsBar } from "@/components/tools/ToolPresetsBar";
 import { Notice } from "@/components/tools/states";
 import { Field, Segmented, Select, Slider, Stat } from "@/components/ui/form";
 import { useFiles, useObjectUrl } from "@/lib/hooks";
@@ -59,6 +60,51 @@ interface Options {
   bitDepth: WavBitDepth;
   kbps: Mp3Bitrate;
 }
+
+const AUDIO_NORMALIZER_PRESETS = [
+  {
+    id: "podcast-mp3",
+    label: "Podcast −16 dB (MP3)",
+    values: {
+      mode: "loudness" as const,
+      targetDb: -16,
+      guardDb: -60,
+      useGuard: true,
+      limiter: true,
+      format: "mp3" as const,
+      bitDepth: 16 as const,
+      kbps: 192 as const,
+    },
+  },
+  {
+    id: "peak-wav",
+    label: "Peak −1 dB (WAV)",
+    values: {
+      mode: "peak" as const,
+      targetDb: -1,
+      guardDb: -60,
+      useGuard: true,
+      limiter: true,
+      format: "wav" as const,
+      bitDepth: 16 as const,
+      kbps: 192 as const,
+    },
+  },
+  {
+    id: "master-12",
+    label: "Loud −12 dB (MP3 320)",
+    values: {
+      mode: "loudness" as const,
+      targetDb: -12,
+      guardDb: -55,
+      useGuard: true,
+      limiter: true,
+      format: "mp3" as const,
+      bitDepth: 24 as const,
+      kbps: 320 as const,
+    },
+  },
+] as const;
 
 interface TrackInfo {
   name: string;
@@ -320,6 +366,31 @@ export default function AudioNormalizerWorkspace() {
           }}
           controls={
             <div className="flex flex-col gap-4">
+              <ToolPresetsBar<Options>
+                toolId={TOOL.id}
+                builtin={AUDIO_NORMALIZER_PRESETS}
+                currentValues={{
+                  mode,
+                  targetDb,
+                  guardDb,
+                  useGuard,
+                  limiter,
+                  format,
+                  bitDepth,
+                  kbps,
+                }}
+                onApply={(preset) => {
+                  setMode(preset.mode);
+                  setTargetDb(preset.targetDb);
+                  setGuardDb(preset.guardDb);
+                  setUseGuard(preset.useGuard);
+                  setLimiter(preset.limiter);
+                  setFormat(preset.format);
+                  setBitDepth(preset.bitDepth);
+                  setKbps(preset.kbps);
+                }}
+                disabled={isRunning}
+              />
               <Field
                 label="Target"
                 hint="Peak matches absolute level. Loudness is an RMS approximation, not LUFS — see the note below."

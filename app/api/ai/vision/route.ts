@@ -56,7 +56,7 @@ export async function POST(request: Request): Promise<Response> {
     ].join("\n");
     const userPrompt = buildImageUserMessage(taskInstruction, body.options);
 
-    if (!hasCustomProvider && hasGemini) {
+    if (hasGemini) {
       const geminiResult = await runGeminiVision({
         systemInstruction: systemPrompt,
         prompt: userPrompt,

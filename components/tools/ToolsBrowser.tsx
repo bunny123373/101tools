@@ -6,7 +6,7 @@ import { LayoutGrid, List, Search, SlidersHorizontal, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { CATEGORIES } from "@/lib/tools/categories";
 import { searchTools, type Tool } from "@/lib/tools/registry";
-import type { ToolCategory, ToolIconName } from "@/lib/tools/types";
+import type { ToolCategory, ToolIconName, ToolStatus } from "@/lib/tools/types";
 import { ToolCard } from "@/components/tools/ToolCard";
 import { Button } from "@/components/ui/button";
 import { Input, Segmented } from "@/components/ui/form";
@@ -51,6 +51,8 @@ export interface ToolsBrowserProps {
   tools: readonly Tool[];
   /** Locked category for a category landing page. */
   lockedCategory?: ToolCategory;
+  /** Server-resolved runtime status overrides keyed by tool id. */
+  statusMap?: Record<string, ToolStatus>;
 }
 
 /**
@@ -61,7 +63,7 @@ export interface ToolsBrowserProps {
  * on change, which makes filtered views linkable and shareable without a
  * server round trip.
  */
-export function ToolsBrowser({ tools, lockedCategory }: ToolsBrowserProps) {
+export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserProps) {
   const searchParams = useSearchParams();
 
   const [query, setQuery] = React.useState(searchParams.get("q") ?? "");
@@ -175,7 +177,7 @@ export function ToolsBrowser({ tools, lockedCategory }: ToolsBrowserProps) {
         )}
       >
         {!lockedCategory ? (
-          <div className="scrollbar-none -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+          <div className="scrollbar-none -mx-1 flex snap-x snap-mandatory gap-1.5 overflow-x-auto scroll-smooth px-1 pb-1">
             <CategoryPill
               active={category === "all"}
               onClick={() => setCategory("all")}
@@ -243,14 +245,14 @@ export function ToolsBrowser({ tools, lockedCategory }: ToolsBrowserProps) {
       ) : density === "grid" ? (
         <div className="stagger-grid grid-auto-fill-tools grid gap-3">
           {results.map((tool) => (
-            <ToolCard key={tool.id} tool={tool} />
+            <ToolCard key={tool.id} tool={tool} status={statusMap?.[tool.id]} />
           ))}
         </div>
       ) : (
         <ul className="stagger-grid grid gap-2">
           {results.map((tool) => (
             <li key={tool.id}>
-              <ToolCard tool={tool} variant="row" />
+              <ToolCard key={tool.id} tool={tool} status={statusMap?.[tool.id]} variant="row" />
             </li>
           ))}
         </ul>

@@ -1,21 +1,20 @@
 "use client";
 
 import * as React from "react";
-import { Download, Heart, History, TrendingUp } from "lucide-react";
+import { Heart, History, TrendingUp } from "lucide-react";
 import { getTool } from "@/lib/tools/registry";
 import { localTrending } from "@/lib/user/store";
 import { useFavorites, useLocalStats, useRecent } from "@/lib/user/hooks";
 import { ToolCard } from "@/components/tools/ToolCard";
+import {
+  resolveClientToolStatus,
+  useClientLiveCapabilities,
+} from "@/components/tools/workspaces/ai/ai-client";
 import { Button } from "@/components/ui/button";
 import { useMounted } from "@/lib/hooks";
 import { ToolEmptyState } from "@/components/tools/states";
+import { PWAInstallButton } from "@/components/pwa/PWAInstallButton";
 import { Section } from "./Sections";
-
-/** Chrome's install event, typed. Not in lib.dom yet. */
-interface InstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-}
 
 /**
  * "Your tools" rail. Everything here comes from real local activity —
@@ -33,6 +32,7 @@ export function YourToolsRail() {
   // Rendering the real values on the first client pass would disagree with the
   // server HTML, so the server-safe state renders first and this fills in after.
   const mounted = useMounted();
+  const caps = useClientLiveCapabilities();
 
   // Trending is TrendingRail's concern; this section is about recents and
   // favourites only.
@@ -87,7 +87,14 @@ export function YourToolsRail() {
             <div className="stagger-grid grid-auto-fill-tools grid gap-3">
               {recent.slice(0, 4).map((entry) => {
                 const tool = getTool(entry.toolId);
-                return tool ? <ToolCard key={tool.id} tool={tool} variant="dense" /> : null;
+                return tool ? (
+                  <ToolCard
+                    key={tool.id}
+                    tool={tool}
+                    variant="dense"
+                    status={resolveClientToolStatus(tool, caps)}
+                  />
+                ) : null;
               })}
             </div>
           </div>
@@ -102,7 +109,14 @@ export function YourToolsRail() {
             <div className="stagger-grid grid-auto-fill-tools grid gap-3">
               {favoriteIds.slice(0, 4).map((id) => {
                 const tool = getTool(id);
-                return tool ? <ToolCard key={tool.id} tool={tool} variant="dense" /> : null;
+                return tool ? (
+                  <ToolCard
+                    key={tool.id}
+                    tool={tool}
+                    variant="dense"
+                    status={resolveClientToolStatus(tool, caps)}
+                  />
+                ) : null;
               })}
             </div>
           </div>
@@ -120,6 +134,7 @@ export function TrendingRail() {
   const { recent } = useRecent();
   const stats = useLocalStats();
   const mounted = useMounted();
+  const caps = useClientLiveCapabilities();
 
   // Ranking needs a real usage signal, so it is browser-only and mount-gated.
   const trendingIds = React.useMemo(
@@ -158,7 +173,12 @@ export function TrendingRail() {
     >
       <div className="stagger-grid grid-auto-fill-tools grid gap-3">
         {tools.map((tool) => (
-          <ToolCard key={tool.id} tool={tool} variant="dense" />
+          <ToolCard
+            key={tool.id}
+            tool={tool}
+            variant="dense"
+            status={resolveClientToolStatus(tool, caps)}
+          />
         ))}
       </div>
     </Section>
@@ -170,49 +190,5 @@ export function TrendingRail() {
  * installation, and it explains the offline scope honestly.
  */
 export function InstallPrompt() {
-  const [deferred, setDeferred] = React.useState<InstallPromptEvent | null>(null);
-
-  React.useEffect(() => {
-    const onPrompt = (event: Event) => {
-      event.preventDefault();
-      setDeferred(event as InstallPromptEvent);
-    };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
-  }, []);
-
-  if (!deferred) return null;
-
-  return (
-    <div className="motion-fade-up panel-hover flex flex-col gap-3 rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-start gap-3">
-        <span
-          aria-hidden="true"
-          className="grid size-9 shrink-0 place-items-center rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] text-brand-500"
-        >
-          <Download className="size-4" />
-        </span>
-        <div>
-          <h3 className="text-[14px] font-semibold text-[var(--text-ink)]">
-            Install Balu Tools
-          </h3>
-          <p className="mt-1 max-w-md text-[13px] leading-relaxed text-[var(--text-muted)]">
-            Adds an app shortcut and caches the interface for offline browsing. Tools that need a
-            server or an AI provider still require a connection — each one says so.
-          </p>
-        </div>
-      </div>
-      <Button
-        variant="primary"
-        size="sm"
-        className="shrink-0"
-        onClick={async () => {
-          await deferred.prompt();
-          setDeferred(null);
-        }}
-      >
-        Install
-      </Button>
-    </div>
-  );
+  return <PWAInstallButton variant="banner" />;
 }

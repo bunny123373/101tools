@@ -18,6 +18,7 @@ import { SITE } from "@/lib/site";
 import { ToolShell } from "@/components/tools/ToolShell";
 import { BeforeAfter, SizeComparisonStats } from "@/components/tools/BeforeAfter";
 import { DownloadButton, DownloadGroup } from "@/components/tools/DownloadButton";
+import { ToolPresetsBar } from "@/components/tools/ToolPresetsBar";
 import { Notice } from "@/components/tools/states";
 import {
   FileStage,
@@ -55,6 +56,37 @@ interface ResizeOptions {
   height: number;
   quality: number;
 }
+
+interface ResizerPreset {
+  width: number;
+  height: number;
+  quality: number;
+  maintainAspect: boolean;
+  allowUpscale: boolean;
+}
+
+const RESIZER_PRESETS = [
+  {
+    id: "hd-1080",
+    label: "1080p HD (1920×1080)",
+    values: { width: 1920, height: 1080, quality: 90, maintainAspect: false, allowUpscale: false },
+  },
+  {
+    id: "square-1024",
+    label: "Square (1024×1024)",
+    values: { width: 1024, height: 1024, quality: 90, maintainAspect: false, allowUpscale: false },
+  },
+  {
+    id: "story-1080",
+    label: "Portrait (1080×1920)",
+    values: { width: 1080, height: 1920, quality: 90, maintainAspect: false, allowUpscale: false },
+  },
+  {
+    id: "thumb-640",
+    label: "Thumbnail (640×360)",
+    values: { width: 640, height: 360, quality: 85, maintainAspect: false, allowUpscale: false },
+  },
+] as const;
 
 const transform: TransformFn<ResizeOptions> = async (files, options, report) => {
   const results: TransformResult[] = [];
@@ -308,6 +340,20 @@ export default function ImageResizerWorkspace() {
         emptyDescription="Resize by exact pixels, by percentage, or by locking the aspect ratio. Works on a batch of up to 20 images."
         controls={
           <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+            <ToolPresetsBar<ResizerPreset>
+              toolId={TOOL.id}
+              builtin={RESIZER_PRESETS}
+              currentValues={{ width, height, quality, maintainAspect, allowUpscale }}
+              onApply={(preset) => {
+                setMaintainAspect(preset.maintainAspect);
+                setAllowUpscale(preset.allowUpscale);
+                setLockedRatio(null);
+                if (preset.width > 0) setWidth(preset.width);
+                if (preset.height > 0) setHeight(preset.height);
+                setQuality(preset.quality);
+              }}
+              disabled={isRunning}
+            />
             {readError ? (
               <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
                 {readError} The file will be processed at the size you type below.

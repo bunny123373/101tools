@@ -8,6 +8,7 @@ const VALID_DRIVE_ID = /^[a-zA-Z0-9_-]{1,200}$/;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB raw (resized client-side to <= 4 MB)
 const MAX_PDF_BYTES = 15 * 1024 * 1024; // 15 MB PDF for client-side text extraction
 const MAX_TEXT_BYTES = 4 * 1024 * 1024; // 4 MB raw text
+const MAX_TOOL_FILE_BYTES = 25 * 1024 * 1024; // 25 MB ceiling for importing into browser file tools
 const MAX_RETURNED_CHARS = 24_000;
 
 const TEXT_EXTENSION_RE =
@@ -97,6 +98,7 @@ export async function GET(req: NextRequest) {
   }
 
   const fileId = req.nextUrl.searchParams.get("fileId")?.trim() ?? "";
+  const mode = req.nextUrl.searchParams.get("mode")?.trim() === "file" ? "file" : "chat";
   if (!VALID_DRIVE_ID.test(fileId)) {
     return NextResponse.json({ ok: false, error: "Invalid Google Drive file ID." }, { status: 400 });
   }
@@ -158,6 +160,18 @@ export async function GET(req: NextRequest) {
         );
       }
 
+      if (mode === "file") {
+        const ext = googleExport.exportMime === "text/csv" ? ".csv" : ".txt";
+        const fileName = name.toLowerCase().endsWith(ext) ? name : `${name}${ext}`;
+        return NextResponse.json({
+          ok: true,
+          kind: "file",
+          name: fileName,
+          mimeType: googleExport.exportMime,
+          base64: Buffer.from(rawText, "utf8").toString("base64"),
+        });
+      }
+
       return NextResponse.json({
         ok: true,
         kind: googleExport.kind,
@@ -201,6 +215,58 @@ export async function GET(req: NextRequest) {
         kind: "image",
         name: name.toLowerCase().endsWith(".png") ? name : `${name}.png`,
         mimeType: "image/png",
+        base64: buf.toString("base64"),
+      });
+    }
+
+    if (mode === "file") {
+      if (declaredSize > MAX_TOOL_FILE_BYTES) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "That Drive file is over 25 MB. Choose a smaller file or download it locally first.",
+          },
+          { status: 400 },
+        );
+      }
+
+      const mediaRes = await fetch(
+        `${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+        {
+          headers: { Authorization: authorization },
+          cache: "no-store",
+        },
+      );
+      if (!mediaRes.ok) {
+        const errData = (await mediaRes.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        return formatDriveError(
+          mediaRes.status,
+          "Could not download that file from Google Drive.",
+          errData?.error?.message,
+        );
+      }
+
+      const buf = Buffer.from(await mediaRes.arrayBuffer());
+      if (buf.byteLength === 0) {
+        return NextResponse.json({ ok: false, error: "That Drive file is empty." }, { status: 400 });
+      }
+      if (buf.byteLength > MAX_TOOL_FILE_BYTES) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "That Drive file is over 25 MB. Choose a smaller file or download it locally first.",
+          },
+          { status: 400 },
+        );
+      }
+
+      return NextResponse.json({
+        ok: true,
+        kind: "file",
+        name,
+        mimeType,
         base64: buf.toString("base64"),
       });
     }

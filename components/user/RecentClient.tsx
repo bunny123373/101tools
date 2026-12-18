@@ -6,6 +6,10 @@ import { CATEGORY_MAP, getTool } from "@/lib/tools/registry";
 import { useRecent } from "@/lib/user/hooks";
 import { formatRelativeTime } from "@/lib/utils/format";
 import { ToolCard } from "@/components/tools/ToolCard";
+import {
+  resolveClientToolStatus,
+  useClientLiveCapabilities,
+} from "@/components/tools/workspaces/ai/ai-client";
 import { ToolIcon } from "@/components/tools/ToolIcon";
 import { Button } from "@/components/ui/button";
 import { ToolEmptyState } from "@/components/tools/states";
@@ -21,6 +25,7 @@ import { toast } from "@/lib/utils/toast";
 export function RecentClient() {
   const { recent, clear, count } = useRecent();
   const [confirmClear, setConfirmClear] = React.useState(false);
+  const caps = useClientLiveCapabilities();
 
   const tools = recent
     .map((entry) => ({ entry, tool: getTool(entry.toolId) }))
@@ -103,7 +108,12 @@ export function RecentClient() {
         <h2 className="mb-3 text-sm font-medium text-[var(--text-muted)]">Open again</h2>
         <div className="stagger-grid grid-auto-fill-tools grid gap-3">
           {tools.slice(0, 8).map(({ tool }) => (
-            <ToolCard key={tool.id} tool={tool} variant="dense" />
+            <ToolCard
+              key={tool.id}
+              tool={tool}
+              variant="dense"
+              status={resolveClientToolStatus(tool, caps)}
+            />
           ))}
         </div>
       </section>
