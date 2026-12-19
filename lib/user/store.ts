@@ -160,18 +160,20 @@ function select<T>(key: string, input: unknown, compute: () => T): T {
 /* ------------------------------------------------------------------ */
 
 const EMPTY_FAVORITES: FavoriteEntry[] = [];
+/** Tools pinned by default until a visitor customizes or clears their favourites. */
+const DEFAULT_FAVORITES: FavoriteEntry[] = [{ toolId: "ai-chat", addedAt: 0 }];
 const EMPTY_RECENT: RecentEntry[] = [];
 const EMPTY_HISTORY: HistoryEntry[] = [];
 
 /** Re-exported so hooks can return a stable empty reference. */
-export { EMPTY_FAVORITES, EMPTY_RECENT, EMPTY_HISTORY };
+export { DEFAULT_FAVORITES, EMPTY_FAVORITES, EMPTY_RECENT, EMPTY_HISTORY };
 
 function validFavorites(raw: FavoriteEntry[]): FavoriteEntry[] {
   return raw.filter((entry) => typeof entry?.toolId === "string");
 }
 
 export function getFavorites(): FavoriteEntry[] {
-  const raw = read<FavoriteEntry[]>(STORAGE_KEYS.favorites, EMPTY_FAVORITES);
+  const raw = read<FavoriteEntry[]>(STORAGE_KEYS.favorites, DEFAULT_FAVORITES);
   return select("favorites", raw, () => {
     const value = validFavorites(raw);
     return value.length === 0 ? EMPTY_FAVORITES : value;

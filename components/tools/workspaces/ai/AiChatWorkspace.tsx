@@ -19,10 +19,13 @@ import {
   FileUp,
   Globe,
   HardDrive,
+  History,
   Image as ImageIcon,
   Info,
   Loader2,
   Mail,
+  PanelRight,
+  PanelRightClose,
   Plus,
   Puzzle,
   RefreshCw,
@@ -47,6 +50,7 @@ import { GmailPickerDialog } from "@/components/gmail/GmailPickerDialog";
 import { GoogleCalendarPickerDialog } from "@/components/calendar/GoogleCalendarPickerDialog";
 import { CalendarQuickEventDialog } from "@/components/calendar/CalendarQuickEventDialog";
 import { usePlugins } from "@/components/providers/PluginProvider";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { UrlReaderDialog } from "@/components/plugins/UrlReaderDialog";
 import { WebhookRunDialog } from "@/components/plugins/WebhookRunDialog";
 import { WorkflowMacroRunnerModal } from "@/components/plugins/WorkflowMacroRunnerModal";
@@ -63,6 +67,26 @@ import {
   type AiAllowedImageMime,
   type GroundingSource,
 } from "@/lib/ai/schemas";
+import {
+  CHAT_THREAD_LIMITS,
+  deleteLocalChatThread,
+  deriveThreadPreview,
+  deriveThreadTitle,
+  generateThreadId,
+  loadLocalChatThreads,
+  mergeThreads,
+  sanitizeTitle,
+  saveLocalChatThreads,
+  sortThreads,
+  upsertLocalChatThread,
+  type SavedChatMessage,
+  type SavedChatThread,
+} from "@/lib/ai/chat-threads";
+import {
+  deleteChatThreadInCloud,
+  listChatThreadsFromCloud,
+  upsertChatThreadInCloud,
+} from "@/lib/firebase/db";
 import type { CustomPlugin } from "@/lib/plugins/registry";
 import type { Tool } from "@/lib/tools/types";
 import {
@@ -73,6 +97,8 @@ import {
   type StreamChatImageInput,
 } from "./ai-client";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { ChatHistoryDrawer } from "./ChatHistoryDrawer";
+import { DocsLivePane } from "./DocsLivePane";
 import { extractPdfTextInBrowser, PdfExtractError } from "./pdf-text";
 import { AiCheckingState, AiSetupState, useAiStatus } from "./useAiStatus";
 import { MissingTool } from "./MissingTool";
@@ -378,6 +404,8 @@ export default function AiChatWorkspace() {
 
 function ChatInterface({ tool }: { tool: Tool }) {
   const status = useAiStatus();
+  const { user, authReady } = useAuth();
+  const isCloudSynced = Boolean(authReady && user && user.emailVerified);
   const {
     builtins,
     customPlugins,
@@ -390,6 +418,15 @@ function ChatInterface({ tool }: { tool: Tool }) {
   } = usePlugins();
 
   const [messages, setMessages] = React.useState<Message[]>([]);
+  const [threads, setThreads] = React.useState<SavedChatThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = React.useState<string | null>(null);
+  const [threadsLoading, setThreadsLoading] = React.useState(false);
+  const [syncingThreads, setSyncingThreads] = React.useState(false);
+  const [historyOpen, setHistoryOpen] = React.useState(false);
+  const [docPaneOpen, setDocPaneOpen] = React.useState(false);
+  const [mobileView, setMobileView] = React.useState<"chat" | "doc">("chat");
+  const [activeDocTitle, setActiveDocTitle] = React.useState("");
+  const [activeDocContent, setActiveDocContent] = React.useState("");
   const [input, setInput] = React.useState("");
   const [attachments, setAttachments] = React.useState<ChatAttachment[]>([]);
   const [attaching, setAttaching] = React.useState(false);
@@ -438,6 +475,233 @@ function ChatInterface({ tool }: { tool: Tool }) {
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const imageInputRef = React.useRef<HTMLInputElement | null>(null);
   const dragDepthRef = React.useRef(0);
+  const prevBusyRef = React.useRef(false);
+  const lastSavedSignatureRef = React.useRef("");
+  const docSaveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeThreadIdRef = React.useRef<string | null>(null);
+  const threadsRef = React.useRef<SavedChatThread[]>([]);
+  const outputStyleRef = React.useRef<OutputStyle>("docs");
+  const messagesRef = React.useRef<Message[]>([]);
+  const activeDocTitleRef = React.useRef("");
+  const activeDocContentRef = React.useRef("");
+
+  React.useEffect(() => {
+    activeThreadIdRef.current = activeThreadId;
+  }, [activeThreadId]);
+  React.useEffect(() => {
+    threadsRef.current = threads;
+  }, [threads]);
+  React.useEffect(() => {
+    outputStyleRef.current = outputStyle;
+  }, [outputStyle]);
+  React.useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+  React.useEffect(() => {
+    activeDocTitleRef.current = activeDocTitle;
+  }, [activeDocTitle]);
+  React.useEffect(() => {
+    activeDocContentRef.current = activeDocContent;
+  }, [activeDocContent]);
+
+  const toSavedMessages = React.useCallback((list: Message[]): SavedChatMessage[] => {
+    return list
+      .filter((msg) => !msg.streaming)
+      .map((msg) => {
+        const saved: SavedChatMessage = {
+          id: msg.id,
+          role: msg.role,
+          content: msg.content,
+          ...(msg.style ? { style: msg.style } : {}),
+          ...(msg.sources && msg.sources.length > 0 ? { sources: msg.sources } : {}),
+          ...(msg.stopped ? { stopped: true } : {}),
+          ...(msg.failed ? { failed: msg.failed } : {}),
+          ...(msg.attachments && msg.attachments.length > 0
+            ? {
+                attachments: msg.attachments.map((att) => ({
+                  name: att.name,
+                  kind: att.kind,
+                })),
+              }
+            : {}),
+        };
+        return saved;
+      });
+  }, []);
+
+  const persistThread = React.useCallback(
+    async (opts?: {
+      id?: string | null;
+      messages?: Message[];
+      outputStyle?: OutputStyle;
+      docTitle?: string;
+      docContent?: string;
+      pinned?: boolean;
+      titleOverride?: string;
+      force?: boolean;
+    }) => {
+      const targetMessages = toSavedMessages(opts?.messages ?? messagesRef.current);
+      const docContent = (opts?.docContent ?? activeDocContentRef.current).slice(
+        0,
+        CHAT_THREAD_LIMITS.docContentMax,
+      );
+      const docTitle = (opts?.docTitle ?? activeDocTitleRef.current).trim().slice(
+        0,
+        CHAT_THREAD_LIMITS.docTitleMax,
+      );
+      const style = opts?.outputStyle ?? outputStyleRef.current;
+
+      if (targetMessages.length === 0 && docContent.trim().length === 0) return null;
+
+      const currentId = opts?.id ?? activeThreadIdRef.current;
+      const threadId = currentId ?? generateThreadId();
+      const existing = threadsRef.current.find((t) => t.id === threadId);
+      const nowIso = new Date().toISOString();
+      const title = opts?.titleOverride
+        ? sanitizeTitle(opts.titleOverride)
+        : existing?.title
+          ? existing.title
+          : deriveThreadTitle(targetMessages, docTitle || undefined);
+      const preview = deriveThreadPreview(targetMessages);
+      const pinned = opts?.pinned ?? existing?.pinned ?? false;
+
+      const signature = JSON.stringify({
+        id: threadId,
+        title,
+        style,
+        pinned,
+        docTitle,
+        docContent,
+        count: targetMessages.length,
+        last: targetMessages[targetMessages.length - 1]?.content ?? "",
+        lastFailed: targetMessages[targetMessages.length - 1]?.failed ?? "",
+      });
+
+      if (!opts?.force && signature === lastSavedSignatureRef.current) {
+        return existing ?? null;
+      }
+      lastSavedSignatureRef.current = signature;
+
+      const nextThread: SavedChatThread = {
+        id: threadId,
+        title,
+        outputStyle: style,
+        preview,
+        ...(docTitle ? { activeDocTitle: docTitle } : {}),
+        ...(docContent.trim().length > 0 ? { activeDocContent: docContent } : {}),
+        messages: targetMessages,
+        messageCount: targetMessages.length,
+        pinned,
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso,
+      };
+
+      activeThreadIdRef.current = threadId;
+      setActiveThreadId(threadId);
+      setThreads((prev) => upsertLocalChatThread(prev, nextThread));
+
+      if (isCloudSynced && user) {
+        setSyncingThreads(true);
+        try {
+          await upsertChatThreadInCloud(user, nextThread);
+        } catch {
+          // Local copy is already persisted; avoid blocking chat flow on transient sync errors.
+        } finally {
+          setSyncingThreads(false);
+        }
+      }
+
+      return nextThread;
+    },
+    [isCloudSynced, toSavedMessages, user],
+  );
+
+  // Hydrate saved threads immediately from localStorage on mount.
+  React.useEffect(() => {
+    const local = loadLocalChatThreads();
+    if (local.length > 0) {
+      setThreads(local);
+    }
+  }, []);
+
+  // Merge cloud threads when signed in with a verified Google account.
+  React.useEffect(() => {
+    if (!isCloudSynced || !user) return;
+    let cancelled = false;
+    setThreadsLoading(true);
+    void (async () => {
+      try {
+        const cloud = await listChatThreadsFromCloud(user);
+        if (cancelled || !cloud) return;
+        setThreads((local) => {
+          const merged = mergeThreads(local, cloud);
+          saveLocalChatThreads(merged);
+          return merged;
+        });
+      } catch {
+        // Keep local threads usable if cloud fetch fails.
+      } finally {
+        if (!cancelled) setThreadsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudSynced, user]);
+
+  // Save completed turns and update the live Docs pane only when streaming settles.
+  React.useEffect(() => {
+    const wasBusy = prevBusyRef.current;
+    prevBusyRef.current = busy;
+    if (!wasBusy || busy) return;
+
+    const settledMessages = messagesRef.current;
+    if (settledMessages.length === 0) return;
+
+    const lastAssistant = [...settledMessages]
+      .reverse()
+      .find((m) => m.role === "assistant" && !m.streaming && m.content.trim().length > 0);
+
+    let nextDocTitle = activeDocTitleRef.current;
+    let nextDocContent = activeDocContentRef.current;
+    const activeStyle = outputStyleRef.current;
+
+    if (lastAssistant && (lastAssistant.style ?? activeStyle) === "docs") {
+      nextDocContent = lastAssistant.content.slice(0, CHAT_THREAD_LIMITS.docContentMax);
+      nextDocTitle = inferDocumentTitle(nextDocContent).slice(0, CHAT_THREAD_LIMITS.docTitleMax);
+      setActiveDocTitle(nextDocTitle);
+      setActiveDocContent(nextDocContent);
+      if (typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches) {
+        setDocPaneOpen(true);
+      }
+    }
+
+    void persistThread({
+      messages: settledMessages,
+      outputStyle: activeStyle,
+      docTitle: nextDocTitle,
+      docContent: nextDocContent,
+    });
+  }, [busy, persistThread]);
+
+  // Debounced save for manual edits inside the live Docs pane.
+  React.useEffect(() => {
+    if (busy) return;
+    if (!activeThreadIdRef.current && activeDocContent.trim().length === 0) return;
+    if (docSaveTimerRef.current) clearTimeout(docSaveTimerRef.current);
+    docSaveTimerRef.current = setTimeout(() => {
+      void persistThread({
+        docTitle: activeDocTitle,
+        docContent: activeDocContent,
+      });
+    }, 1200);
+    return () => {
+      if (docSaveTimerRef.current) {
+        clearTimeout(docSaveTimerRef.current);
+        docSaveTimerRef.current = null;
+      }
+    };
+  }, [activeDocContent, activeDocTitle, busy, persistThread]);
 
   /** The settled turns, which is what gets resent. A streaming turn is excluded. */
   const transcript = React.useMemo(
@@ -991,13 +1255,168 @@ function ChatInterface({ tool }: { tool: Tool }) {
     void send(messages.slice(0, cut), lastUser.content, reusedAttachments, outputStyle);
   };
 
-  const onClear = () => {
+  const onClear = React.useCallback(() => {
     abortRef.current?.abort();
+    if (docSaveTimerRef.current) {
+      clearTimeout(docSaveTimerRef.current);
+      docSaveTimerRef.current = null;
+    }
     setMessages([]);
     setAttachments([]);
     setError(null);
+    setActiveThreadId(null);
+    activeThreadIdRef.current = null;
+    setActiveDocTitle("");
+    setActiveDocContent("");
+    setMobileView("chat");
+    lastSavedSignatureRef.current = "";
     pinnedRef.current = true;
-  };
+  }, []);
+
+  const onSelectThread = React.useCallback((threadId: string) => {
+    const target = threadsRef.current.find((item) => item.id === threadId);
+    if (!target) return;
+    abortRef.current?.abort();
+    if (docSaveTimerRef.current) {
+      clearTimeout(docSaveTimerRef.current);
+      docSaveTimerRef.current = null;
+    }
+    const maxId = target.messages.reduce((max, msg) => Math.max(max, msg.id), 0);
+    if (maxId >= nextId) nextId = maxId + 1;
+
+    const restored: Message[] = target.messages.map((msg) => ({
+      id: msg.id,
+      role: msg.role,
+      content: msg.content,
+      ...(msg.style ? { style: msg.style } : {}),
+      ...(msg.sources ? { sources: msg.sources } : {}),
+      ...(msg.stopped ? { stopped: true } : {}),
+      ...(msg.failed ? { failed: msg.failed } : {}),
+      ...(msg.attachments
+        ? {
+            attachments: msg.attachments.map((att) => ({
+              name: att.name,
+              kind: att.kind as ChatAttachment["kind"],
+            })),
+          }
+        : {}),
+    }));
+
+    setMessages(restored);
+    setAttachments([]);
+    setError(null);
+    setOutputStyle(target.outputStyle);
+    setActiveThreadId(target.id);
+    activeThreadIdRef.current = target.id;
+    const docTitle = target.activeDocTitle ?? "";
+    const docContent = target.activeDocContent ?? "";
+    setActiveDocTitle(docTitle);
+    setActiveDocContent(docContent);
+    setMobileView("chat");
+    if (
+      target.outputStyle === "docs" &&
+      docContent.trim().length > 0 &&
+      typeof window !== "undefined" &&
+      window.matchMedia("(min-width: 1024px)").matches
+    ) {
+      setDocPaneOpen(true);
+    }
+    lastSavedSignatureRef.current = JSON.stringify({
+      id: target.id,
+      title: target.title,
+      style: target.outputStyle,
+      pinned: target.pinned,
+      docTitle: docTitle.trim(),
+      docContent,
+      count: target.messages.length,
+      last: target.messages[target.messages.length - 1]?.content ?? "",
+      lastFailed: target.messages[target.messages.length - 1]?.failed ?? "",
+    });
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setHistoryOpen(false);
+    }
+    pinnedRef.current = true;
+  }, []);
+
+  const onTogglePinThread = React.useCallback(
+    async (threadId: string) => {
+      const target = threadsRef.current.find((item) => item.id === threadId);
+      if (!target) return;
+      const updated: SavedChatThread = {
+        ...target,
+        pinned: !target.pinned,
+        updatedAt: new Date().toISOString(),
+      };
+      setThreads((prev) => {
+        const next = sortThreads([updated, ...prev.filter((item) => item.id !== threadId)]);
+        saveLocalChatThreads(next);
+        return next;
+      });
+      if (isCloudSynced && user) {
+        try {
+          await upsertChatThreadInCloud(user, updated);
+        } catch {
+          // Keep local pin state intact.
+        }
+      }
+    },
+    [isCloudSynced, user],
+  );
+
+  const onRenameThread = React.useCallback(
+    async (threadId: string, newTitle: string) => {
+      const target = threadsRef.current.find((item) => item.id === threadId);
+      if (!target) return;
+      const cleaned = sanitizeTitle(newTitle);
+      const updated: SavedChatThread = {
+        ...target,
+        title: cleaned,
+        updatedAt: new Date().toISOString(),
+      };
+      setThreads((prev) => {
+        const next = sortThreads([updated, ...prev.filter((item) => item.id !== threadId)]);
+        saveLocalChatThreads(next);
+        return next;
+      });
+      if (threadId === activeThreadIdRef.current) {
+        lastSavedSignatureRef.current = "";
+      }
+      if (isCloudSynced && user) {
+        try {
+          await upsertChatThreadInCloud(user, updated);
+        } catch {
+          // Keep local rename intact.
+        }
+      }
+    },
+    [isCloudSynced, user],
+  );
+
+  const onDeleteThread = React.useCallback(
+    async (threadId: string) => {
+      setThreads((prev) => deleteLocalChatThread(prev, threadId));
+      if (activeThreadIdRef.current === threadId) {
+        onClear();
+      }
+      if (isCloudSynced && user) {
+        try {
+          await deleteChatThreadInCloud(user, threadId);
+        } catch {
+          // Already removed locally.
+        }
+      }
+      toast.success("Thread deleted");
+    },
+    [isCloudSynced, onClear, user],
+  );
+
+  const onOpenDocInPane = React.useCallback((title: string, content: string) => {
+    setOutputStyle("docs");
+    setActiveDocTitle(title.slice(0, CHAT_THREAD_LIMITS.docTitleMax));
+    setActiveDocContent(content.slice(0, CHAT_THREAD_LIMITS.docContentMax));
+    setDocPaneOpen(true);
+    setMobileView("doc");
+  }, []);
 
   const markdown = React.useMemo(
     () =>
@@ -1069,13 +1488,29 @@ function ChatInterface({ tool }: { tool: Tool }) {
     // `overflow-hidden`, while `fullScreen` renders an edge-to-edge full-screen
     // chat canvas with nothing below it.
     <ToolShell flush className="overflow-visible" fullScreen>
-      <div
-        className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col"
-        onDragEnter={handleDragEnter}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-      >
+      <div className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
+        <ChatHistoryDrawer
+          open={historyOpen}
+          onClose={() => setHistoryOpen(false)}
+          threads={threads}
+          activeThreadId={activeThreadId}
+          isCloudSynced={isCloudSynced}
+          syncing={syncingThreads}
+          loading={threadsLoading}
+          onNewChat={onClear}
+          onSelectThread={onSelectThread}
+          onTogglePin={(id) => void onTogglePinThread(id)}
+          onRenameThread={(id, title) => void onRenameThread(id, title)}
+          onDeleteThread={(id) => void onDeleteThread(id)}
+        />
+
+        <div
+          className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col"
+          onDragEnter={handleDragEnter}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+        >
         {dragActive ? (
           <div className="pointer-events-none absolute inset-2 z-40 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand-500 bg-[var(--surface-canvas)]/90 backdrop-blur-sm">
             <div className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-6 py-4 text-center shadow-lg">
@@ -1090,9 +1525,29 @@ function ChatInterface({ tool }: { tool: Tool }) {
           </div>
         ) : null}
         {/* Compact full-screen chat bar */}
-        <div className="shrink-0 border-b border-[var(--surface-line)] bg-[var(--surface-canvas)] px-2.5 py-1.5 sm:px-5">
-          <div className="mx-auto flex w-full max-w-[960px] items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+        <div className="shrink-0 border-b border-[var(--surface-line)] bg-[var(--surface-canvas)] py-1.5 pl-[max(0.75rem,var(--safe-left))] pr-[max(0.75rem,var(--safe-right))] sm:px-6">
+          <div className="mx-auto flex w-full max-w-[1180px] items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
+              <button
+                type="button"
+                onClick={() => setHistoryOpen((open) => !open)}
+                aria-expanded={historyOpen}
+                aria-label={historyOpen ? "Hide saved threads" : "Show saved threads"}
+                title="Saved threads"
+                className={cn(
+                  "inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-[12px] font-medium transition-colors sm:h-9",
+                  historyOpen
+                    ? "bg-[var(--surface-card-2)] text-[var(--text-ink)]"
+                    : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                )}
+              >
+                <History className="size-4" aria-hidden="true" />
+                {threads.length > 0 ? (
+                  <span className="hidden text-[11.5px] tabular-nums sm:inline">
+                    {formatNumber(threads.length)}
+                  </span>
+                ) : null}
+              </button>
               <Link
                 href="/tools/ai"
                 aria-label="Back to AI tools"
@@ -1130,10 +1585,13 @@ function ChatInterface({ tool }: { tool: Tool }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setOutputStyle("chat")}
+                  onClick={() => {
+                    setOutputStyle("chat");
+                    setMobileView("chat");
+                  }}
                   aria-pressed={outputStyle === "chat"}
                   className={cn(
-                    "inline-flex h-8 items-center rounded-md px-2 text-[12px] font-medium whitespace-nowrap transition-colors sm:h-7 sm:px-2.5",
+                    "inline-flex h-8 items-center gap-1 rounded-md px-2 text-[12px] font-medium whitespace-nowrap transition-colors sm:h-7 sm:px-2.5",
                     outputStyle === "chat"
                       ? "bg-[var(--surface-card)] text-[var(--text-ink)] shadow-sm"
                       : "text-[var(--text-muted)] hover:text-[var(--text-ink)]",
@@ -1142,6 +1600,29 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   Chat
                 </button>
               </div>
+
+              {outputStyle === "docs" && ready ? (
+                <button
+                  type="button"
+                  onClick={() => setDocPaneOpen((open) => !open)}
+                  aria-pressed={docPaneOpen}
+                  aria-label={docPaneOpen ? "Hide document pane" : "Show document pane"}
+                  title={docPaneOpen ? "Hide document pane" : "Open live document pane"}
+                  className={cn(
+                    "hidden h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors lg:inline-flex",
+                    docPaneOpen
+                      ? "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)] text-[var(--text-ink)]"
+                      : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-muted)] hover:text-[var(--text-ink)]",
+                  )}
+                >
+                  {docPaneOpen ? (
+                    <PanelRightClose className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <PanelRight className="size-3.5" aria-hidden="true" />
+                  )}
+                  <span>Pane</span>
+                </button>
+              ) : null}
 
               {messages.length > 0 ? (
                 <>
@@ -1179,6 +1660,47 @@ function ChatInterface({ tool }: { tool: Tool }) {
           </div>
         </div>
 
+        {/* Mobile Chat / Doc switcher when Docs mode is active */}
+        {outputStyle === "docs" && ready ? (
+          <div className="shrink-0 border-b border-[var(--surface-line)] bg-[var(--surface-canvas)] px-3 py-1.5 lg:hidden">
+            <div
+              role="tablist"
+              aria-label="Docs workspace view"
+              className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-0.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileView === "chat"}
+                onClick={() => setMobileView("chat")}
+                className={cn(
+                  "h-9 rounded-md text-[12.5px] font-medium transition-colors",
+                  mobileView === "chat"
+                    ? "bg-[var(--surface-card)] text-[var(--text-ink)] shadow-sm"
+                    : "text-[var(--text-muted)]",
+                )}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileView === "doc"}
+                onClick={() => setMobileView("doc")}
+                className={cn(
+                  "inline-flex h-9 items-center justify-center gap-1.5 rounded-md text-[12.5px] font-medium transition-colors",
+                  mobileView === "doc"
+                    ? "bg-[var(--surface-card)] text-[var(--text-ink)] shadow-sm"
+                    : "text-[var(--text-muted)]",
+                )}
+              >
+                <FileText className="size-3.5 text-brand-500" aria-hidden="true" />
+                <span>Document</span>
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         {status.state === "checking" ? (
           <div className="flex flex-1 items-center justify-center p-4 sm:p-6">
             <AiCheckingState />
@@ -1188,7 +1710,13 @@ function ChatInterface({ tool }: { tool: Tool }) {
             <AiSetupState tool={tool} reason={status.reason} />
           </div>
         ) : (
-          <>
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+            <div
+              className={cn(
+                "relative min-h-0 min-w-0 flex-1 flex-col",
+                outputStyle === "docs" && mobileView === "doc" ? "hidden lg:flex" : "flex",
+              )}
+            >
             {/* Full-screen scrollable response transcript ------------------- */}
             <div
               ref={scrollContainerRef}
@@ -1196,7 +1724,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
               className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
             >
               {error ? (
-                <div className="mx-auto mt-3 w-full max-w-[820px] px-3 sm:px-6">
+                <div className="mx-auto mt-3 w-full max-w-[820px] pl-[max(0.75rem,var(--safe-left))] pr-[max(0.75rem,var(--safe-right))] sm:px-6">
                   <ToolError title="That message could not be sent." detail={error} />
                 </div>
               ) : null}
@@ -1281,7 +1809,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   </ul>
                 </div>
               ) : (
-                <ol className="mx-auto w-full max-w-[820px] min-w-0 px-2.5 pt-2.5 pb-4 sm:px-6 sm:pt-5 sm:pb-6">
+                <ol className="mx-auto w-full max-w-[820px] min-w-0 pt-2.5 pb-6 pl-[max(0.75rem,var(--safe-left))] pr-[max(0.75rem,var(--safe-right))] sm:px-6 sm:pt-5 sm:pb-8">
                   {messages.map((message, index) => {
                     const isLastAssistant =
                       message.role === "assistant" && index === messages.length - 1;
@@ -1373,6 +1901,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                             onAddToCalendar={(title, content) =>
                               setCalendarTarget({ title, content })
                             }
+                            onOpenInPane={onOpenDocInPane}
                           />
                         )}
                       </li>
@@ -1384,13 +1913,32 @@ function ChatInterface({ tool }: { tool: Tool }) {
             </div>
 
             {/* Bottom pinned composer — nothing sits beneath it ------------- */}
-            <div className="shrink-0 border-t border-[var(--surface-line)]/60 bg-[var(--surface-canvas)] pt-2 sm:border-t-0 sm:pt-1.5">
+            <div className="relative shrink-0 bg-[var(--surface-canvas)] pt-2">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-[var(--surface-canvas)] to-transparent"
+              />
               <div
                 ref={composerRef}
-                className="relative mx-auto w-full max-w-[820px] px-2.5 pb-[max(0.5rem,var(--safe-bottom))] sm:px-4 sm:pb-4"
+                className="mx-auto w-full max-w-[820px] pl-[max(0.75rem,var(--safe-left))] pr-[max(0.75rem,var(--safe-right))] pb-[max(0.625rem,var(--safe-bottom))] sm:px-6 sm:pb-4"
               >
-                {showJumpToLatest && !empty ? (
-                  <div className="pointer-events-none absolute -top-11 left-0 right-0 z-20 flex justify-center">
+                {nearMessageLimit || nearCharLimit ? (
+                  <Notice
+                    tone="warning"
+                    icon={<Info className="size-4" />}
+                    title="This conversation is getting long."
+                    className="mb-2"
+                  >
+                    {formatNumber(messagesUsed)} of {AI_MAX_STREAM_MESSAGES} messages and{" "}
+                    {formatNumber(characters)} of {formatNumber(AI_MAX_STREAM_CHARS)} characters
+                    are in use. Starting a new chat keeps everything within the model&apos;s
+                    context.
+                  </Notice>
+                ) : null}
+
+                <div className="relative">
+                {showJumpToLatest && !empty && !anyComposerMenuOpen && !templateMenuOpen ? (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-full z-20 mb-2.5 flex justify-center">
                     <button
                       type="button"
                       onClick={() => {
@@ -1411,26 +1959,12 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   </div>
                 ) : null}
 
-                {nearMessageLimit || nearCharLimit ? (
-                  <Notice
-                    tone="warning"
-                    icon={<Info className="size-4" />}
-                    title="This conversation is getting long."
-                    className="mb-2"
-                  >
-                    {formatNumber(messagesUsed)} of {AI_MAX_STREAM_MESSAGES} messages and{" "}
-                    {formatNumber(characters)} of {formatNumber(AI_MAX_STREAM_CHARS)} characters
-                    are in use. Starting a new chat keeps everything within the model&apos;s
-                    context.
-                  </Notice>
-                ) : null}
-
                 {/* Unified `+` Add & Tools Popover */}
                 {showAttachMenu ? (
                   <div
                     role="menu"
                     aria-label="Add files, integrations, plugins, or settings"
-                    className="mb-2 max-h-[54dvh] overflow-y-auto rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl"
+                    className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(56dvh,30rem)] overflow-y-auto overscroll-contain rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl"
                   >
                     <div className="flex items-center justify-between border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/70 px-3.5 py-2">
                       <span className="text-[12px] font-semibold text-[var(--text-ink)]">
@@ -1719,8 +2253,8 @@ function ChatInterface({ tool }: { tool: Tool }) {
 
                 {/* Inline Plugins Switcher Popover */}
                 {showPluginsMenu ? (
-                  <div className="mb-2 max-h-[52dvh] overflow-y-auto rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl">
-                    <div className="flex items-center justify-between border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/70 px-3.5 py-2">
+                  <div className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(56dvh,28rem)] overflow-y-auto overscroll-contain rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl">
+                    <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/95 px-3.5 py-2 backdrop-blur-xs">
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
@@ -1729,7 +2263,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                             setShowAttachMenu(true);
                           }}
                           aria-label="Back to add menu"
-                          className="inline-flex size-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)]"
+                          className="inline-flex size-9 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)] sm:size-7"
                         >
                           <ArrowLeft className="size-3.5" aria-hidden="true" />
                         </button>
@@ -1778,7 +2312,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                               aria-label={`Toggle ${plugin.name}`}
                               onClick={() => void toggleBuiltin(plugin.id)}
                               className={cn(
-                                "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors",
+                                "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors before:absolute before:-inset-2 before:content-['']",
                                 enabled
                                   ? "border-brand-500 bg-brand-500"
                                   : "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)]",
@@ -1836,7 +2370,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                                     aria-label={`Toggle ${plugin.name}`}
                                     onClick={() => void toggleCustomPlugin(plugin.id)}
                                     className={cn(
-                                      "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors",
+                                      "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors before:absolute before:-inset-2 before:content-['']",
                                       plugin.enabled
                                         ? "border-brand-500 bg-brand-500"
                                         : "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)]",
@@ -1860,7 +2394,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                 ) : null}
 
                 {showSettings ? (
-                  <div className="mb-2 flex max-h-[48dvh] flex-col gap-3.5 overflow-y-auto rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-3.5 shadow-lg sm:p-4">
+                  <div className="absolute inset-x-0 bottom-full z-30 mb-2 flex max-h-[min(54dvh,26rem)] flex-col gap-3.5 overflow-y-auto overscroll-contain rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] p-3.5 shadow-xl sm:p-4">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5">
                         <button
@@ -1870,7 +2404,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                             setShowAttachMenu(true);
                           }}
                           aria-label="Back to add menu"
-                          className="inline-flex size-7 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+                          className="inline-flex size-9 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:size-7"
                         >
                           <ArrowLeft className="size-3.5" aria-hidden="true" />
                         </button>
@@ -1941,7 +2475,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                   <div
                     role="listbox"
                     aria-label="Prompt templates"
-                    className="mb-2 max-h-[45dvh] overflow-y-auto rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl"
+                    className="absolute inset-x-0 bottom-full z-30 mb-2 max-h-[min(48dvh,24rem)] overflow-y-auto overscroll-contain rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl"
                   >
                     <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/95 px-3.5 py-2 backdrop-blur-xs">
                       <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
@@ -2072,7 +2606,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                                 )
                               }
                               aria-label={`Remove ${att.name}`}
-                              className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)]"
+                              className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)] sm:size-7"
                             >
                               <X className="size-3.5" aria-hidden="true" />
                             </button>
@@ -2097,9 +2631,9 @@ function ChatInterface({ tool }: { tool: Tool }) {
                                 )
                               }
                               aria-label={`Remove ${att.name}`}
-                              className="inline-flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)]"
+                              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)] sm:size-6"
                             >
-                              <X className="size-3" aria-hidden="true" />
+                              <X className="size-3.5 sm:size-3" aria-hidden="true" />
                             </button>
                           </span>
                         ),
@@ -2176,11 +2710,15 @@ function ChatInterface({ tool }: { tool: Tool }) {
                       }
                     }}
                     // 16px on a phone for the iOS zoom reason; 15px from `sm` up.
-                    className="max-h-[216px] min-h-[48px] w-full resize-none rounded-none border-0 border-transparent bg-transparent px-3.5 pt-3 text-base leading-6 shadow-none hover:border-transparent focus:border-transparent focus:outline-none focus:ring-0 focus:ring-transparent focus:ring-offset-0 focus:shadow-none sm:min-h-[52px] sm:px-4 sm:pt-3.5 sm:text-[15px]"
+                    // Extra empty min-height on narrow phones keeps the two-line placeholder unclipped.
+                    className={cn(
+                      "max-h-[216px] w-full resize-none rounded-none border-0 border-transparent bg-transparent px-3.5 pt-3 pb-1.5 text-base leading-6 shadow-none hover:border-transparent focus:border-transparent focus:outline-none focus:ring-0 focus:ring-transparent focus:ring-offset-0 focus:shadow-none sm:min-h-[52px] sm:px-4 sm:pt-3.5 sm:pb-2 sm:text-[15px]",
+                      input.length === 0 ? "min-h-[68px]" : "min-h-[48px]",
+                    )}
                   />
 
-                  <div className="flex min-w-0 items-center justify-between gap-1 px-2 pb-2 sm:px-2.5 sm:pb-2.5">
-                    <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 items-center justify-between gap-2 px-2 pb-2 sm:px-2.5 sm:pb-2.5">
+                    <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -2218,7 +2756,29 @@ function ChatInterface({ tool }: { tool: Tool }) {
                         />
                       </button>
 
-                      <span className="hidden min-w-0 truncate text-[12px] text-[var(--text-muted)] sm:inline">
+                      <button
+                        type="button"
+                        onClick={() => imageInputRef.current?.click()}
+                        disabled={!ready || busy || attaching || overBudget}
+                        aria-label="Attach an image"
+                        title="Attach an image"
+                        className="grid size-10 shrink-0 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:cursor-not-allowed disabled:opacity-40 sm:size-8"
+                      >
+                        <ImageIcon className="size-[18px] sm:size-4" aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={!ready || busy || attaching || overBudget}
+                        aria-label="Attach a file"
+                        title="Attach a file (PDF, TXT, Markdown, CSV, JSON)"
+                        className="grid size-10 shrink-0 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:cursor-not-allowed disabled:opacity-40 sm:size-8"
+                      >
+                        <FileUp className="size-[18px] sm:size-4" aria-hidden="true" />
+                      </button>
+
+                      <span className="hidden min-w-0 truncate pl-1 text-[12px] text-[var(--text-muted)] sm:inline">
                         {hasCustomSettings
                           ? `${persona.trim() ? "Custom persona · " : ""}Creativity ${temperature.toFixed(1)}`
                           : webSearchEnabled
@@ -2233,7 +2793,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                       {input.length > 0 ? (
                         <span
                           className={cn(
-                            "pr-1 text-[11px] tabular-nums",
+                            "pr-1 text-[11px] whitespace-nowrap tabular-nums",
                             input.length > AI_MAX_TURN_CHARS * 0.9
                               ? "text-amber-500"
                               : "text-[var(--text-muted)]",
@@ -2290,10 +2850,37 @@ function ChatInterface({ tool }: { tool: Tool }) {
                     </div>
                   </div>
                 </div>
+                </div>
               </div>
             </div>
-          </>
+            </div>
+
+            {outputStyle === "docs" ? (
+              <DocsLivePane
+                title={activeDocTitle}
+                content={activeDocContent}
+                streaming={busy}
+                onTitleChange={setActiveDocTitle}
+                onContentChange={setActiveDocContent}
+                onDownloadDoc={downloadAsDocFile}
+                onSaveToGoogleDocs={(title, content) => setExportTarget({ title, content })}
+                onAddToCalendar={(title, content) => setCalendarTarget({ title, content })}
+                onClose={() => {
+                  setDocPaneOpen(false);
+                  setMobileView("chat");
+                }}
+                className={cn(
+                  "min-h-0 min-w-0 flex-col",
+                  mobileView === "doc" ? "flex flex-1 lg:flex-none" : "hidden",
+                  docPaneOpen
+                    ? "lg:flex lg:w-[46%] xl:w-[48%] lg:border-l lg:border-[var(--surface-line)]"
+                    : "lg:hidden",
+                )}
+              />
+            ) : null}
+          </div>
         )}
+        </div>
       </div>
 
       {/* Google Docs Export Confirmation Dialog */}
@@ -2491,6 +3078,7 @@ function AssistantMessage({
   onRegenerate,
   onSaveToGoogleDocs,
   onAddToCalendar,
+  onOpenInPane,
 }: {
   content: string;
   style: OutputStyle;
@@ -2501,6 +3089,7 @@ function AssistantMessage({
   onRegenerate?: () => void;
   onSaveToGoogleDocs: (title: string, content: string) => void;
   onAddToCalendar: (title: string, content: string) => void;
+  onOpenInPane?: (title: string, content: string) => void;
 }) {
   const empty = content.length === 0;
   const isDocs = style === "docs";
@@ -2615,6 +3204,16 @@ function AssistantMessage({
         {/* Document Footer Actions */}
         {!streaming && !empty ? (
           <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--surface-line)] bg-[var(--surface-card-2)]/35 px-3.5 py-2 sm:px-6">
+            {onOpenInPane ? (
+              <button
+                type="button"
+                onClick={() => onOpenInPane(docTitle, content)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:h-8"
+              >
+                <PanelRight className="size-3.5 text-brand-500" aria-hidden="true" />
+                <span>Open in pane</span>
+              </button>
+            ) : null}
             <CopyButton
               value={content}
               label="Copy text"

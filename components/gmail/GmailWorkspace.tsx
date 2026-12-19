@@ -253,10 +253,7 @@ export function GmailWorkspace() {
 
   const attachmentInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  const handleAuthFailure = React.useCallback(
-    (status: number) => status === 401 || status === 403,
-    [],
-  );
+  const handleAuthFailure = React.useCallback((status: number) => status === 401, []);
 
   const fetchProfile = React.useCallback(
     async (token: string) => {
@@ -611,7 +608,7 @@ export function GmailWorkspace() {
             <Mail className="size-6" />
           </span>
           <h2 className="mt-4 text-lg font-semibold text-[var(--text-ink)]">
-            {user ? "Reconnect Gmail & Google Drive" : "Connect Gmail & Google Drive"}
+            {user ? "Sync Google Workspace" : "Connect Gmail & Google Drive"}
           </h2>
           <p className="mx-auto mt-2 max-w-lg text-[14px] leading-relaxed text-[var(--text-muted)]">
             Sign in with Google once to connect both Gmail and Google Drive—read and search your

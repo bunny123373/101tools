@@ -169,6 +169,41 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidChatThread(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'outputStyle', 'preview',
+          'messagesJson', 'messageCount', 'pinned',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'outputStyle', 'preview',
+          'activeDocTitle', 'activeDocContent',
+          'messagesJson', 'messageCount', 'pinned',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.outputStyle is string
+        && data.outputStyle.size() <= 10
+        && data.outputStyle in ['docs', 'chat']
+        && data.preview is string
+        && data.preview.size() <= 240
+        && isValidOptionalString(data, 'activeDocTitle', 160)
+        && isValidOptionalString(data, 'activeDocContent', 60000)
+        && data.messagesJson is string
+        && data.messagesJson.size() <= 200000
+        && data.messageCount is number
+        && data.messageCount >= 0
+        && data.messageCount <= 200
+        && data.pinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidToolRequest(data) {
       return data.keys().hasAll(['ownerId', 'toolName', 'category', 'description', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
@@ -357,6 +392,51 @@ service cloud.firestore {
         allow delete: if isVerifiedSignedIn()
           && isValidId(userId)
           && isValidId(pluginId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // Subcollection: Private saved AI Chat threads (Master Gate on parent /users/{userId})
+      match /chatThreads/{threadId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(threadId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isVerifiedSignedIn()
+          && (request.auth.uid == userId || isAdmin())
+          && resource.data.ownerId == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(threadId)
+          && request.auth.uid == userId
+          && isValidChatThread(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(threadId)
+          && request.auth.uid == userId
+          && isValidChatThread(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'outputStyle', 'preview',
+            'activeDocTitle', 'activeDocContent',
+            'messagesJson', 'messageCount', 'pinned',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(threadId)
           && (request.auth.uid == userId || isAdmin())
           && exists(/databases/$(database)/documents/users/$(userId));
       }

@@ -367,7 +367,7 @@ export function Navbar() {
                             className={cn("size-3.5", signingIn && "animate-spin")}
                             aria-hidden="true"
                           />
-                          {signingIn ? "Connecting…" : "Reconnect Drive, Gmail & Calendar"}
+                          {signingIn ? "Syncing…" : "Sync Drive, Gmail & Calendar"}
                         </button>
                       ) : null}
                     </div>
@@ -577,7 +577,7 @@ export function Navbar() {
                           className={cn("size-3.5", signingIn && "animate-spin")}
                           aria-hidden="true"
                         />
-                        {signingIn ? "Connecting…" : "Reconnect Drive, Gmail & Calendar"}
+                        {signingIn ? "Syncing…" : "Sync Drive, Gmail & Calendar"}
                       </button>
                     ) : (
                       <p className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">

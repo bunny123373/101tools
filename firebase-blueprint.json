@@ -126,6 +126,35 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["role"]
+    },
+    "ChatThread": {
+      "title": "AI Chat Thread",
+      "description": "Private per-user saved AI Chat conversation thread and live document state (no base64 image blobs).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "outputStyle": { "type": "string", "enum": ["docs", "chat"] },
+        "preview": { "type": "string", "maxLength": 240 },
+        "activeDocTitle": { "type": "string", "maxLength": 160 },
+        "activeDocContent": { "type": "string", "maxLength": 60000 },
+        "messagesJson": { "type": "string", "maxLength": 200000 },
+        "messageCount": { "type": "integer" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "outputStyle",
+        "preview",
+        "messagesJson",
+        "messageCount",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -144,6 +173,10 @@
     "/users/{userId}/customPlugins/{pluginId}": {
       "schema": { "$ref": "#/entities/CustomPlugin" },
       "description": "Private per-user custom prompt and webhook plugin definitions."
+    },
+    "/users/{userId}/chatThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Private per-user saved AI Chat threads and live Docs pane content."
     },
     "/toolRequests/{requestId}": {
       "schema": { "$ref": "#/entities/ToolRequest" },

@@ -34,6 +34,7 @@ import {
   resolveClientToolStatus,
   useClientLiveCapabilities,
 } from "@/components/tools/workspaces/ai/ai-client";
+import { QuickLaunchStrip } from "@/components/home/QuickLaunchStrip";
 import { toast } from "@/lib/utils/toast";
 
 /* ------------------------------------------------------------------ */
@@ -73,6 +74,7 @@ function OverviewTab() {
 
   return (
     <div className="flex flex-col gap-8">
+      <QuickLaunchStrip />
       <section>
         <h2 className="text-sm font-semibold text-[var(--text-ink)]">Overview</h2>
         <p className="mt-1 text-[13px] text-[var(--text-muted)]">

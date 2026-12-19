@@ -6,6 +6,7 @@ import { organizationJsonLd, websiteJsonLd } from "@/lib/seo";
 import { Hero } from "@/components/home/Hero";
 import { CategoriesSection, ClosingCta, PrivacyStrip, Section } from "@/components/home/Sections";
 import { InstallPrompt, TrendingRail, YourToolsRail } from "@/components/home/YourToolsRail";
+import { QuickLaunchStrip } from "@/components/home/QuickLaunchStrip";
 import { ToolCard } from "@/components/tools/ToolCard";
 import { JsonLd } from "@/components/layout/JsonLd";
 
@@ -31,6 +32,7 @@ export default function HomePage() {
       <Hero />
 
       <div className="mx-auto flex max-w-[1400px] flex-col gap-16 px-4 py-14 sm:px-6 sm:py-16 lg:gap-20 lg:px-8">
+        <QuickLaunchStrip />
         <YourToolsRail />
         <TrendingRail />
 

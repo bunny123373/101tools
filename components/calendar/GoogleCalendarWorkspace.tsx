@@ -335,7 +335,7 @@ export function GoogleCalendarWorkspace() {
         if (res.status === 401 || res.status === 403) {
           setError(
             data?.error ??
-              "Google Calendar access expired or was not granted yet. Click Continue with Google to reconnect.",
+              "Google Calendar access expired or was not granted yet. Click Continue with Google to sync.",
           );
           return;
         }
@@ -699,7 +699,7 @@ export function GoogleCalendarWorkspace() {
           <GoogleSignInButton
             onClick={() => void signIn()}
             loading={signingIn}
-            label="Reconnect Google"
+            label="Continue with Google"
             className="shrink-0"
           />
         </div>

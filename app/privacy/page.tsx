@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PageShell, Prose, Callout, PageCta } from "@/components/layout/PageShell";
 import { PLATFORM_STATS, TOOL_COUNT } from "@/lib/tools/registry";
 import { clampDescription } from "@/lib/seo";
@@ -110,7 +111,7 @@ export default function PrivacyPage() {
         </ul>
         <p>
           You can delete all of it at any time from{" "}
-          <a href="/dashboard">Dashboard → Settings</a>, or by clearing site data in your browser.
+          <Link href="/dashboard">Dashboard → Settings</Link>, or by clearing site data in your browser.
         </p>
 
         <h2>What we collect server-side</h2>
@@ -127,7 +128,7 @@ export default function PrivacyPage() {
           enabled, we receive a single object mapping tool id to open count, with no identifiers,
           no file names, no input content and no cookies. If you would rather send nothing, leave
           the toggle off in{" "}
-          <a href="/dashboard">Dashboard → Settings</a> — and note that a default installation
+          <Link href="/dashboard">Dashboard → Settings</Link> — and note that a default installation
           sends nothing regardless.
         </p>
 

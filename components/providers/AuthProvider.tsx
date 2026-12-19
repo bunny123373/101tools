@@ -159,6 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logoutResolverRef = React.useRef<(() => void) | null>(null);
   const lastExpiryToastAtRef = React.useRef(0);
   const channelRef = React.useRef<BroadcastChannel | null>(null);
+  const currentUidRef = React.useRef<string | null>(null);
 
   const clearTokenState = React.useCallback(() => {
     setCachedAccessToken(null);
@@ -166,17 +167,99 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setTokenExpiresAt(null);
   }, []);
 
+  const applySyncedToken = React.useCallback((token: string, expiresAt: number) => {
+    const remainingMs = expiresAt - Date.now();
+    if (remainingMs <= 1000) return false;
+    setCachedAccessToken(token, remainingMs);
+    setAccessToken(token);
+    setTokenExpiresAt(expiresAt);
+    return true;
+  }, []);
+
+  // Synchronize auth state and active in-memory Workspace tokens across same-origin
+  // open tabs via BroadcastChannel (purely in memory — never written to localStorage/sessionStorage).
+  React.useEffect(() => {
+    if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
+    channelRef.current = channel;
+    channel.onmessage = (
+      event: MessageEvent<
+        | { type?: "signed-out" }
+        | { type?: "request-workspace-sync"; uid?: unknown }
+        | { type?: "workspace-sync"; uid?: unknown; token?: unknown; expiresAt?: unknown }
+      >,
+    ) => {
+      const msg = event.data;
+      if (!msg || typeof msg !== "object") return;
+
+      if (msg.type === "signed-out") {
+        clearTokenState();
+        return;
+      }
+
+      if (msg.type === "request-workspace-sync" && typeof msg.uid === "string") {
+        const activeUid = currentUidRef.current;
+        const activeToken = getCachedAccessToken();
+        const activeExpiresAt = getCachedAccessTokenExpiresAt();
+        if (activeUid && activeUid === msg.uid && activeToken && activeExpiresAt) {
+          channel.postMessage({
+            type: "workspace-sync",
+            uid: activeUid,
+            token: activeToken,
+            expiresAt: activeExpiresAt,
+          });
+        }
+        return;
+      }
+
+      if (
+        msg.type === "workspace-sync" &&
+        typeof msg.uid === "string" &&
+        typeof msg.token === "string" &&
+        msg.token.length >= 10 &&
+        typeof msg.expiresAt === "number" &&
+        Number.isFinite(msg.expiresAt)
+      ) {
+        if (currentUidRef.current && currentUidRef.current === msg.uid) {
+          applySyncedToken(msg.token, msg.expiresAt);
+        }
+      }
+    };
+
+    if (currentUidRef.current && !getCachedAccessToken()) {
+      channel.postMessage({ type: "request-workspace-sync", uid: currentUidRef.current });
+    }
+
+    return () => {
+      channel.close();
+      channelRef.current = null;
+    };
+  }, [applySyncedToken, clearTokenState]);
+
   // Subscribe to Firebase Auth state (persisted across reloads and routes by Firebase Auth).
   React.useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      const prevUid = currentUidRef.current;
+      const nextUid = nextUser?.uid ?? null;
+      currentUidRef.current = nextUid;
       setUser(nextUser);
+
       if (nextUser) {
+        // Switching directly between Google accounts must never reuse the prior user's token.
+        if (prevUid && prevUid !== nextUser.uid && !isSigningInRef.current) {
+          clearTokenState();
+        }
         const cached = getCachedAccessToken();
         if (cached) {
           setAccessToken(cached);
           setTokenExpiresAt(getCachedAccessTokenExpiresAt());
         } else if (!isSigningInRef.current) {
           clearTokenState();
+          // Ask any other open same-origin tab if it holds a live in-memory token for this user.
+          channelRef.current?.postMessage({
+            type: "request-workspace-sync",
+            uid: nextUser.uid,
+          });
         }
       } else {
         clearTokenState();
@@ -185,22 +268,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     return unsubscribe;
-  }, [clearTokenState]);
-
-  // Synchronize explicit sign-out events across open tabs (never transmits tokens).
-  React.useEffect(() => {
-    if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
-    const channel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
-    channelRef.current = channel;
-    channel.onmessage = (event: MessageEvent<{ type?: string }>) => {
-      if (event.data?.type === "signed-out") {
-        clearTokenState();
-      }
-    };
-    return () => {
-      channel.close();
-      channelRef.current = null;
-    };
   }, [clearTokenState]);
 
   // Automatically invalidate the in-memory Workspace token when its ~55m TTL elapses.
@@ -236,11 +303,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const credential = GoogleAuthProvider.credentialFromResult(result);
           const token = credential?.accessToken ?? null;
 
+          currentUidRef.current = result.user.uid;
           setUser(result.user);
           if (token) {
             setCachedAccessToken(token);
+            const expiresAt = getCachedAccessTokenExpiresAt();
             setAccessToken(token);
-            setTokenExpiresAt(getCachedAccessTokenExpiresAt());
+            setTokenExpiresAt(expiresAt);
+            if (expiresAt) {
+              channelRef.current?.postMessage({
+                type: "workspace-sync",
+                uid: result.user.uid,
+                token,
+                expiresAt,
+              });
+            }
           }
 
           if (!options?.silent) {
@@ -254,9 +331,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           return { user: result.user, accessToken: token };
         } catch (error) {
-          console.error("Google Sign-In error:", error);
           const described = describeAuthError(error);
           if (!described.silent) {
+            console.error("Google Sign-In error:", error);
             toast.error(described.title, described.detail);
           }
           return null;
@@ -293,15 +370,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     toast.info(
       "Google session expired",
       serviceLabel
-        ? `Continue with Google to refresh access to ${serviceLabel} and your connected services.`
-        : "Continue with Google to refresh access to Drive, Gmail, Calendar, and Docs.",
+        ? `Continue with Google once to refresh access to ${serviceLabel} and your connected services.`
+        : "Continue with Google once to refresh access to Drive, Gmail, Calendar, and Docs.",
     );
   }, []);
 
   const authorizedFetch = React.useCallback(
     async (input: RequestInfo | URL, options?: AuthorizedFetchOptions): Promise<Response> => {
       const token = getCachedAccessToken();
-      const { invalidateOnForbidden = false, serviceLabel, headers, ...rest } = options ?? {};
+      const { invalidateOnForbidden: _invalidateOnForbidden, serviceLabel, headers, ...rest } =
+        options ?? {};
 
       const mergedHeaders = new Headers(headers);
       if (token && !mergedHeaders.has("Authorization")) {
@@ -313,7 +391,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers: mergedHeaders,
       });
 
-      if (response.status === 401 || (invalidateOnForbidden && response.status === 403)) {
+      // Only clear the unified Workspace token on HTTP 401 (expired/invalid credentials).
+      // HTTP 403 can reflect a single file ACL, missing optional scope, read-only resource,
+      // or per-service API limit — keep all other connected services active.
+      if (response.status === 401) {
         clearTokenState();
         notifySessionExpired(serviceLabel);
       }

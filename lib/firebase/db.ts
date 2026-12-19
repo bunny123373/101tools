@@ -28,6 +28,15 @@ import {
   type CustomPlugin,
   type CustomPluginDraft,
 } from "@/lib/plugins/registry";
+import {
+  CHAT_THREAD_LIMITS,
+  parseStoredMessages,
+  sanitizePreview,
+  sanitizeTitle,
+  serializeMessagesForStorage,
+  sortThreads,
+  type SavedChatThread,
+} from "@/lib/ai/chat-threads";
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]+$/;
 const VALID_REQUEST_CATEGORIES = new Set([
@@ -728,4 +737,115 @@ export async function deleteCustomPluginInCloud(
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+/* ------------------------------------------------------------------ */
+/*  AI Chat Threads Cloud Sync (/users/{uid}/chatThreads/{threadId})   */
+/* ------------------------------------------------------------------ */
+
+export async function listChatThreadsFromCloud(user: User): Promise<SavedChatThread[] | null> {
+  const path = `users/${user.uid}/chatThreads`;
+  try {
+    const q = query(
+      collection(db, "users", user.uid, "chatThreads"),
+      where("ownerId", "==", user.uid),
+      orderBy("updatedAt", "desc"),
+      limit(CHAT_THREAD_LIMITS.maxThreads),
+    );
+    const snap = await getDocs(q);
+    const threads: SavedChatThread[] = snap.docs.map((docSnap) => {
+      const data = docSnap.data();
+      const messages =
+        typeof data.messagesJson === "string" ? parseStoredMessages(data.messagesJson) : [];
+      return {
+        id: docSnap.id,
+        title: sanitizeTitle(typeof data.title === "string" ? data.title : "New chat"),
+        outputStyle: data.outputStyle === "chat" ? "chat" : "docs",
+        preview: sanitizePreview(typeof data.preview === "string" ? data.preview : ""),
+        ...(typeof data.activeDocTitle === "string" && data.activeDocTitle.trim()
+          ? { activeDocTitle: data.activeDocTitle.trim().slice(0, CHAT_THREAD_LIMITS.docTitleMax) }
+          : {}),
+        ...(typeof data.activeDocContent === "string" && data.activeDocContent.length > 0
+          ? { activeDocContent: data.activeDocContent.slice(0, CHAT_THREAD_LIMITS.docContentMax) }
+          : {}),
+        messages,
+        messageCount:
+          typeof data.messageCount === "number" && Number.isFinite(data.messageCount)
+            ? Math.max(0, Math.min(CHAT_THREAD_LIMITS.maxMessages, Math.round(data.messageCount)))
+            : messages.length,
+        pinned: Boolean(data.pinned),
+        createdAt: toIsoString(data.createdAt),
+        updatedAt: toIsoString(data.updatedAt),
+      };
+    });
+    return sortThreads(threads);
+  } catch (error) {
+    if (isTransientOfflineError(error)) return null;
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function upsertChatThreadInCloud(
+  user: User,
+  thread: SavedChatThread,
+): Promise<void> {
+  const safeId = sanitizeId(thread.id, 128);
+  const path = `users/${user.uid}/chatThreads/${safeId}`;
+  const ref = doc(db, "users", user.uid, "chatThreads", safeId);
+
+  const { json: messagesJson, count: messageCount } = serializeMessagesForStorage(thread.messages);
+  const safeTitle = sanitizeTitle(thread.title);
+  const safePreview = sanitizePreview(thread.preview);
+  const safeDocTitle = thread.activeDocTitle?.trim().slice(0, CHAT_THREAD_LIMITS.docTitleMax);
+  const safeDocContent = thread.activeDocContent?.slice(0, CHAT_THREAD_LIMITS.docContentMax);
+
+  try {
+    const profileReady = await ensureUserProfileReady(user);
+    if (!profileReady) return;
+
+    const existingSnap = await getDoc(ref);
+    if (!existingSnap.exists()) {
+      const payload: Record<string, unknown> = {
+        ownerId: user.uid,
+        title: safeTitle,
+        outputStyle: thread.outputStyle === "chat" ? "chat" : "docs",
+        preview: safePreview,
+        messagesJson,
+        messageCount,
+        pinned: Boolean(thread.pinned),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (safeDocTitle) payload.activeDocTitle = safeDocTitle;
+      if (safeDocContent && safeDocContent.length > 0) payload.activeDocContent = safeDocContent;
+      await setDoc(ref, payload);
+    } else {
+      await updateDoc(ref, {
+        title: safeTitle,
+        outputStyle: thread.outputStyle === "chat" ? "chat" : "docs",
+        preview: safePreview,
+        activeDocTitle: safeDocTitle ? safeDocTitle : deleteField(),
+        activeDocContent: safeDocContent && safeDocContent.length > 0 ? safeDocContent : deleteField(),
+        messagesJson,
+        messageCount,
+        pinned: Boolean(thread.pinned),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    if (isTransientOfflineError(error)) return;
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteChatThreadInCloud(user: User, threadId: string): Promise<void> {
+  const safeId = sanitizeId(threadId, 128);
+  const path = `users/${user.uid}/chatThreads/${safeId}`;
+  try {
+    await deleteDoc(doc(db, "users", user.uid, "chatThreads", safeId));
+  } catch (error) {
+    if (isTransientOfflineError(error)) return;
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 

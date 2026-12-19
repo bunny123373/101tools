@@ -523,11 +523,11 @@ export function GoogleDriveWorkspace() {
           <HardDrive className="size-6" />
         </span>
         <h2 className="mt-4 text-lg font-semibold text-[var(--text-ink)]">
-          {user ? "Reconnect Google Drive & Gmail" : "Connect Google Drive & Gmail"}
+          {user ? "Sync Google Workspace" : "Connect Google Drive & Gmail"}
         </h2>
         <p className="mx-auto mt-2 max-w-md text-[14px] leading-relaxed text-[var(--text-muted)]">
           {user
-            ? `You are signed in as ${user.email ?? "your Google account"}. Continue with Google to activate both Google Drive and Gmail for this session.`
+            ? `You are signed in as ${user.email ?? "your Google account"}. Continue once to sync Drive, Gmail, Calendar, and Docs across all tabs.`
             : "Sign in with Google once to connect both Google Drive and Gmail—browse folders, upload or export files, and email processed files seamlessly."}
         </p>
         <div className="mt-6 flex flex-col items-center justify-center gap-3">

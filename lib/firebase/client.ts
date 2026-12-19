@@ -119,9 +119,15 @@ export function createGoogleWorkspaceProvider(loginHint?: string | null): Google
     provider.addScope(scope);
   }
   if (loginHint) {
-    provider.setCustomParameters({ login_hint: loginHint });
+    provider.setCustomParameters({
+      login_hint: loginHint,
+      include_granted_scopes: "true",
+    });
   } else {
-    provider.setCustomParameters({ prompt: "select_account" });
+    provider.setCustomParameters({
+      prompt: "select_account",
+      include_granted_scopes: "true",
+    });
   }
   return provider;
 }
