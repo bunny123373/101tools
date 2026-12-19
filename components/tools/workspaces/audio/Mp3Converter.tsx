@@ -8,6 +8,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -253,6 +255,8 @@ export default function Mp3ConverterWorkspace() {
     options,
   });
 
+  const source = files[0] ?? null;
+  const sourceUrl = useObjectUrl(source);
   const primary = results[0] ?? null;
   const primaryUrl = useObjectUrl(primary?.blob ?? null);
   const outputBytes = results.reduce((sum, item) => sum + item.blob.size, 0);
@@ -295,228 +299,267 @@ export default function Mp3ConverterWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          onReorder={move}
-          category="audio"
-          extAllow={[...ACCEPTED_EXTENSIONS]}
-          multiple
-          maxFiles={MAX_FILES}
-          maxBytes={SITE.limits.audio}
-          reorderable
-          emptyTitle={`Drop any audio or video file to convert to ${label}.`}
-          emptyDescription="FLAC, WAV, M4A/ALAC, AIFF, WMA, APE, WavPack, OGG, Opus and more — plus MKV, MOV, AVI and MP4, whose audio track is kept. Up to 20 files at once."
-          dropzoneHint={`Up to ${MAX_FILES} files, ${Math.round(SITE.limits.audio / 1024 / 1024)} MB each. Reorder to change the output order.`}
-          error={error}
-          stage={stage}
-          percent={percent}
-          done={done}
-          total={total}
-          onRetry={start}
-          renderMeta={(file) => {
-            const track = tracks.find((item) => item.name === file.name);
-            if (!track) return null;
-            if (!track.native) return <span className="text-brand-500">via FFmpeg</span>;
-            return `${formatDuration(track.duration)} · ${track.sampleRate} Hz · ${track.channels === 1 ? "mono" : `${track.channels}ch`}`;
-          }}
-          controls={
-            <div className="flex flex-col gap-4">
-              {tracks.length > 0 ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Stat
-                    label="Files"
-                    value={String(tracks.length)}
-                    hint={lossless ? "all lossless out" : `${nativeCount} fast path`}
-                  />
-                  <Stat
-                    label="Total length"
-                    value={totalDuration > 0 ? formatDuration(totalDuration) : "unknown"}
-                    hint={unknown > 0 ? `${unknown} not measurable here` : "measured"}
-                  />
-                  <Stat label="Input size" value={formatBytes(totalBytes)} />
-                  <Stat
-                    label="Output estimate"
-                    value={formatBytes(estimate)}
-                    hint={
-                      lossless
-                        ? `FLAC at level ${compressionLevel}, from the PCM size`
-                        : `${kbps} kbps x ${formatDuration(totalDuration)}`
-                    }
-                    tone="brand"
-                  />
-                </dl>
-              ) : null}
+      <WorkspaceColumns
+        stickyRight={results.length === 0}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              onReorder={move}
+              category="audio"
+              extAllow={[...ACCEPTED_EXTENSIONS]}
+              multiple
+              maxFiles={MAX_FILES}
+              maxBytes={SITE.limits.audio}
+              reorderable
+              emptyTitle={`Drop any audio or video file to convert to ${label}.`}
+              emptyDescription="FLAC, WAV, M4A/ALAC, AIFF, WMA, APE, WavPack, OGG, Opus and more — plus MKV, MOV, AVI and MP4, whose audio track is kept. Up to 20 files at once."
+              dropzoneHint={`Up to ${MAX_FILES} files, ${Math.round(SITE.limits.audio / 1024 / 1024)} MB each. Reorder to change the output order.`}
+              error={error}
+              stage={stage}
+              percent={percent}
+              done={done}
+              total={total}
+              onRetry={start}
+              renderMeta={(file) => {
+                const track = tracks.find((item) => item.name === file.name);
+                if (!track) return null;
+                if (!track.native) return <span className="text-brand-500">via FFmpeg</span>;
+                return `${formatDuration(track.duration)} · ${track.sampleRate} Hz · ${track.channels === 1 ? "mono" : `${track.channels}ch`}`;
+              }}
+              controls={
+                <div className="flex flex-col gap-4">
+                  {tracks.length > 0 ? (
+                    <dl className="grid grid-cols-2 gap-2">
+                      <Stat
+                        label="Files"
+                        value={String(tracks.length)}
+                        hint={lossless ? "all lossless out" : `${nativeCount} fast path`}
+                      />
+                      <Stat
+                        label="Total length"
+                        value={totalDuration > 0 ? formatDuration(totalDuration) : "unknown"}
+                        hint={unknown > 0 ? `${unknown} not measurable here` : "measured"}
+                      />
+                      <Stat label="Input size" value={formatBytes(totalBytes)} />
+                      <Stat
+                        label="Output estimate"
+                        value={formatBytes(estimate)}
+                        hint={
+                          lossless
+                            ? `FLAC at level ${compressionLevel}, from the PCM size`
+                            : `${kbps} kbps x ${formatDuration(totalDuration)}`
+                        }
+                        tone="brand"
+                      />
+                    </dl>
+                  ) : null}
 
-              <Field
-                label="Output format"
-                hint={formatInfo(format).hint}
-              >
-                {() => (
-                  <Segmented
-                    label="Output format"
-                    value={format}
-                    onChange={(value) => setFormat(value as AudioTarget)}
-                    options={[
-                      { value: "mp3", label: "MP3" },
-                      { value: "flac", label: "FLAC" },
-                    ]}
-                  />
-                )}
-              </Field>
-
-              {lossless ? (
-                <>
                   <Field
-                    label="FLAC compression"
-                    hint={
-                      FLAC_LEVELS.find((level) => level.value === String(compressionLevel))?.hint ??
-                      ""
-                    }
+                    label="Output format"
+                    hint={formatInfo(format).hint}
                   >
                     {() => (
                       <Segmented
-                        label="FLAC compression"
-                        value={String(compressionLevel)}
-                        onChange={(value) => setCompressionLevel(Number(value))}
-                        options={FLAC_LEVELS.map((level) => ({
-                          value: level.value,
-                          label: level.label,
-                        }))}
+                        label="Output format"
+                        value={format}
+                        onChange={(value) => setFormat(value as AudioTarget)}
+                        options={[
+                          { value: "mp3", label: "MP3" },
+                          { value: "flac", label: "FLAC" },
+                        ]}
                       />
                     )}
                   </Field>
 
-                  <Notice tone="info" icon={<FileAudio className="size-4" />}>
-                    FLAC has no target bitrate, so the figure above is an estimate from the uncompressed size.
-                    Real music lands around 55–65% of that, silence compresses to almost nothing, and white
-                    noise barely at all.
-                  </Notice>
-                </>
-              ) : (
-                <Field
-                  label="MP3 bitrate"
-                  hint={`${kbps} kbps: ${
-                    kbps <= 128
-                      ? "speech-optimised"
-                      : kbps <= 192
-                        ? "a good general default"
-                        : "high quality, diminishing returns"
-                  }. 128 suits speech, 192 suits most music, and 320 only helps sources that were already lossy at a high rate.`}
-                >
-                  {() => (
-                    <Segmented
+                  {lossless ? (
+                    <>
+                      <Field
+                        label="FLAC compression"
+                        hint={
+                          FLAC_LEVELS.find((level) => level.value === String(compressionLevel))?.hint ??
+                          ""
+                        }
+                      >
+                        {() => (
+                          <Segmented
+                            label="FLAC compression"
+                            value={String(compressionLevel)}
+                            onChange={(value) => setCompressionLevel(Number(value))}
+                            options={FLAC_LEVELS.map((level) => ({
+                              value: level.value,
+                              label: level.label,
+                            }))}
+                          />
+                        )}
+                      </Field>
+
+                      <Notice tone="info" icon={<FileAudio className="size-4" />}>
+                        FLAC has no target bitrate, so the figure above is an estimate from the uncompressed size.
+                        Real music lands around 55–65% of that, silence compresses to almost nothing, and white
+                        noise barely at all.
+                      </Notice>
+                    </>
+                  ) : (
+                    <Field
                       label="MP3 bitrate"
-                      value={String(kbps)}
-                      onChange={(value) => setKbps(Number(value) as Mp3Bitrate)}
-                      options={MP3_BITRATES.map((rate) => ({ value: String(rate), label: `${rate}` }))}
-                    />
+                      hint={`${kbps} kbps: ${
+                        kbps <= 128
+                          ? "speech-optimised"
+                          : kbps <= 192
+                            ? "a good general default"
+                            : "high quality, diminishing returns"
+                      }. 128 suits speech, 192 suits most music, and 320 only helps sources that were already lossy at a high rate.`}
+                    >
+                      {() => (
+                        <Segmented
+                          label="MP3 bitrate"
+                          value={String(kbps)}
+                          onChange={(value) => setKbps(Number(value) as Mp3Bitrate)}
+                          options={MP3_BITRATES.map((rate) => ({ value: String(rate), label: `${rate}` }))}
+                        />
+                      )}
+                    </Field>
                   )}
-                </Field>
-              )}
 
-              <Checkbox
-                label="Force mono"
-                description={
-                  lossless
-                    ? "Downmixes to one channel. A mono file is about half the size, but stereo music loses its spatial image for good."
-                    : "Halves the bitrate a mono stream needs. Most stereo music gains nothing and loses its spatial image."
-                }
-                checked={mono}
-                onChange={(event) => setMono(event.target.checked)}
-              />
+                  <Checkbox
+                    label="Force mono"
+                    description={
+                      lossless
+                        ? "Downmixes to one channel. A mono file is about half the size, but stereo music loses its spatial image for good."
+                        : "Halves the bitrate a mono stream needs. Most stereo music gains nothing and loses its spatial image."
+                    }
+                    checked={mono}
+                    onChange={(event) => setMono(event.target.checked)}
+                  />
 
-              {needsCore ? (
-                <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                  {format === "flac"
-                    ? `FLAC output always runs through the in-browser FFmpeg core, which is downloaded once and cached: about 31 MB, then every conversion after it is local.`
-                    : `${unknown} of your files are containers this browser cannot decode, so they will be converted with the in-browser FFmpeg core — a one-time download of about 31 MB. The rest stay on the fast native path and never download it.`}
-                </Notice>
-              ) : null}
+                  {needsCore ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                      {format === "flac"
+                        ? `FLAC output always runs through the in-browser FFmpeg core, which is downloaded once and cached: about 31 MB, then every conversion after it is local.`
+                        : `${unknown} of your files are containers this browser cannot decode, so they will be converted with the in-browser FFmpeg core — a one-time download of about 31 MB. The rest stay on the fast native path and never download it.`}
+                    </Notice>
+                  ) : null}
 
-              {corePhase === "loading" ? (
-                <Notice tone="info" icon={<TriangleAlert className="size-4" />}>
-                  Downloading the FFmpeg core. It is cached after this, and your files never leave your device.
-                </Notice>
-              ) : null}
+                  {corePhase === "loading" ? (
+                    <Notice tone="info" icon={<TriangleAlert className="size-4" />}>
+                      Downloading the FFmpeg core. It is cached after this, and your files never leave your device.
+                    </Notice>
+                  ) : null}
 
-              {!lossless && estimate > totalBytes && totalBytes > 0 ? (
-                <Notice tone="info" icon={<TriangleAlert className="size-4" />}>
-                  At {kbps} kbps the output will be larger than the input ({formatBytes(estimate)} against{" "}
-                  {formatBytes(totalBytes)}). Opus and Vorbis files are usually the reason; re-encoding them to MP3 costs
-                  bytes without adding quality.
-                </Notice>
-              ) : null}
-            </div>
-          }
-          action={
-            <ProcessButton
-              onClick={start}
-              disabled={files.length === 0 || isRunning}
-              loading={isRunning}
-              label={`Convert to ${label}`}
-              icon={<Music className="size-4" aria-hidden="true" />}
-            />
-          }
-          secondary={<ResetButton onClick={handleReset} />}
-        />
-
-        {results.length > 0 ? (
-          <ResultsPanel title={results.length === 1 ? `${label} ready` : `${results.length} ${label} files ready`}>
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Stat label="Files" value={String(results.length)} tone="brand" />
-              <Stat label="Output size" value={formatBytes(outputBytes)} />
-              <Stat
-                label={outputBytes < totalBytes ? "Saved" : "Increase"}
-                value={`${percentSaved(totalBytes, outputBytes).toFixed(1)}%`}
-                hint={outputBytes < totalBytes ? "of the input size" : "larger than the input"}
-                tone={outputBytes < totalBytes ? "success" : "default"}
-              />
-              <Stat
-                label={lossless ? "Compression" : "Bitrate"}
-                value={lossless ? `level ${compressionLevel}` : `${kbps} kbps`}
-                hint={lossless ? "lossless" : "target"}
-              />
-            </dl>
-
-            {results.length === 1 && primary && primaryUrl ? (
-              <div className="flex flex-col gap-2">
-                <AudioPreview file={primary.blob} src={primaryUrl} />
-                <div className="flex flex-wrap items-center gap-2">
-                  <DownloadButton blob={primary.blob} filename={primary.filename} label={`Download ${label}`} />
-                  <OpenButton blob={primary.blob} filename={primary.filename} />
+                  {!lossless && estimate > totalBytes && totalBytes > 0 ? (
+                    <Notice tone="info" icon={<TriangleAlert className="size-4" />}>
+                      At {kbps} kbps the output will be larger than the input ({formatBytes(estimate)} against{" "}
+                      {formatBytes(totalBytes)}). Opus and Vorbis files are usually the reason; re-encoding them to MP3 costs
+                      bytes without adding quality.
+                    </Notice>
+                  ) : null}
                 </div>
-                <p className="text-xs text-[var(--text-muted)]">{primary.note}</p>
+              }
+              action={
+                <ProcessButton
+                  onClick={start}
+                  disabled={files.length === 0 || isRunning}
+                  loading={isRunning}
+                  label={`Convert to ${label}`}
+                  icon={<Music className="size-4" aria-hidden="true" />}
+                />
+              }
+              secondary={<ResetButton onClick={handleReset} />}
+            />
+
+            {lossless ? (
+              <Notice tone="info" icon={<Info className="size-4" />}>
+                Lossless means the sample rate and channel count survive intact: a 5.1 file stays 5.1, a 96 kHz master stays
+                96 kHz. It also means the output will usually be larger than a well-compressed 192 kbps MP3 — that is the
+                trade, and it only makes sense for sources you want to keep.
+              </Notice>
+            ) : (
+              <Notice tone="info" icon={<Info className="size-4" />}>
+                MP3 is mono or stereo at 44.1 or 48 kHz. Anything else is resampled and downmixed first, which is a required
+                format constraint rather than a choice - and it is why a 5.1 source does not stay 5.1. For a lossless copy
+                that keeps the original sample rate and channels, switch the output to FLAC.
+              </Notice>
+            )}
+
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {results.length > 0 ? (
+              <ResultsPanel title={results.length === 1 ? `${label} ready` : `${results.length} ${label} files ready`}>
+                <dl className="grid grid-cols-2 gap-2">
+                  <Stat label="Files" value={String(results.length)} tone="brand" />
+                  <Stat label="Output size" value={formatBytes(outputBytes)} />
+                  <Stat
+                    label={outputBytes < totalBytes ? "Saved" : "Increase"}
+                    value={`${percentSaved(totalBytes, outputBytes).toFixed(1)}%`}
+                    hint={outputBytes < totalBytes ? "of the input size" : "larger than the input"}
+                    tone={outputBytes < totalBytes ? "success" : "default"}
+                  />
+                  <Stat
+                    label={lossless ? "Compression" : "Bitrate"}
+                    value={lossless ? `level ${compressionLevel}` : `${kbps} kbps`}
+                    hint={lossless ? "lossless" : "target"}
+                  />
+                </dl>
+
+                {results.length === 1 && primary && primaryUrl ? (
+                  <div className="flex flex-col gap-3">
+                    <div className="grid gap-3">
+                      {source && sourceUrl ? (
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                            Original
+                          </span>
+                          <AudioPreview file={source} src={sourceUrl} />
+                        </div>
+                      ) : null}
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                          {label} output
+                        </span>
+                        <AudioPreview file={primary.blob} src={primaryUrl} />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <DownloadButton blob={primary.blob} filename={primary.filename} label={`Download ${label}`} />
+                      <OpenButton blob={primary.blob} filename={primary.filename} />
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)]">{primary.note}</p>
+                  </div>
+                ) : results.length > 1 ? (
+                  <DownloadGroup
+                    items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
+                    zipName={`${format}-converted.zip`}
+                    originalTotalBytes={totalBytes}
+                  />
+                ) : null}
+              </ResultsPanel>
+            ) : source && sourceUrl ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Original
+                </span>
+                <AudioPreview file={source} src={sourceUrl} />
+                <p className="text-xs text-[var(--text-muted)]">
+                  Run Convert to {label} on the left to compare the source against the converted output here.
+                </p>
               </div>
-            ) : results.length > 1 ? (
-              <DownloadGroup
-                items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
-                zipName={`${format}-converted.zip`}
-                originalTotalBytes={totalBytes}
+            ) : (
+              <ToolEmptyState
+                icon={<Music className="size-5" />}
+                title={`Original vs ${label} output`}
+                description="Drop audio or video files on the left to preview the source and compare the converted output side by side."
               />
-            ) : null}
-          </ResultsPanel>
-        ) : null}
-
-        {lossless ? (
-          <Notice tone="info" icon={<Info className="size-4" />}>
-            Lossless means the sample rate and channel count survive intact: a 5.1 file stays 5.1, a 96 kHz master stays
-            96 kHz. It also means the output will usually be larger than a well-compressed 192 kbps MP3 — that is the
-            trade, and it only makes sense for sources you want to keep.
-          </Notice>
-        ) : (
-          <Notice tone="info" icon={<Info className="size-4" />}>
-            MP3 is mono or stereo at 44.1 or 48 kHz. Anything else is resampled and downmixed first, which is a required
-            format constraint rather than a choice - and it is why a 5.1 source does not stay 5.1. For a lossless copy
-            that keeps the original sample rate and channels, switch the output to FLAC.
-          </Notice>
-        )}
-
-        <PrivacyNote mode="local" detailed />
-      </div>
+            )}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

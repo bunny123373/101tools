@@ -8,6 +8,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -247,26 +249,29 @@ export default function VideoSpeedWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          category="video"
-          maxBytes={SITE.limits.video}
-          emptyTitle="Drop a video to change its speed."
-          emptyDescription="Speed it up, slow it down, and choose what happens to the pitch."
-          dropzoneHint="One video at a time, up to 500 MB. The export records in real time at the new speed."
-          error={error}
-          stage={stage}
-          percent={percent}
-          onRetry={startExport}
-          renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
-          controls={
-            <div className="flex flex-col gap-4">
-              {meta ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="video"
+              maxBytes={SITE.limits.video}
+              emptyTitle="Drop a video to change its speed."
+              emptyDescription="Speed it up, slow it down, and choose what happens to the pitch."
+              dropzoneHint="One video at a time, up to 500 MB. The export records in real time at the new speed."
+              error={error}
+              stage={stage}
+              percent={percent}
+              onRetry={startExport}
+              renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
+              controls={
+                <div className="flex flex-col gap-4">
+                  {meta ? (
+                    <dl className="grid grid-cols-2 gap-2">
                   <Stat label="Original length" value={formatDuration(meta.duration)} />
                   <Stat label="New length" value={formatDuration(outDuration)} tone="brand" />
                   <Stat
@@ -368,69 +373,94 @@ export default function VideoSpeedWorkspace() {
           secondary={<ResetButton onClick={handleReset} />}
         />
 
-        {isRunning && tick ? (
-          <RecordingBar
-            elapsed={tick.mediaTime}
-            remaining={tick.remaining}
-            onCancel={() => {
-              setCancelled(true);
-              recorderRef.current?.cancel("Recording cancelled.");
-            }}
-          />
-        ) : null}
+            {isRunning && tick ? (
+              <RecordingBar
+                elapsed={tick.mediaTime}
+                remaining={tick.remaining}
+                onCancel={() => {
+                  setCancelled(true);
+                  recorderRef.current?.cancel("Recording cancelled.");
+                }}
+              />
+            ) : null}
 
-        {cancelled && !isRunning ? (
-          <Notice tone="info" icon={<Info className="size-4" />}>
-            Recording cancelled, so nothing was exported.
-          </Notice>
-        ) : null}
-
-        {metaError ? (
-          <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-            {metaError}
-          </Notice>
-        ) : null}
-
-        {result && source ? (
-          <ResultsPanel title="Speed-changed video">
-            <SizeComparisonStats
-              beforeBytes={source.size}
-              afterBytes={result.blob.size}
-              beforeWidth={meta?.width}
-              beforeHeight={meta?.height}
-              afterWidth={result.width}
-              afterHeight={result.height}
-            />
-            {noAudio ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                The browser did not release an audio track, so the export is silent.
+            {cancelled && !isRunning ? (
+              <Notice tone="info" icon={<Info className="size-4" />}>
+                Recording cancelled, so nothing was exported.
               </Notice>
             ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <DownloadButton blob={result.blob} filename={result.filename} label="Download video" />
-              {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
-            </div>
-            {resultUrl ? (
-              <div className="flex flex-col gap-1.5">
-                <VideoPreview file={result.blob} src={resultUrl} controls />
-                <p className="truncate text-xs text-[var(--text-muted)]">
-                  {result.filename} &middot; {result.note}
-                </p>
-              </div>
+
+            {metaError ? (
+              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                {metaError}
+              </Notice>
             ) : null}
-          </ResultsPanel>
-        ) : null}
 
-        {sourceUrl && !result ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-ink)]">Source</h3>
-            <VideoPreview file={source} src={sourceUrl} controls />
-            <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
-          </div>
-        ) : null}
-
-        <PrivacyNote mode="local" detailed />
-      </div>
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {result && source ? (
+              <ResultsPanel title="Speed-changed video">
+                <SizeComparisonStats
+                  className="lg:grid-cols-2"
+                  beforeBytes={source.size}
+                  afterBytes={result.blob.size}
+                  beforeWidth={meta?.width}
+                  beforeHeight={meta?.height}
+                  afterWidth={result.width}
+                  afterHeight={result.height}
+                />
+                {noAudio ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    The browser did not release an audio track, so the export is silent.
+                  </Notice>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <DownloadButton blob={result.blob} filename={result.filename} label="Download video" />
+                  {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
+                </div>
+                <div className="grid gap-3">
+                  {sourceUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                        Original
+                      </span>
+                      <VideoPreview file={source} src={sourceUrl} controls />
+                    </div>
+                  ) : null}
+                  {resultUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                        {rate.toFixed(2)}x output
+                      </span>
+                      <VideoPreview file={result.blob} src={resultUrl} controls />
+                      <p className="truncate text-xs text-[var(--text-muted)]">
+                        {result.filename} &middot; {result.note}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              </ResultsPanel>
+            ) : sourceUrl && source ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Original
+                </span>
+                <VideoPreview file={source} src={sourceUrl} controls />
+                <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
+              </div>
+            ) : (
+              <ToolEmptyState
+                icon={<Gauge className="size-5" />}
+                title="Original vs speed-changed video"
+                description="Drop a video on the left to preview the source clip and compare playback at your chosen speed."
+              />
+            )}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

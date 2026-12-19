@@ -340,7 +340,18 @@ export async function runImageStreaming(
 
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("text/event-stream")) {
-    // Not a stream: a validation or rate-limit failure, in the usual envelope.
+    // A proxy may strip Accept: text/event-stream and receive the non-streaming
+    // JSON response instead. Accept a valid 200 image envelope; otherwise surface
+    // the usual error envelope.
+    if (response.ok && contentType.includes("application/json")) {
+      let data: unknown;
+      try {
+        data = await response.json();
+      } catch {
+        throw new AiRequestError("upstream", "The server sent a response we could not understand.");
+      }
+      return parseOrFail(imageResponseSchema, data);
+    }
     throw await toError(response);
   }
   if (!response.body) throw await toError(response);
@@ -351,46 +362,56 @@ export async function runImageStreaming(
   let imageResult: ImageResponse | null = null;
   let failure: AiRequestError | null = null;
 
+  const processFrame = (frame: string) => {
+    for (const line of frame.split("\n")) {
+      if (!line.startsWith("data:")) continue;
+      const raw = line.slice(5).trim();
+      if (!raw || raw === "[DONE]") continue;
+
+      let event: { type?: string };
+      try {
+        event = JSON.parse(raw) as { type?: string };
+      } catch {
+        continue;
+      }
+
+      if (event.type === "stage") {
+        const parsed = imageStageSchema.safeParse(
+          (event as { stage?: unknown }).stage,
+        );
+        if (parsed.success) onStage(parsed.data);
+      } else if (event.type === "image") {
+        const { type: _type, ...rest } = event as { type: string; [key: string]: unknown };
+        void _type;
+        const parsed = imageResponseSchema.safeParse({ ok: true, ...rest });
+        if (parsed.success) imageResult = parsed.data;
+      } else if (event.type === "error") {
+        const record = event as { code?: unknown; message?: unknown };
+        const code = AI_ERROR_CODES.includes(record.code as never)
+          ? (record.code as AiErrorCode)
+          : "upstream";
+        failure = new AiRequestError(
+          code,
+          typeof record.message === "string" ? record.message : "The image could not be generated.",
+        );
+      }
+    }
+  };
+
   const drain = (flush: boolean) => {
     let boundary = buffer.indexOf("\n\n");
     while (boundary !== -1) {
       const frame = buffer.slice(0, boundary);
       buffer = buffer.slice(boundary + 2);
       boundary = buffer.indexOf("\n\n");
-
-      for (const line of frame.split("\n")) {
-        if (!line.startsWith("data:")) continue;
-        const raw = line.slice(5).trim();
-        if (!raw || raw === "[DONE]") continue;
-
-        let event: { type?: string };
-        try {
-          event = JSON.parse(raw) as { type?: string };
-        } catch {
-          continue;
-        }
-
-        if (event.type === "stage") {
-          const parsed = imageStageSchema.safeParse(
-            (event as { stage?: unknown }).stage,
-          );
-          if (parsed.success) onStage(parsed.data);
-        } else if (event.type === "image") {
-          const parsed = imageResponseSchema.safeParse({ ok: true, ...(event as object) });
-          if (parsed.success) imageResult = parsed.data;
-        } else if (event.type === "error") {
-          const record = event as { code?: unknown; message?: unknown };
-          const code = AI_ERROR_CODES.includes(record.code as never)
-            ? (record.code as AiErrorCode)
-            : "upstream";
-          failure = new AiRequestError(
-            code,
-            typeof record.message === "string" ? record.message : "The image could not be generated.",
-          );
-        }
-      }
+      processFrame(frame);
     }
-    if (flush) buffer = "";
+    if (flush) {
+      if (buffer.trim().length > 0) {
+        processFrame(buffer);
+      }
+      buffer = "";
+    }
   };
 
   for (;;) {

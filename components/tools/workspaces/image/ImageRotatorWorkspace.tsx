@@ -23,6 +23,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -250,195 +252,211 @@ export default function ImageRotatorWorkspace() {
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="image"
-        maxBytes={SITE.limits.image}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel="Drop an image here to rotate it"
-        dropzoneHint="One image at a time. 90° turns swap the width and height; free angles grow the canvas to the rotated bounding box."
-        emptyTitle="Drop your files here to get started."
-        emptyDescription="Rotate in 90° steps or by any angle, optionally mirroring in the same pass, with a live preview."
-        controls={
-          <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" onClick={() => step(-90)} disabled={!file}>
-                <RotateCcw className="size-4" aria-hidden="true" />
-                Rotate left 90°
-              </Button>
-              <Button size="sm" onClick={() => step(90)} disabled={!file}>
-                <RotateCw className="size-4" aria-hidden="true" />
-                Rotate right 90°
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setDegrees(0)} disabled={!file || degrees === 0}>
-                Straighten
-              </Button>
-            </div>
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <FileStage
+            files={files}
+            onAdd={add}
+            onRemove={remove}
+            onClear={clear}
+            category="image"
+            maxBytes={SITE.limits.image}
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+            dropzoneLabel="Drop an image here to rotate it"
+            dropzoneHint="One image at a time. 90° turns swap the width and height; free angles grow the canvas to the rotated bounding box."
+            emptyTitle="Drop your files here to get started."
+            emptyDescription="Rotate in 90° steps or by any angle, optionally mirroring in the same pass, with a live preview."
+            controls={
+              <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" onClick={() => step(-90)} disabled={!file}>
+                    <RotateCcw className="size-4" aria-hidden="true" />
+                    Rotate left 90°
+                  </Button>
+                  <Button size="sm" onClick={() => step(90)} disabled={!file}>
+                    <RotateCw className="size-4" aria-hidden="true" />
+                    Rotate right 90°
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setDegrees(0)} disabled={!file || degrees === 0}>
+                    Straighten
+                  </Button>
+                </div>
 
-            <Field
-              label={`Free angle — ${degrees}°`}
-              hint="Rotation is applied first, then the mirror below, in the rotated frame. The angle accumulates from the 90° buttons."
-            >
-              {({ id, describedBy }) => (
-                <Slider
-                  id={id}
-                  aria-describedby={describedBy}
-                  min={-180}
-                  max={180}
-                  step={1}
-                  value={degrees}
-                  onChange={(event) => setDegrees(Number(event.target.value))}
-                />
-              )}
-            </Field>
-
-            <div className="flex flex-col gap-2.5">
-              <Checkbox
-                label="Mirror horizontally"
-                description="Applied in the rotated frame, so it mirrors the already-rotated picture."
-                checked={flipHorizontal}
-                onChange={(event) => setFlipHorizontal(event.target.checked)}
-              />
-              <Checkbox
-                label="Mirror vertically"
-                description="Use this to turn an upside-down scan the right way up in one pass."
-                checked={flipVertical}
-                onChange={(event) => setFlipVertical(event.target.checked)}
-              />
-            </div>
-
-            {type === "image/png" ? (
-              <Notice tone="info">
-                PNG output is lossless, so there is no quality setting — every pixel is written as it
-                is.
-              </Notice>
-            ) : (
-              <Field
-                label={`Output quality — ${quality}%`}
-                hint="Rotating re-encodes the image. 92 and above keeps the recompression effectively invisible."
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={40}
-                    max={100}
-                    step={1}
-                    value={quality}
-                    onChange={(event) => setQuality(Number(event.target.value))}
-                  />
-                )}
-              </Field>
-            )}
-
-            {type === "image/jpeg" ? (
-              <Field
-                label="Background for the corners left empty"
-                hint="A free angle leaves gaps at the corners of the new canvas. JPEG has no alpha channel, so those pixels are filled with this colour."
-              >
-                {({ id, describedBy }) => (
-                  <div className="flex items-center gap-2">
-                    <input
+                <Field
+                  label={`Free angle — ${degrees}°`}
+                  hint="Rotation is applied first, then the mirror below, in the rotated frame. The angle accumulates from the 90° buttons."
+                >
+                  {({ id, describedBy }) => (
+                    <Slider
                       id={id}
-                      type="color"
                       aria-describedby={describedBy}
-                      value={background}
-                      onChange={(event) => setBackground(event.target.value)}
-                      className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
+                      min={-180}
+                      max={180}
+                      step={1}
+                      value={degrees}
+                      onChange={(event) => setDegrees(Number(event.target.value))}
                     />
-                    <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
-                      {background}
-                    </span>
-                  </div>
+                  )}
+                </Field>
+
+                <div className="flex flex-col gap-2.5">
+                  <Checkbox
+                    label="Mirror horizontally"
+                    description="Applied in the rotated frame, so it mirrors the already-rotated picture."
+                    checked={flipHorizontal}
+                    onChange={(event) => setFlipHorizontal(event.target.checked)}
+                  />
+                  <Checkbox
+                    label="Mirror vertically"
+                    description="Use this to turn an upside-down scan the right way up in one pass."
+                    checked={flipVertical}
+                    onChange={(event) => setFlipVertical(event.target.checked)}
+                  />
+                </div>
+
+                {type === "image/png" ? (
+                  <Notice tone="info">
+                    PNG output is lossless, so there is no quality setting — every pixel is written as it
+                    is.
+                  </Notice>
+                ) : (
+                  <Field
+                    label={`Output quality — ${quality}%`}
+                    hint="Rotating re-encodes the image. 92 and above keeps the recompression effectively invisible."
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={40}
+                        max={100}
+                        step={1}
+                        value={quality}
+                        onChange={(event) => setQuality(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
                 )}
-              </Field>
-            ) : null}
 
-            {onQuarter ? null : (
-              <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
-                {degrees}° is not a quarter turn, so the canvas grows to the rotated bounding box and
-                the corners have no image data. The background colour fills them for JPEG; PNG and
-                WebP keep them transparent.
-              </Notice>
-            )}
+                {type === "image/jpeg" ? (
+                  <Field
+                    label="Background for the corners left empty"
+                    hint="A free angle leaves gaps at the corners of the new canvas. JPEG has no alpha channel, so those pixels are filled with this colour."
+                  >
+                    {({ id, describedBy }) => (
+                      <div className="flex items-center gap-2">
+                        <input
+                          id={id}
+                          type="color"
+                          aria-describedby={describedBy}
+                          value={background}
+                          onChange={(event) => setBackground(event.target.value)}
+                          className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
+                        />
+                        <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
+                          {background}
+                        </span>
+                      </div>
+                    )}
+                  </Field>
+                ) : null}
 
-            <p className="text-xs text-[var(--text-muted)]">
-              Output format: {outputName}
-              {reformat
-                ? ` — this browser cannot re-encode ${sourceLabel}, so the result is written as ${outputName}.`
-                : ", the same as the source."}
-            </p>
-          </div>
-        }
-        action={
-          <ProcessButton
-            label="Rotate"
-            icon={<RotateCw className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={!file}
-            loading={isRunning}
+                {onQuarter ? null : (
+                  <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
+                    {degrees}° is not a quarter turn, so the canvas grows to the rotated bounding box and
+                    the corners have no image data. The background colour fills them for JPEG; PNG and
+                    WebP keep them transparent.
+                  </Notice>
+                )}
+
+                <p className="text-xs text-[var(--text-muted)]">
+                  Output format: {outputName}
+                  {reformat
+                    ? ` — this browser cannot re-encode ${sourceLabel}, so the result is written as ${outputName}.`
+                    : ", the same as the source."}
+                </p>
+              </div>
+            }
+            action={
+              <ProcessButton
+                label="Rotate"
+                icon={<RotateCw className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={!file}
+                loading={isRunning}
+              />
+            }
+            secondary={<ResetButton onClick={resetAll} />}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
-      />
+        right={
+          <>
+            {file ? (
+              <figure className="flex flex-col gap-2">
+                <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
+                  <canvas
+                    ref={canvasRef}
+                    role="img"
+                    aria-label={`Live preview of ${file.name} rotated ${degrees} degrees${
+                      flipHorizontal ? " and mirrored horizontally" : ""
+                    }${flipVertical ? " and mirrored vertically" : ""}`}
+                    className="max-h-72 max-w-full"
+                  />
+                </div>
+                <figcaption className="text-xs text-[var(--text-muted)]">
+                  Live preview at preview size. The download is rendered at the full{" "}
+                  {result ? `${result.width} × ${result.height}px` : "original"} resolution.
+                </figcaption>
+                {previewError ? <Notice tone="warning">{previewError}</Notice> : null}
+              </figure>
+            ) : (
+              <div className="rounded-[10px] border border-[var(--surface-line)]">
+                <ToolEmptyState
+                  title="Rotation preview & comparison"
+                  description="Drop an image on the left to inspect the rotated canvas live and compare before vs after sizes."
+                  className="py-10"
+                />
+              </div>
+            )}
 
-      {file ? (
-        <figure className="mt-5 flex flex-col gap-2">
-          <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
-            <canvas
-              ref={canvasRef}
-              role="img"
-              aria-label={`Live preview of ${file.name} rotated ${degrees} degrees${
-                flipHorizontal ? " and mirrored horizontally" : ""
-              }${flipVertical ? " and mirrored vertically" : ""}`}
-              className="max-h-72 max-w-full"
-            />
-          </div>
-          <figcaption className="text-xs text-[var(--text-muted)]">
-            Live preview at preview size. The download is rendered at the full{" "}
-            {result ? `${result.width} × ${result.height}px` : "original"} resolution.
-          </figcaption>
-          {previewError ? <Notice tone="warning">{previewError}</Notice> : null}
-        </figure>
-      ) : null}
-
-      {result?.source ? (
-        <ResultsPanel title="Rotated image" className="mt-6">
-          <div className="flex flex-col gap-4">
-            <BeforeAfter
-              beforeBlob={result.source}
-              afterBlob={result.blob}
-              beforeBytes={result.source.size}
-              afterBytes={result.blob.size}
-              afterWidth={result.width}
-              afterHeight={result.height}
-              beforeLabel="Original"
-              afterLabel={`Rotated ${degrees}°`}
-            />
-            {grew ? (
-              <Notice tone="warning">
-                The rotated file is{" "}
-                {formatBytes(result.blob.size - result.source.size)} larger than the source. Re-encoding
-                is the cause, not the rotation — drop the quality to 85 or so and check again.
-              </Notice>
+            {result?.source ? (
+              <ResultsPanel title="Rotated image">
+                <div className="flex flex-col gap-4">
+                  <BeforeAfter
+                    beforeBlob={result.source}
+                    afterBlob={result.blob}
+                    beforeBytes={result.source.size}
+                    afterBytes={result.blob.size}
+                    afterWidth={result.width}
+                    afterHeight={result.height}
+                    beforeLabel="Original"
+                    afterLabel={`Rotated ${degrees}°`}
+                  />
+                  {grew ? (
+                    <Notice tone="warning">
+                      The rotated file is{" "}
+                      {formatBytes(result.blob.size - result.source.size)} larger than the source. Re-encoding
+                      is the cause, not the rotation — drop the quality to 85 or so and check again.
+                    </Notice>
+                  ) : null}
+                  <DownloadButton
+                    blob={result.blob}
+                    filename={result.filename}
+                    caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
+                  />
+                </div>
+              </ResultsPanel>
             ) : null}
-            <DownloadButton
-              blob={result.blob}
-              filename={result.filename}
-              caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
-            />
-          </div>
-        </ResultsPanel>
-      ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

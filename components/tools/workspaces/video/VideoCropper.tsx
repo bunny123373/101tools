@@ -8,6 +8,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -289,170 +291,190 @@ export default function VideoCropperWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          category="video"
-          maxBytes={SITE.limits.video}
-          emptyTitle="Drop a video to crop it."
-          emptyDescription="Pick a ratio, drag the rectangle over a live frame, then export."
-          dropzoneHint="One video at a time, up to 500 MB. Exporting records in real time."
-          error={error}
-          stage={stage}
-          percent={percent}
-          onRetry={startExport}
-          renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
-          controls={
-            <div className="flex flex-col gap-4">
-              {meta ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  <Stat label="Source" value={`${meta.width} x ${meta.height}`} />
-                  <Stat
-                    label="Cropped output"
-                    value={`${cropPixels.w} x ${cropPixels.h}`}
-                    hint="rounded to even numbers"
-                    tone="brand"
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="video"
+              maxBytes={SITE.limits.video}
+              emptyTitle="Drop a video to crop it."
+              emptyDescription="Pick a ratio, drag the rectangle over a live frame, then export."
+              dropzoneHint="One video at a time, up to 500 MB. Exporting records in real time."
+              error={error}
+              stage={stage}
+              percent={percent}
+              onRetry={startExport}
+              renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
+              controls={
+                <div className="flex flex-col gap-4">
+                  {meta ? (
+                    <dl className="grid grid-cols-2 gap-2">
+                      <Stat label="Source" value={`${meta.width} x ${meta.height}`} />
+                      <Stat
+                        label="Cropped output"
+                        value={`${cropPixels.w} x ${cropPixels.h}`}
+                        hint="rounded to even numbers"
+                        tone="brand"
+                      />
+                      <Stat label="Size estimate" value={formatBytes(estimate)} hint="at 3000 kbps" />
+                    </dl>
+                  ) : null}
+
+                  <Field label="Aspect ratio" hint="Presets fit the largest rectangle of that shape inside the frame.">
+                    {() => (
+                      <Segmented
+                        label="Aspect ratio"
+                        size="sm"
+                        value={presetId}
+                        onChange={(id) => {
+                          setPresetId(id);
+                          setFreeCrop(null);
+                        }}
+                        options={PRESETS.map((preset) => ({ value: preset.id, label: preset.label }))}
+                      />
+                    )}
+                  </Field>
+
+                  <Field label="Output format" hint="Driven by real MediaRecorder support in this browser.">
+                    {({ id }) => (
+                      <Select id={id} value={formatId} onChange={(event) => setFormatId(event.target.value)}>
+                        {VIDEO_FORMATS.map((format) => (
+                          <option key={format.id} value={format.id}>
+                            {format.label}
+                            {support ? (support[format.capability] ? "" : " - not available here") : ""}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+
+                  <Field label="Frame rate">
+                    {() => (
+                      <Segmented
+                        label="Frame rate"
+                        size="sm"
+                        value={String(fps)}
+                        onChange={(value) => setFps(Number(value))}
+                        options={FPS_CHOICES.map((value) => ({ value: String(value), label: String(value) }))}
+                      />
+                    )}
+                  </Field>
+
+                  <Checkbox
+                    label="Keep the audio track"
+                    description="The soundtrack is carried across and re-encoded with the cropped video."
+                    checked={keepAudio}
+                    onChange={(event) => setKeepAudio(event.target.checked)}
                   />
-                  <Stat label="Size estimate" value={formatBytes(estimate)} hint="at 3000 kbps" />
-                </dl>
-              ) : null}
+                </div>
+              }
+              action={
+                <ProcessButton
+                  onClick={startExport}
+                  disabled={!source || isRunning || !picked?.supported || !meta}
+                  loading={isRunning}
+                  label="Export crop"
+                  icon={<CropIcon className="size-4" aria-hidden="true" />}
+                />
+              }
+              secondary={<ResetButton onClick={handleReset} />}
+            />
 
-              <Field label="Aspect ratio" hint="Presets fit the largest rectangle of that shape inside the frame.">
-                {() => (
-                  <Segmented
-                    label="Aspect ratio"
-                    size="sm"
-                    value={presetId}
-                    onChange={(id) => {
-                      setPresetId(id);
-                      setFreeCrop(null);
-                    }}
-                    options={PRESETS.map((preset) => ({ value: preset.id, label: preset.label }))}
-                  />
-                )}
-              </Field>
-
-              <Field label="Output format" hint="Driven by real MediaRecorder support in this browser.">
-                {({ id }) => (
-                  <Select id={id} value={formatId} onChange={(event) => setFormatId(event.target.value)}>
-                    {VIDEO_FORMATS.map((format) => (
-                      <option key={format.id} value={format.id}>
-                        {format.label}
-                        {support ? (support[format.capability] ? "" : " - not available here") : ""}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
-
-              <Field label="Frame rate">
-                {() => (
-                  <Segmented
-                    label="Frame rate"
-                    size="sm"
-                    value={String(fps)}
-                    onChange={(value) => setFps(Number(value))}
-                    options={FPS_CHOICES.map((value) => ({ value: String(value), label: String(value) }))}
-                  />
-                )}
-              </Field>
-
-              <Checkbox
-                label="Keep the audio track"
-                description="The soundtrack is carried across and re-encoded with the cropped video."
-                checked={keepAudio}
-                onChange={(event) => setKeepAudio(event.target.checked)}
+            {isRunning && tick ? (
+              <RecordingBar
+                elapsed={tick.mediaTime}
+                remaining={tick.remaining}
+                onCancel={() => {
+                  setCancelled(true);
+                  recorderRef.current?.cancel("Recording cancelled.");
+                }}
               />
-            </div>
-          }
-          action={
-            <ProcessButton
-              onClick={startExport}
-              disabled={!source || isRunning || !picked?.supported || !meta}
-              loading={isRunning}
-              label="Export crop"
-              icon={<CropIcon className="size-4" aria-hidden="true" />}
-            />
-          }
-          secondary={<ResetButton onClick={handleReset} />}
-        />
+            ) : null}
 
-        {sourceUrl && meta ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-ink)]">Crop rectangle</h3>
-            <CropSurface
-              src={sourceUrl}
-              label={source.name}
-              crop={crop}
-              locked={locked}
-              disabled={isRunning}
-              onChange={setFreeCrop}
-            />
-            <p className="text-xs text-[var(--text-muted)]">
-              Drag inside the rectangle to move it, or drag the corner to resize in Free mode. Arrow keys nudge by 1% and
-              Shift + arrow resizes. The rule-of-thirds grid helps you line things up.
-            </p>
-          </div>
-        ) : null}
-
-        {isRunning && tick ? (
-          <RecordingBar
-            elapsed={tick.mediaTime}
-            remaining={tick.remaining}
-            onCancel={() => {
-              setCancelled(true);
-              recorderRef.current?.cancel("Recording cancelled.");
-            }}
-          />
-        ) : null}
-
-        {cancelled && !isRunning ? (
-          <Notice tone="info" icon={<Info className="size-4" />}>
-            Recording cancelled, so nothing was exported.
-          </Notice>
-        ) : null}
-
-        {probeError ? (
-          <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-            {probeError}
-          </Notice>
-        ) : null}
-
-        {result && source ? (
-          <ResultsPanel title="Cropped video">
-            <SizeComparisonStats
-              beforeBytes={source.size}
-              afterBytes={result.blob.size}
-              beforeWidth={meta?.width}
-              beforeHeight={meta?.height}
-              afterWidth={result.width}
-              afterHeight={result.height}
-            />
-            {noAudio ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                The browser did not release an audio track, so the export is silent.
+            {cancelled && !isRunning ? (
+              <Notice tone="info" icon={<Info className="size-4" />}>
+                Recording cancelled, so nothing was exported.
               </Notice>
             ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <DownloadButton blob={result.blob} filename={result.filename} label="Download crop" />
-              {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
-            </div>
-            {resultUrl ? (
-              <div className="flex flex-col gap-1.5">
-                <VideoPreview file={result.blob} src={resultUrl} controls />
-                <p className="truncate text-xs text-[var(--text-muted)]">
-                  {result.filename} &middot; {result.note}
+
+            {probeError ? (
+              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                {probeError}
+              </Notice>
+            ) : null}
+
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {sourceUrl && meta ? (
+              <div className="flex flex-col gap-2">
+                <h3 className="text-sm font-semibold text-[var(--text-ink)]">Crop rectangle</h3>
+                <CropSurface
+                  src={sourceUrl}
+                  label={source.name}
+                  crop={crop}
+                  locked={locked}
+                  disabled={isRunning}
+                  onChange={setFreeCrop}
+                />
+                <p className="text-xs text-[var(--text-muted)]">
+                  Drag inside the rectangle to move it, or drag the corner to resize in Free mode. Arrow keys nudge by 1% and
+                  Shift + arrow resizes. The rule-of-thirds grid helps you line things up.
                 </p>
               </div>
             ) : null}
-          </ResultsPanel>
-        ) : null}
 
-        <PrivacyNote mode="local" detailed />
-      </div>
+            {result && source ? (
+              <ResultsPanel title="Cropped video">
+                <SizeComparisonStats
+                  className="lg:grid-cols-2"
+                  beforeBytes={source.size}
+                  afterBytes={result.blob.size}
+                  beforeWidth={meta?.width}
+                  beforeHeight={meta?.height}
+                  afterWidth={result.width}
+                  afterHeight={result.height}
+                />
+                {noAudio ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    The browser did not release an audio track, so the export is silent.
+                  </Notice>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <DownloadButton blob={result.blob} filename={result.filename} label="Download crop" />
+                  {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
+                </div>
+                {resultUrl ? (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                      Cropped output
+                    </span>
+                    <VideoPreview file={result.blob} src={resultUrl} controls />
+                    <p className="truncate text-xs text-[var(--text-muted)]">
+                      {result.filename} &middot; {result.note}
+                    </p>
+                  </div>
+                ) : null}
+              </ResultsPanel>
+            ) : null}
+
+            {!source && !result ? (
+              <ToolEmptyState
+                icon={<CropIcon className="size-5" />}
+                title="Crop frame & preview"
+                description="Drop a video on the left to position the interactive crop rectangle and compare the exported clip here."
+              />
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

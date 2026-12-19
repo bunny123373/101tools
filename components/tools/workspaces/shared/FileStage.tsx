@@ -354,4 +354,35 @@ export function ResultsPanel({
   );
 }
 
+/* ------------------------------------------------------------------ */
+/*  Two-column comparison layout                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Standard desktop two-column workspace split (`lg:grid-cols-2`):
+ * left column holds the source dropzone, options, and primary action;
+ * right column holds live previews, before/after comparison, and exports.
+ * Stacks vertically on viewports below `lg`.
+ */
+export function WorkspaceColumns({
+  left,
+  right,
+  stickyRight = true,
+  className,
+}: {
+  left: React.ReactNode;
+  right: React.ReactNode;
+  stickyRight?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={cn("grid items-start gap-6 lg:grid-cols-2", className)}>
+      <div className="flex min-w-0 flex-col gap-4">{left}</div>
+      <div className={cn("flex min-w-0 flex-col gap-4", stickyRight && "lg:sticky lg:top-24")}>
+        {right}
+      </div>
+    </div>
+  );
+}
+
 export { ToolSuccess, ToolError, ToolEmptyState };

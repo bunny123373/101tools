@@ -8,15 +8,18 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
 } from "@/components/tools/workspaces/shared/FileStage";
+import { AudioPreview } from "@/components/tools/FilePreview";
 import { DownloadGroup } from "@/components/tools/DownloadButton";
 import { Notice } from "@/components/tools/states";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Segmented, Select, Slider, Stat } from "@/components/ui/form";
-import { useFiles } from "@/lib/hooks";
+import { useFiles, useObjectUrl } from "@/lib/hooks";
 import { SITE } from "@/lib/site";
 import { formatBytes, formatDuration } from "@/lib/utils/format";
 import { baseName, withExtension } from "@/lib/utils/files";
@@ -101,6 +104,7 @@ export default function AudioSplitterWorkspace() {
 
   const single = files.length === 1;
   const source = files[0] ?? null;
+  const sourceUrl = useObjectUrl(source);
 
   // Decode the first file to plan the cut points from real durations.
   React.useEffect(() => {
@@ -299,281 +303,306 @@ export default function AudioSplitterWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          category="audio"
-          multiple
-          maxFiles={MAX_FILES}
-          maxBytes={SITE.limits.audio}
-          emptyTitle="Drop audio to split it."
-          emptyDescription="Fixed chunks, equal parts, or cuts at the silences we actually find in the samples."
-          dropzoneHint={`Up to ${MAX_FILES} files, ${Math.round(SITE.limits.audio / 1024 / 1024)} MB each. Cap: ${MAX_PARTS} parts per file.`}
-          error={error}
-          stage={stage}
-          percent={percent}
-          onRetry={start}
-          renderMeta={(file) => {
-            const track = tracks.find((item) => item.name === file.name);
-            if (!track) return null;
-            if (!track.ok) return <span className="text-brand-500">cannot decode</span>;
-            return `${formatDuration(track.duration)} · ${track.sampleRate} Hz · ${track.channels === 1 ? "mono" : `${track.channels}ch`}`;
-          }}
-          controls={
-            <div className="flex flex-col gap-4">
-              <Field label="Split mode" hint="Fixed and equal modes are arithmetic; silence mode reads the samples.">
-                {() => (
-                  <Segmented
-                    label="Split mode"
-                    value={mode}
-                    onChange={(value) => setMode(value as Mode)}
-                    options={[
-                      { value: "fixed", label: "Every N seconds" },
-                      { value: "equal", label: "Into N parts" },
-                      { value: "silence", label: "At silence" },
-                    ]}
-                  />
-                )}
-              </Field>
-
-              {mode === "fixed" ? (
-                <Field
-                  label={`Chunk length - ${fixedSeconds} s`}
-                  hint="The last chunk is shorter than the others when the file does not divide evenly."
-                >
-                  {({ id, describedBy }) => (
-                    <Slider
-                      id={id}
-                      aria-describedby={describedBy}
-                      min={5}
-                      max={600}
-                      step={5}
-                      value={fixedSeconds}
-                      onChange={(event) => setFixedSeconds(Number(event.target.value))}
-                    />
-                  )}
-                </Field>
-              ) : null}
-
-              {mode === "equal" ? (
-                <>
-                  <Field label={`Number of parts - ${parts}`} hint="Divided into that many near-identical chunks.">
-                    {({ id, describedBy }) => (
-                      <Slider
-                        id={id}
-                        aria-describedby={describedBy}
-                        min={2}
-                        max={MAX_PARTS}
-                        step={1}
-                        value={Math.min(MAX_PARTS, parts)}
-                        onChange={(event) => setParts(Number(event.target.value))}
+      <WorkspaceColumns
+        stickyRight={results.length === 0}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="audio"
+              multiple
+              maxFiles={MAX_FILES}
+              maxBytes={SITE.limits.audio}
+              emptyTitle="Drop audio to split it."
+              emptyDescription="Fixed chunks, equal parts, or cuts at the silences we actually find in the samples."
+              dropzoneHint={`Up to ${MAX_FILES} files, ${Math.round(SITE.limits.audio / 1024 / 1024)} MB each. Cap: ${MAX_PARTS} parts per file.`}
+              error={error}
+              stage={stage}
+              percent={percent}
+              onRetry={start}
+              renderMeta={(file) => {
+                const track = tracks.find((item) => item.name === file.name);
+                if (!track) return null;
+                if (!track.ok) return <span className="text-brand-500">cannot decode</span>;
+                return `${formatDuration(track.duration)} · ${track.sampleRate} Hz · ${track.channels === 1 ? "mono" : `${track.channels}ch`}`;
+              }}
+              controls={
+                <div className="flex flex-col gap-4">
+                  <Field label="Split mode" hint="Fixed and equal modes are arithmetic; silence mode reads the samples.">
+                    {() => (
+                      <Segmented
+                        label="Split mode"
+                        value={mode}
+                        onChange={(value) => setMode(value as Mode)}
+                        options={[
+                          { value: "fixed", label: "Every N seconds" },
+                          { value: "equal", label: "Into N parts" },
+                          { value: "silence", label: "At silence" },
+                        ]}
                       />
                     )}
                   </Field>
-                  <div className="flex flex-wrap gap-1.5">
-                    {PART_PRESETS.map((preset) => (
-                      <Button
-                        key={preset}
-                        size="sm"
-                        variant={parts === preset ? "primary" : "secondary"}
-                        onClick={() => setParts(preset)}
-                        aria-pressed={parts === preset}
+
+                  {mode === "fixed" ? (
+                    <Field
+                      label={`Chunk length - ${fixedSeconds} s`}
+                      hint="The last chunk is shorter than the others when the file does not divide evenly."
+                    >
+                      {({ id, describedBy }) => (
+                        <Slider
+                          id={id}
+                          aria-describedby={describedBy}
+                          min={5}
+                          max={600}
+                          step={5}
+                          value={fixedSeconds}
+                          onChange={(event) => setFixedSeconds(Number(event.target.value))}
+                        />
+                      )}
+                    </Field>
+                  ) : null}
+
+                  {mode === "equal" ? (
+                    <>
+                      <Field label={`Number of parts - ${parts}`} hint="Divided into that many near-identical chunks.">
+                        {({ id, describedBy }) => (
+                          <Slider
+                            id={id}
+                            aria-describedby={describedBy}
+                            min={2}
+                            max={MAX_PARTS}
+                            step={1}
+                            value={Math.min(MAX_PARTS, parts)}
+                            onChange={(event) => setParts(Number(event.target.value))}
+                          />
+                        )}
+                      </Field>
+                      <div className="flex flex-wrap gap-1.5">
+                        {PART_PRESETS.map((preset) => (
+                          <Button
+                            key={preset}
+                            size="sm"
+                            variant={parts === preset ? "primary" : "secondary"}
+                            onClick={() => setParts(preset)}
+                            aria-pressed={parts === preset}
+                          >
+                            {preset}
+                          </Button>
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
+
+                  {mode === "silence" ? (
+                    <>
+                      <Field
+                        label={`Silence threshold - ${thresholdDb} dBFS`}
+                        hint="A 10 ms window below this level counts as silence. For quiet-room speech, -45 to -40 dBFS is a good start."
                       >
-                        {preset}
-                      </Button>
-                    ))}
-                  </div>
-                </>
-              ) : null}
+                        {({ id, describedBy }) => (
+                          <Slider
+                            id={id}
+                            aria-describedby={describedBy}
+                            min={-80}
+                            max={-20}
+                            step={1}
+                            value={thresholdDb}
+                            onChange={(event) => setThresholdDb(Number(event.target.value))}
+                          />
+                        )}
+                      </Field>
+                      <Field
+                        label={`Minimum silence - ${minSilence.toFixed(2)} s`}
+                        hint="Runs shorter than this are ignored, which is what stops it chopping between every word."
+                      >
+                        {({ id, describedBy }) => (
+                          <Slider
+                            id={id}
+                            aria-describedby={describedBy}
+                            min={5}
+                            max={500}
+                            step={5}
+                            value={Math.round(minSilence * 100)}
+                            onChange={(event) => setMinSilence(Number(event.target.value) / 100)}
+                          />
+                        )}
+                      </Field>
+                    </>
+                  ) : null}
 
-              {mode === "silence" ? (
-                <>
-                  <Field
-                    label={`Silence threshold - ${thresholdDb} dBFS`}
-                    hint="A 10 ms window below this level counts as silence. For quiet-room speech, -45 to -40 dBFS is a good start."
-                  >
-                    {({ id, describedBy }) => (
-                      <Slider
-                        id={id}
-                        aria-describedby={describedBy}
-                        min={-80}
-                        max={-20}
-                        step={1}
-                        value={thresholdDb}
-                        onChange={(event) => setThresholdDb(Number(event.target.value))}
+                  <Checkbox
+                    label="Crossfade each boundary"
+                    description="A few milliseconds at the head and tail of every part, so playing them back in order does not click."
+                    checked={crossfadeMs > 0}
+                    onChange={(event) => setCrossfadeMs(event.target.checked ? 10 : 0)}
+                  />
+
+                  {crossfadeMs > 0 ? (
+                    <Field label={`Crossfade length - ${crossfadeMs} ms`}>
+                      {({ id, describedBy }) => (
+                        <Slider
+                          id={id}
+                          aria-describedby={describedBy}
+                          min={1}
+                          max={100}
+                          step={1}
+                          value={crossfadeMs}
+                          onChange={(event) => setCrossfadeMs(Number(event.target.value))}
+                        />
+                      )}
+                    </Field>
+                  ) : null}
+
+                  <Field label="Output format" hint="WAV is uncompressed; MP3 is much smaller and lossy.">
+                    {() => (
+                      <Segmented
+                        label="Output format"
+                        value={format}
+                        onChange={(value) => setFormat(value as OutputFormat)}
+                        options={[
+                          { value: "wav", label: "WAV" },
+                          { value: "mp3", label: "MP3" },
+                        ]}
                       />
                     )}
                   </Field>
-                  <Field
-                    label={`Minimum silence - ${minSilence.toFixed(2)} s`}
-                    hint="Runs shorter than this are ignored, which is what stops it chopping between every word."
-                  >
-                    {({ id, describedBy }) => (
-                      <Slider
-                        id={id}
-                        aria-describedby={describedBy}
-                        min={5}
-                        max={500}
-                        step={5}
-                        value={Math.round(minSilence * 100)}
-                        onChange={(event) => setMinSilence(Number(event.target.value) / 100)}
+
+                  {format === "mp3" ? (
+                    <Field label="MP3 bitrate" hint="MP3 only supports 44.1 and 48 kHz; anything else is resampled.">
+                      {({ id }) => (
+                        <Select
+                          id={id}
+                          value={String(kbps)}
+                          onChange={(event) => setKbps(Number(event.target.value) as Mp3Bitrate)}
+                        >
+                          {BITRATES.map((rate) => (
+                            <option key={rate} value={rate}>
+                              {rate} kbps
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                  ) : (
+                    <Field label="WAV bit depth" hint="16-bit matches CD; 24-bit leaves headroom for further processing.">
+                      {({ id }) => (
+                        <Select
+                          id={id}
+                          value={String(bitDepth)}
+                          onChange={(event) => setBitDepth(Number(event.target.value) as WavBitDepth)}
+                        >
+                          {WAV_DEPTHS.map((depth) => (
+                            <option key={depth} value={depth}>
+                              {depth}-bit PCM
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                  )}
+
+                  {totalDuration > 0 ? (
+                    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      <Stat
+                        label={single ? "Parts planned" : "Files"}
+                        value={single ? String(plannedParts) : String(tracks.filter((t) => t.ok).length)}
+                        tone="brand"
                       />
-                    )}
-                  </Field>
-                </>
-              ) : null}
+                      <Stat label="Total length" value={formatDuration(totalDuration)} />
+                      <Stat
+                        label="Total output size"
+                        value={formatBytes(estimate)}
+                        hint={format === "mp3" ? `${kbps} kbps` : `${bitDepth}-bit PCM`}
+                      />
+                    </dl>
+                  ) : null}
 
-              <Checkbox
-                label="Crossfade each boundary"
-                description="A few milliseconds at the head and tail of every part, so playing them back in order does not click."
-                checked={crossfadeMs > 0}
-                onChange={(event) => setCrossfadeMs(event.target.checked ? 10 : 0)}
-              />
-
-              {crossfadeMs > 0 ? (
-                <Field label={`Crossfade length - ${crossfadeMs} ms`}>
-                  {({ id, describedBy }) => (
-                    <Slider
-                      id={id}
-                      aria-describedby={describedBy}
-                      min={1}
-                      max={100}
-                      step={1}
-                      value={crossfadeMs}
-                      onChange={(event) => setCrossfadeMs(Number(event.target.value))}
-                    />
-                  )}
-                </Field>
-              ) : null}
-
-              <Field label="Output format" hint="WAV is uncompressed; MP3 is much smaller and lossy.">
-                {() => (
-                  <Segmented
-                    label="Output format"
-                    value={format}
-                    onChange={(value) => setFormat(value as OutputFormat)}
-                    options={[
-                      { value: "wav", label: "WAV" },
-                      { value: "mp3", label: "MP3" },
-                    ]}
-                  />
-                )}
-              </Field>
-
-              {format === "mp3" ? (
-                <Field label="MP3 bitrate" hint="MP3 only supports 44.1 and 48 kHz; anything else is resampled.">
-                  {({ id }) => (
-                    <Select
-                      id={id}
-                      value={String(kbps)}
-                      onChange={(event) => setKbps(Number(event.target.value) as Mp3Bitrate)}
-                    >
-                      {BITRATES.map((rate) => (
-                        <option key={rate} value={rate}>
-                          {rate} kbps
-                        </option>
-                      ))}
-                    </Select>
-                  )}
-                </Field>
-              ) : (
-                <Field label="WAV bit depth" hint="16-bit matches CD; 24-bit leaves headroom for further processing.">
-                  {({ id }) => (
-                    <Select
-                      id={id}
-                      value={String(bitDepth)}
-                      onChange={(event) => setBitDepth(Number(event.target.value) as WavBitDepth)}
-                    >
-                      {WAV_DEPTHS.map((depth) => (
-                        <option key={depth} value={depth}>
-                          {depth}-bit PCM
-                        </option>
-                      ))}
-                    </Select>
-                  )}
-                </Field>
-              )}
-
-              {single && plan && plan.ranges.length > 0 ? (
-                <PlanSummary plan={plan} duration={tracks[0]?.duration ?? 0} />
-              ) : null}
-
-              {totalDuration > 0 ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  <Stat
-                    label={single ? "Parts planned" : "Files"}
-                    value={single ? String(plannedParts) : String(tracks.filter((t) => t.ok).length)}
-                    tone="brand"
-                  />
-                  <Stat label="Total length" value={formatDuration(totalDuration)} />
-                  <Stat
-                    label="Total output size"
-                    value={formatBytes(estimate)}
-                    hint={format === "mp3" ? `${kbps} kbps` : `${bitDepth}-bit PCM`}
-                  />
-                </dl>
-              ) : null}
-
-              {single && plannedSilence && plannedSilence.removed.length === 0 ? (
-                <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                  No silence was found below {thresholdDb} dBFS for at least {minSilence.toFixed(2)} s. Lower the threshold or
-                  shorten the minimum to cut this recording into parts.
-                </Notice>
-              ) : null}
-            </div>
-          }
-          action={
-            <ProcessButton
-              onClick={start}
-              disabled={files.length === 0 || isRunning || (single && plannedParts === 0)}
-              loading={isRunning}
-              label="Split audio"
-              icon={<SplitIcon className="size-4" aria-hidden="true" />}
+                  {single && plannedSilence && plannedSilence.removed.length === 0 ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                      No silence was found below {thresholdDb} dBFS for at least {minSilence.toFixed(2)} s. Lower the threshold or
+                      shorten the minimum to cut this recording into parts.
+                    </Notice>
+                  ) : null}
+                </div>
+              }
+              action={
+                <ProcessButton
+                  onClick={start}
+                  disabled={files.length === 0 || isRunning || (single && plannedParts === 0)}
+                  loading={isRunning}
+                  label="Split audio"
+                  icon={<SplitIcon className="size-4" aria-hidden="true" />}
+                />
+              }
+              secondary={<ResetButton onClick={handleReset} />}
             />
-          }
-          secondary={<ResetButton onClick={handleReset} />}
-        />
 
-        {results.length > 0 ? (
-          <ResultsPanel title={`${results.length} part${results.length === 1 ? "" : "s"} ready`}>
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Stat label="Parts" value={String(results.length)} tone="brand" />
-              <Stat label="Output size" value={formatBytes(outputBytes)} />
-              <Stat label="Input size" value={formatBytes(totalBytes)} hint="never modified" />
-              <Stat label="Format" value={format.toUpperCase()} />
-            </dl>
-            <DownloadGroup
-              items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
-              zipName="audio-parts.zip"
-              originalTotalBytes={totalBytes}
-            />
-            {partUrls.length > 0 ? (
-              <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {results.map((item, index) => (
-                  <li key={item.filename} className="flex flex-col gap-1.5">
-                    {partUrls[index] ? (
-                      <audio controls src={partUrls[index] ?? undefined} className="h-9 w-full" />
-                    ) : null}
-                    <span className="truncate text-[11px] text-[var(--text-muted)]">
-                      {item.filename} &middot; {item.note}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+            <Notice tone="info" icon={<Info className="size-4" />}>
+              Silence detection is a level gate measured in 10 ms windows, not a voice-activity model. It will happily cut a
+              very quiet sustained note, and it will not cut a gap that has hiss above your threshold.
+            </Notice>
+
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {single && source && sourceUrl ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Original
+                </span>
+                <AudioPreview file={source} src={sourceUrl} />
+              </div>
             ) : null}
-          </ResultsPanel>
-        ) : null}
 
-        <Notice tone="info" icon={<Info className="size-4" />}>
-          Silence detection is a level gate measured in 10 ms windows, not a voice-activity model. It will happily cut a
-          very quiet sustained note, and it will not cut a gap that has hiss above your threshold.
-        </Notice>
+            {single && plan && plan.ranges.length > 0 ? (
+              <PlanSummary plan={plan} duration={tracks[0]?.duration ?? 0} />
+            ) : null}
 
-        <PrivacyNote mode="local" detailed />
-      </div>
+            {results.length > 0 ? (
+              <ResultsPanel title={`${results.length} part${results.length === 1 ? "" : "s"} ready`}>
+                <dl className="grid grid-cols-2 gap-2">
+                  <Stat label="Parts" value={String(results.length)} tone="brand" />
+                  <Stat label="Output size" value={formatBytes(outputBytes)} />
+                  <Stat label="Input size" value={formatBytes(totalBytes)} hint="never modified" />
+                  <Stat label="Format" value={format.toUpperCase()} />
+                </dl>
+                <DownloadGroup
+                  items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
+                  zipName="audio-parts.zip"
+                  originalTotalBytes={totalBytes}
+                />
+                {partUrls.length > 0 ? (
+                  <ul className="grid gap-2 sm:grid-cols-2">
+                    {results.map((item, index) => (
+                      <li key={item.filename} className="flex flex-col gap-1.5">
+                        {partUrls[index] ? (
+                          <audio controls src={partUrls[index] ?? undefined} className="h-9 w-full" />
+                        ) : null}
+                        <span className="truncate text-[11px] text-[var(--text-muted)]">
+                          {item.filename} &middot; {item.note}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </ResultsPanel>
+            ) : null}
+
+            {files.length === 0 && results.length === 0 ? (
+              <ToolEmptyState
+                icon={<SplitIcon className="size-5" />}
+                title="Cut plan & split segments"
+                description="Drop audio on the left to inspect cut boundaries, play back each exported segment, or download them as a bundle."
+              />
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import * as React from "react";
 import { Check, Loader2, Scissors, X } from "lucide-react";
@@ -7,6 +7,7 @@ import {
   FileStage,
   ProcessButton,
   ResultsPanel,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
 } from "@/components/tools/workspaces/shared/FileStage";
@@ -440,158 +441,165 @@ export default function PdfPageExtractorWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-6">
-        <FileStage
-          files={files}
-          onAdd={(incoming) => {
-            queue.add(incoming);
-            reset();
-          }}
-          onRemove={() => {
-            queue.remove(0);
-            reset();
-          }}
-          onClear={() => {
-            queue.clear();
-            reset();
-          }}
-          category="pdf"
-          multiple={false}
-          maxBytes={SITE.limits.pdf}
-          dropzoneLabel="Drop a PDF here to pick pages from"
-          dropzoneHint={`One file at a time. The preview shows the first ${THUMBNAIL_LIMIT} pages.`}
-          controls={
-            <div className="grid gap-4">
-              <Field
-                label="Pages"
-                error={rangeError}
-                hint={
-                  rangeError
-                    ? undefined
-                    : selectedCount > 0
-                      ? `${selectedCount} page${selectedCount === 1 ? "" : "s"} selected`
-                      : "Example: 2-4, 9"
-                }
+      <WorkspaceColumns
+        left={
+          <FileStage
+            files={files}
+            onAdd={(incoming) => {
+              queue.add(incoming);
+              reset();
+            }}
+            onRemove={() => {
+              queue.remove(0);
+              reset();
+            }}
+            onClear={() => {
+              queue.clear();
+              reset();
+            }}
+            category="pdf"
+            multiple={false}
+            maxBytes={SITE.limits.pdf}
+            dropzoneLabel="Drop a PDF here to pick pages from"
+            dropzoneHint={`One file at a time. The preview shows the first ${THUMBNAIL_LIMIT} pages.`}
+            controls={
+              <div className="grid gap-4">
+                <Field
+                  label="Pages"
+                  error={rangeError}
+                  hint={
+                    rangeError
+                      ? undefined
+                      : selectedCount > 0
+                        ? `${selectedCount} page${selectedCount === 1 ? "" : "s"} selected`
+                        : "Example: 2-4, 9"
+                  }
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      aria-describedby={describedBy}
+                      invalid={invalid}
+                      value={rangeText}
+                      onChange={(event) => {
+                        applyRange(event.target.value);
+                        reset();
+                      }}
+                      placeholder="2-4, 9"
+                      spellCheck={false}
+                      inputMode="numeric"
+                    />
+                  )}
+                </Field>
+
+                <Field label="Output name">
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      value={outputName}
+                      onChange={(event) => setOutputName(event.target.value)}
+                      spellCheck={false}
+                      className="h-10 w-full rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 text-sm text-[var(--text-ink)] transition-colors hover:border-[var(--surface-line-strong)] focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25"
+                    />
+                  )}
+                </Field>
+
+                {file ? (
+                  <dl className="grid grid-cols-2 gap-2">
+                    <Stat label="Pages in file" value={pageCount ?? "…"} />
+                    <Stat label="Selected" value={selectedCount} tone="brand" />
+                  </dl>
+                ) : null}
+              </div>
+            }
+            action={
+              <ProcessButton
+                label="Extract pages"
+                icon={<Scissors className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={!canRun}
+                loading={isRunning}
+              />
+            }
+            secondary={
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  selectNone();
+                  reset();
+                }}
+                disabled={isRunning || selectedCount === 0}
               >
-                {({ id, describedBy, invalid }) => (
-                  <Input
-                    id={id}
-                    aria-describedby={describedBy}
-                    invalid={invalid}
-                    value={rangeText}
-                    onChange={(event) => {
-                      applyRange(event.target.value);
-                      reset();
-                    }}
-                    placeholder="2-4, 9"
-                    spellCheck={false}
-                    inputMode="numeric"
-                  />
-                )}
-              </Field>
-
-              <Field label="Output name">
-                {({ id }) => (
-                  <input
-                    id={id}
-                    value={outputName}
-                    onChange={(event) => setOutputName(event.target.value)}
-                    spellCheck={false}
-                    className="h-10 w-full rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 text-sm text-[var(--text-ink)] transition-colors hover:border-[var(--surface-line-strong)] focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25"
-                  />
-                )}
-              </Field>
-
-              {file ? (
+                <X className="size-4" aria-hidden="true" />
+                Clear selection
+              </Button>
+            }
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+          />
+        }
+        right={
+          <>
+            {result ? (
+              <ResultsPanel title="Extracted document">
                 <dl className="grid grid-cols-2 gap-2">
-                  <Stat label="Pages in file" value={pageCount ?? "…"} />
-                  <Stat label="Selected" value={selectedCount} tone="brand" />
+                  <Stat label="Pages kept" value={selectedCount} tone="brand" />
+                  <Stat
+                    label="Size"
+                    value={formatBytes(result.blob.size)}
+                    hint={bytesIn > 0 ? `from ${formatBytes(bytesIn)}` : undefined}
+                  />
                 </dl>
-              ) : null}
-            </div>
-          }
-          action={
-            <ProcessButton
-              label="Extract pages"
-              icon={<Scissors className="size-4" aria-hidden="true" />}
-              onClick={start}
-              disabled={!canRun}
-              loading={isRunning}
-            />
-          }
-          secondary={
-            <Button
-              variant="ghost"
-              onClick={() => {
-                selectNone();
-                reset();
-              }}
-              disabled={isRunning || selectedCount === 0}
-            >
-              <X className="size-4" aria-hidden="true" />
-              Clear selection
-            </Button>
-          }
-          stage={stage}
-          percent={percent}
-          done={done}
-          total={total}
-          caption={caption}
-          error={error}
-          onRetry={start}
-        />
+                <div className="flex flex-wrap items-center gap-2">
+                  <DownloadButton
+                    blob={result.blob}
+                    filename={result.filename}
+                    label="Download PDF"
+                    caption={result.note ?? undefined}
+                  />
+                  <OpenButton blob={result.blob} filename={result.filename} />
+                </div>
+              </ResultsPanel>
+            ) : null}
 
-        {file ? (
-          <section aria-label="Page picker" className="flex flex-col gap-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <h3 className="text-sm font-semibold text-[var(--text-ink)]">Page picker</h3>
-              <ThumbnailStatus
-                status={status}
-                caption={previewCaption}
-                hiddenPages={hiddenPages}
-                error={previewError}
-              />
-            </div>
-            <PageThumbnailGrid
-              thumbnails={thumbnails}
-              pageCount={pageCount}
-              selected={selection}
-              onToggle={toggle}
-              onSelectAll={selectAllShown}
-              onSelectNone={selectNone}
-              onInvert={invert}
-              disabled={isRunning}
-            />
-          </section>
-        ) : null}
+            {file ? (
+              <section aria-label="Page picker" className="flex flex-col gap-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="text-sm font-semibold text-[var(--text-ink)]">Page picker</h3>
+                  <ThumbnailStatus
+                    status={status}
+                    caption={previewCaption}
+                    hiddenPages={hiddenPages}
+                    error={previewError}
+                  />
+                </div>
+                <PageThumbnailGrid
+                  thumbnails={thumbnails}
+                  pageCount={pageCount}
+                  selected={selection}
+                  onToggle={toggle}
+                  onSelectAll={selectAllShown}
+                  onSelectNone={selectNone}
+                  onInvert={invert}
+                  disabled={isRunning}
+                />
+              </section>
+            ) : null}
 
-        {result ? (
-          <ResultsPanel title="Extracted document">
-            <dl className="grid grid-cols-2 gap-2">
-              <Stat label="Pages kept" value={selectedCount} tone="brand" />
-              <Stat
-                label="Size"
-                value={formatBytes(result.blob.size)}
-                hint={bytesIn > 0 ? `from ${formatBytes(bytesIn)}` : undefined}
-              />
-            </dl>
-            <div className="flex flex-wrap items-center gap-2">
-              <DownloadButton
-                blob={result.blob}
-                filename={result.filename}
-                label="Download PDF"
-                caption={result.note ?? undefined}
-              />
-              <OpenButton blob={result.blob} filename={result.filename} />
-            </div>
-          </ResultsPanel>
-        ) : file ? (
-          <Notice tone="info" icon={<Scissors className="size-4" aria-hidden="true" />}>
-            Selected pages are copied into a brand new document. The pages you drop are left out
-            entirely, so their images and fonts are not copied and the result is usually smaller.
-          </Notice>
-        ) : null}
-      </div>
+            {!result ? (
+              <Notice tone="info" icon={<Scissors className="size-4" aria-hidden="true" />}>
+                Selected pages are copied into a brand new document. The pages you drop are left out
+                entirely, so their images and fonts are not copied and the result is usually smaller.
+              </Notice>
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

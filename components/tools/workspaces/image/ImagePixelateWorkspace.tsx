@@ -23,6 +23,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -232,164 +234,180 @@ export default function ImagePixelateWorkspace() {
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="image"
-        maxBytes={SITE.limits.image}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel="Drop an image here to pixelate it"
-        dropzoneHint="One image at a time. The output keeps the source's pixel dimensions, so it drops straight back into a layout."
-        emptyTitle="Drop your files here to get started."
-        emptyDescription="A real mosaic: the image is downscaled to a grid of large blocks and scaled back up with smoothing off, so the detail is genuinely gone."
-        controls={
-          <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-            <Field
-              label={`Block size — ${block}px`}
-              hint="The size of one square in pixels of the source image. Small values look like a mosaic; 40–80px on a small image gives you pixel art."
-            >
-              {({ id, describedBy }) => (
-                <Slider
-                  id={id}
-                  aria-describedby={describedBy}
-                  min={2}
-                  max={120}
-                  step={1}
-                  value={block}
-                  onChange={(event) => setBlock(Number(event.target.value))}
-                />
-              )}
-            </Field>
-
-            {type === "image/png" ? (
-              <Notice tone="info">
-                PNG output is lossless, so there is no quality setting — every pixel is written as it
-                is.
-              </Notice>
-            ) : (
-              <Field
-                label={`Output quality — ${quality}%`}
-                hint="Large flat blocks compress extremely well, so this is usually a big saving regardless of the setting."
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={40}
-                    max={100}
-                    step={1}
-                    value={quality}
-                    onChange={(event) => setQuality(Number(event.target.value))}
-                  />
-                )}
-              </Field>
-            )}
-
-            {type === "image/jpeg" ? (
-              <Field
-                label="Background for transparent areas"
-                hint="JPEG has no alpha channel, so transparent pixels are filled with this colour."
-              >
-                {({ id, describedBy }) => (
-                  <div className="flex items-center gap-2">
-                    <input
+      <WorkspaceColumns
+        stickyRight={!result?.source}
+        left={
+          <FileStage
+            files={files}
+            onAdd={add}
+            onRemove={remove}
+            onClear={clear}
+            category="image"
+            maxBytes={SITE.limits.image}
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+            dropzoneLabel="Drop an image here to pixelate it"
+            dropzoneHint="One image at a time. The output keeps the source's pixel dimensions, so it drops straight back into a layout."
+            emptyTitle="Drop your files here to get started."
+            emptyDescription="A real mosaic: the image is downscaled to a grid of large blocks and scaled back up with smoothing off, so the detail is genuinely gone."
+            controls={
+              <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                <Field
+                  label={`Block size — ${block}px`}
+                  hint="The size of one square in pixels of the source image. Small values look like a mosaic; 40–80px on a small image gives you pixel art."
+                >
+                  {({ id, describedBy }) => (
+                    <Slider
                       id={id}
-                      type="color"
                       aria-describedby={describedBy}
-                      value={background}
-                      onChange={(event) => setBackground(event.target.value)}
-                      className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
+                      min={2}
+                      max={120}
+                      step={1}
+                      value={block}
+                      onChange={(event) => setBlock(Number(event.target.value))}
                     />
-                    <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
-                      {background}
-                    </span>
-                  </div>
+                  )}
+                </Field>
+
+                {type === "image/png" ? (
+                  <Notice tone="info">
+                    PNG output is lossless, so there is no quality setting — every pixel is written as it
+                    is.
+                  </Notice>
+                ) : (
+                  <Field
+                    label={`Output quality — ${quality}%`}
+                    hint="Large flat blocks compress extremely well, so this is usually a big saving regardless of the setting."
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={40}
+                        max={100}
+                        step={1}
+                        value={quality}
+                        onChange={(event) => setQuality(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
                 )}
-              </Field>
-            ) : null}
 
-            {previewError ? <Notice tone="warning">{previewError}</Notice> : null}
+                {type === "image/jpeg" ? (
+                  <Field
+                    label="Background for transparent areas"
+                    hint="JPEG has no alpha channel, so transparent pixels are filled with this colour."
+                  >
+                    {({ id, describedBy }) => (
+                      <div className="flex items-center gap-2">
+                        <input
+                          id={id}
+                          type="color"
+                          aria-describedby={describedBy}
+                          value={background}
+                          onChange={(event) => setBackground(event.target.value)}
+                          className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
+                        />
+                        <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
+                          {background}
+                        </span>
+                      </div>
+                    )}
+                  </Field>
+                ) : null}
 
-            <p className="text-xs text-[var(--text-muted)]">
-              Output format: {outputName}
-              {reformat
-                ? ` — this browser cannot re-encode ${sourceLabel}, so the result is written as ${outputName}.`
-                : ", the same as the source."}
-            </p>
-          </div>
-        }
-        action={
-          <ProcessButton
-            label="Pixelate"
-            icon={<LayoutGrid className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={!file}
-            loading={isRunning}
+                {previewError ? <Notice tone="warning">{previewError}</Notice> : null}
+
+                <p className="text-xs text-[var(--text-muted)]">
+                  Output format: {outputName}
+                  {reformat
+                    ? ` — this browser cannot re-encode ${sourceLabel}, so the result is written as ${outputName}.`
+                    : ", the same as the source."}
+                </p>
+              </div>
+            }
+            action={
+              <ProcessButton
+                label="Pixelate"
+                icon={<LayoutGrid className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={!file}
+                loading={isRunning}
+              />
+            }
+            secondary={<ResetButton onClick={resetAll} />}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
-      />
-
-      {file ? (
-        <figure className="mt-5 flex flex-col gap-2">
-          <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
-            <canvas
-              ref={canvasRef}
-              role="img"
-              aria-label={`Live preview of ${file.name} pixelated into ${block} pixel blocks`}
-              className="max-h-72 max-w-full"
-            />
-          </div>
-          <figcaption className="text-xs text-[var(--text-muted)]">
-            Live preview at preview size, with the block size scaled to match. Zoom the downloaded
-            file and you can count the squares — the detail really is gone.
-          </figcaption>
-        </figure>
-      ) : null}
-
-      {result?.source ? (
-        <ResultsPanel title="Pixelated image" className="mt-6">
-          <div className="flex flex-col gap-4">
-            <BeforeAfter
-              beforeBlob={result.source}
-              afterBlob={result.blob}
-              beforeBytes={result.source.size}
-              afterBytes={result.blob.size}
-              afterWidth={result.width}
-              afterHeight={result.height}
-              beforeLabel="Original"
-              afterLabel={`${block}px blocks`}
-            />
-            <p className="text-xs text-[var(--text-muted)]">
-              The {resultWidth} × {resultHeight}px image is now a{" "}
-              <span className="font-mono tabular-nums text-[var(--text-ink)]">
-                {gridWidth} × {gridHeight}
-              </span>{" "}
-              grid of {block}px squares, each one a single averaged colour.
-            </p>
-            {grew ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                The result is {formatBytes(result.blob.size - result.source.size)} larger than the
-                source. Fine-grained blocks at high quality can do that — raise the block size or drop
-                the quality.
-              </Notice>
+        right={
+          <>
+            {file ? (
+              <figure className="flex flex-col gap-2">
+                <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
+                  <canvas
+                    ref={canvasRef}
+                    role="img"
+                    aria-label={`Live preview of ${file.name} pixelated into ${block} pixel blocks`}
+                    className="max-h-72 max-w-full"
+                  />
+                </div>
+                <figcaption className="text-xs text-[var(--text-muted)]">
+                  Live preview at preview size, with the block size scaled to match. Zoom the downloaded
+                  file and you can count the squares — the detail really is gone.
+                </figcaption>
+              </figure>
             ) : null}
-            <DownloadButton
-              blob={result.blob}
-              filename={result.filename}
-              caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
-            />
-          </div>
-        </ResultsPanel>
-      ) : null}
+
+            {result?.source ? (
+              <ResultsPanel title="Pixelated image">
+                <div className="flex flex-col gap-4">
+                  <BeforeAfter
+                    beforeBlob={result.source}
+                    afterBlob={result.blob}
+                    beforeBytes={result.source.size}
+                    afterBytes={result.blob.size}
+                    afterWidth={result.width}
+                    afterHeight={result.height}
+                    beforeLabel="Original"
+                    afterLabel={`${block}px blocks`}
+                  />
+                  <p className="text-xs text-[var(--text-muted)]">
+                    The {resultWidth} × {resultHeight}px image is now a{" "}
+                    <span className="font-mono tabular-nums text-[var(--text-ink)]">
+                      {gridWidth} × {gridHeight}
+                    </span>{" "}
+                    grid of {block}px squares, each one a single averaged colour.
+                  </p>
+                  {grew ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                      The result is {formatBytes(result.blob.size - result.source.size)} larger than the
+                      source. Fine-grained blocks at high quality can do that — raise the block size or drop
+                      the quality.
+                    </Notice>
+                  ) : null}
+                  <DownloadButton
+                    blob={result.blob}
+                    filename={result.filename}
+                    caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
+                  />
+                </div>
+              </ResultsPanel>
+            ) : null}
+
+            {!file && !result?.source ? (
+              <ToolEmptyState
+                icon={<LayoutGrid className="size-5" />}
+                title="Mosaic preview & comparison"
+                description="Drop an image on the left to adjust block size with a live grid preview and compare before and after export."
+              />
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

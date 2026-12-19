@@ -30,6 +30,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -464,8 +466,11 @@ export default function ImageWatermarkWorkspace() {
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
+      <WorkspaceColumns
+        stickyRight={results.length === 0}
+        left={
+          <FileStage
+            files={files}
         onAdd={add}
         onRemove={remove}
         onClear={clear}
@@ -806,80 +811,93 @@ export default function ImageWatermarkWorkspace() {
             loading={isRunning}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
+            secondary={<ResetButton onClick={resetAll} />}
+          />
+        }
+        right={
+          <>
+            {file ? (
+              <figure className="flex flex-col gap-2">
+                <div className="checkerboard relative flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
+                  <canvas
+                    ref={canvasRef}
+                    role="img"
+                    aria-label={`Live preview of ${file.name} with the watermark applied`}
+                    className="max-h-80 max-w-full"
+                  />
+                  {previewBusy ? (
+                    <span className="pointer-events-none absolute right-2 top-2 rounded-md bg-black/65 px-2 py-1 text-[11px] text-white">
+                      Updating preview…
+                    </span>
+                  ) : null}
+                </div>
+                <figcaption className="text-xs text-[var(--text-muted)]">
+                  Live preview, rendered by the same code as the export at a bounded size. The download is
+                  the full-resolution version.
+                </figcaption>
+                {!markReady ? (
+                  <Notice tone="warning">
+                    {mode === "logo"
+                      ? "Choose a logo image to see the preview."
+                      : "Type some text to see the preview."}
+                  </Notice>
+                ) : null}
+              </figure>
+            ) : null}
+
+            {results.length === 1 && result?.source ? (
+              <ResultsPanel title="Watermarked image">
+                <div className="flex flex-col gap-4">
+                  <BeforeAfter
+                    beforeBlob={result.source}
+                    afterBlob={result.blob}
+                    beforeBytes={result.source.size}
+                    afterBytes={result.blob.size}
+                    afterWidth={result.width}
+                    afterHeight={result.height}
+                    beforeLabel="Original"
+                    afterLabel="Watermarked"
+                  />
+                  {grew ? (
+                    <Notice tone="warning">
+                      The watermarked file is {formatBytes(result.blob.size - result.source.size)} larger
+                      than the source — the mark adds detail the encoder has to spend bits on. Lower the
+                      quality to 85 if size matters.
+                    </Notice>
+                  ) : null}
+                  <DownloadButton
+                    blob={result.blob}
+                    filename={result.filename}
+                    caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
+                  />
+                </div>
+              </ResultsPanel>
+            ) : results.length > 1 ? (
+              <ResultsPanel title={`Watermarked ${results.length} images`}>
+                <div className="flex flex-col gap-4">
+                  <SizeComparisonStats
+                    beforeBytes={totalBytes}
+                    afterBytes={results.reduce((sum, item) => sum + item.blob.size, 0)}
+                  />
+                  <DownloadGroup
+                    items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
+                    zipName="watermarked-images"
+                    originalTotalBytes={totalBytes}
+                  />
+                </div>
+              </ResultsPanel>
+            ) : null}
+
+            {!file && results.length === 0 ? (
+              <ToolEmptyState
+                icon={<Sticker className="size-5" />}
+                title="Live watermark preview"
+                description="Drop one or more images on the left to position text or a logo overlay and inspect the stamped result."
+              />
+            ) : null}
+          </>
+        }
       />
-
-      {file ? (
-        <figure className="mt-5 flex flex-col gap-2">
-          <div className="checkerboard relative flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
-            <canvas
-              ref={canvasRef}
-              role="img"
-              aria-label={`Live preview of ${file.name} with the watermark applied`}
-              className="max-h-80 max-w-full"
-            />
-            {previewBusy ? (
-              <span className="pointer-events-none absolute right-2 top-2 rounded-md bg-black/65 px-2 py-1 text-[11px] text-white">
-                Updating preview…
-              </span>
-            ) : null}
-          </div>
-          <figcaption className="text-xs text-[var(--text-muted)]">
-            Live preview, rendered by the same code as the export at a bounded size. The download is
-            the full-resolution version.
-          </figcaption>
-          {!markReady ? (
-            <Notice tone="warning">
-              {mode === "logo"
-                ? "Choose a logo image to see the preview."
-                : "Type some text to see the preview."}
-            </Notice>
-          ) : null}
-        </figure>
-      ) : null}
-
-      {results.length === 1 && result?.source ? (
-        <ResultsPanel title="Watermarked image" className="mt-6">
-          <div className="flex flex-col gap-4">
-            <BeforeAfter
-              beforeBlob={result.source}
-              afterBlob={result.blob}
-              beforeBytes={result.source.size}
-              afterBytes={result.blob.size}
-              afterWidth={result.width}
-              afterHeight={result.height}
-              beforeLabel="Original"
-              afterLabel="Watermarked"
-            />
-            {grew ? (
-              <Notice tone="warning">
-                The watermarked file is {formatBytes(result.blob.size - result.source.size)} larger
-                than the source — the mark adds detail the encoder has to spend bits on. Lower the
-                quality to 85 if size matters.
-              </Notice>
-            ) : null}
-            <DownloadButton
-              blob={result.blob}
-              filename={result.filename}
-              caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
-            />
-          </div>
-        </ResultsPanel>
-      ) : results.length > 1 ? (
-        <ResultsPanel title={`Watermarked ${results.length} images`} className="mt-6">
-          <div className="flex flex-col gap-4">
-            <SizeComparisonStats
-              beforeBytes={totalBytes}
-              afterBytes={results.reduce((sum, item) => sum + item.blob.size, 0)}
-            />
-            <DownloadGroup
-              items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
-              zipName="watermarked-images"
-              originalTotalBytes={totalBytes}
-            />
-          </div>
-        </ResultsPanel>
-      ) : null}
     </ToolShell>
   );
 }

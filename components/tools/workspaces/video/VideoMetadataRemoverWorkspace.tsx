@@ -12,7 +12,7 @@ import {
 import { formatBytes } from "@/lib/utils/format";
 import { useFiles } from "@/lib/hooks";
 import { SITE } from "@/lib/site";
-import { ToolShell } from "@/components/tools/ToolShell";
+import { ToolShell, PrivacyNote } from "@/components/tools/ToolShell";
 import { DownloadButton } from "@/components/tools/DownloadButton";
 import { Notice, ToolError } from "@/components/tools/states";
 import {
@@ -20,6 +20,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -210,152 +212,172 @@ export default function VideoMetadataRemoverWorkspace() {
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="video"
-        maxBytes={SITE.limits.video}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel="Drop a video here to clean it"
-        dropzoneHint="MP4, MOV and 3GP up to 500 MB. Everything happens in this tab — the file is never uploaded."
-        emptyTitle="Drop a video here to clean it."
-        emptyDescription="Removes title, author, encoder, date and location tags without re-encoding. The picture and sound are copied exactly as they were."
-        action={
-          <ProcessButton
-            label="Remove metadata"
-            icon={<Eraser className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={!file}
-            loading={isRunning}
-          />
-        }
-        secondary={<ResetButton onClick={resetAll} />}
-      />
-
-      {error ? (
-        <ToolError className="mt-6" title="The video could not be cleaned." detail={error} onRetry={start}>
-          <p className="max-w-md text-[13px] text-[var(--text-muted)]">
-            The file is never modified in place, so trying again is safe. A truncated or partially
-            downloaded video often has a container the tool cannot walk.
-          </p>
-        </ToolError>
-      ) : null}
-
-      {unsupported ? (
-        <Notice tone="warning" icon={<TriangleAlert className="size-4" aria-hidden="true" />}>
-          {unsupported}
-        </Notice>
-      ) : null}
-
-      {scanError && !outcome ? <Notice tone="warning">{scanError}</Notice> : null}
-
-      {showScan && !unsupported ? (
-        <section className="mt-6 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-          <h3 className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
-            What is in this file{scan?.report.brand ? ` — ${scan.report.brand}` : ""}
-          </h3>
-          {scanning ? (
-            <p className="mt-2 text-[13px] text-[var(--text-muted)]">Reading the container…</p>
-          ) : tags.length === 0 ? (
-            <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-muted)]">
-              No metadata tags found. That is normal for a screen recording, and for anything already
-              through an editor — most tools write a clean file rather than leaving tags behind.
-            </p>
-          ) : (
-            <ul className="mt-2">
-              {tags.map((tag) => (
-                <TagRow key={tag.key} tag={tag} />
-              ))}
-            </ul>
-          )}
-          {scan?.report.hasLocation ? (
-            <Notice tone="warning" icon={<TriangleAlert className="size-4" aria-hidden="true" />}>
-              This file records a location. Removing it here keeps it on your device rather than
-              sending it to a service that would now have a copy.
-            </Notice>
-          ) : null}
-        </section>
-      ) : null}
-
-      {outcome && result ? (
-        <ResultsPanel title="Clean copy" className="mt-6">
-          <div className="flex flex-col gap-4">
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Stat
-                label="Tags removed"
-                value={String(outcome.removed.length)}
-                hint={
-                  outcome.wasAlreadyClean
-                    ? "nothing was embedded"
-                    : formatBytes(outcome.removedBytes) + " of atoms"
-                }
-              />
-              <Stat
-                label="Size"
-                value={formatBytes(outcome.afterBytes)}
-                hint={`was ${formatBytes(outcome.beforeBytes)}`}
-              />
-              <Stat
-                label="Quality"
-                value="unchanged"
-                hint="no re-encode"
-              />
-              <Stat
-                label="Verified"
-                value={outcome.verified ? "yes" : "check below"}
-                hint="read back after writing"
-              />
-            </dl>
-
-            <Notice tone="info" icon={<ShieldCheck className="size-4" aria-hidden="true" />}>
-              The video and audio data was copied byte for byte — only the metadata block was left
-              out. {saved > 0 ? `${formatBytes(saved)} smaller.` : "The file size is unchanged."}{" "}
-              Boxes still present: {outcome.boxes.join(", ") || "none"}.
-            </Notice>
-
-            {outcome.wasAlreadyClean ? (
-              <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
-                This file had no metadata to remove. A clean copy was still produced so you can
-                publish without checking.
-              </Notice>
-            ) : null}
-
-            {outcome.removed.length > 0 ? (
-              <ul>
-                {outcome.removed.map((tag) => (
-                  <TagRow key={tag.key} tag={tag} />
-                ))}
-              </ul>
-            ) : null}
-
-            {!outcome.verified ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" aria-hidden="true" />}>
-                Reading the output back found metadata that should not be there. The clean copy has
-                still been produced, but check it plays before publishing.
-              </Notice>
-            ) : null}
-
-            <Notice tone="warning" icon={<TriangleAlert className="size-4" aria-hidden="true" />}>
-              This removes data stored alongside the video, not a visible watermark. A logo burned
-              into the frames is part of the picture and is left exactly as it is.
-            </Notice>
-
-            <DownloadButton
-              blob={result.blob}
-              filename={result.filename}
-              caption={`${formatBytes(outcome.afterBytes)} · metadata removed · video and audio untouched`}
+      <WorkspaceColumns
+        stickyRight={!outcome}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="video"
+              maxBytes={SITE.limits.video}
+              stage={stage}
+              percent={percent}
+              done={done}
+              total={total}
+              caption={caption}
+              error={error}
+              onRetry={start}
+              dropzoneLabel="Drop a video here to clean it"
+              dropzoneHint="MP4, MOV and 3GP up to 500 MB. Everything happens in this tab — the file is never uploaded."
+              emptyTitle="Drop a video here to clean it."
+              emptyDescription="Removes title, author, encoder, date and location tags without re-encoding. The picture and sound are copied exactly as they were."
+              action={
+                <ProcessButton
+                  label="Remove metadata"
+                  icon={<Eraser className="size-4" aria-hidden="true" />}
+                  onClick={start}
+                  disabled={!file}
+                  loading={isRunning}
+                />
+              }
+              secondary={<ResetButton onClick={resetAll} />}
             />
-          </div>
-        </ResultsPanel>
-      ) : null}
+
+            {error ? (
+              <ToolError title="The video could not be cleaned." detail={error} onRetry={start}>
+                <p className="max-w-md text-[13px] text-[var(--text-muted)]">
+                  The file is never modified in place, so trying again is safe. A truncated or partially
+                  downloaded video often has a container the tool cannot walk.
+                </p>
+              </ToolError>
+            ) : null}
+
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {unsupported ? (
+              <Notice tone="warning" icon={<TriangleAlert className="size-4" aria-hidden="true" />}>
+                {unsupported}
+              </Notice>
+            ) : null}
+
+            {scanError && !outcome ? <Notice tone="warning">{scanError}</Notice> : null}
+
+            {showScan && !unsupported ? (
+              <section className="rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                <h3 className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  What is in this file{scan?.report.brand ? ` — ${scan.report.brand}` : ""}
+                </h3>
+                {scanning ? (
+                  <p className="mt-2 text-[13px] text-[var(--text-muted)]">Reading the container…</p>
+                ) : tags.length === 0 ? (
+                  <p className="mt-2 text-[13px] leading-relaxed text-[var(--text-muted)]">
+                    No metadata tags found. That is normal for a screen recording, and for anything already
+                    through an editor — most tools write a clean file rather than leaving tags behind.
+                  </p>
+                ) : (
+                  <ul className="mt-2">
+                    {tags.map((tag) => (
+                      <TagRow key={tag.key} tag={tag} />
+                    ))}
+                  </ul>
+                )}
+                {scan?.report.hasLocation ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" aria-hidden="true" />}>
+                    This file records a location. Removing it here keeps it on your device rather than
+                    sending it to a service that would now have a copy.
+                  </Notice>
+                ) : null}
+              </section>
+            ) : null}
+
+            {outcome && result ? (
+              <ResultsPanel title="Clean copy">
+                <div className="flex flex-col gap-4">
+                  <dl className="grid grid-cols-2 gap-2">
+                    <Stat
+                      label="Tags removed"
+                      value={String(outcome.removed.length)}
+                      hint={
+                        outcome.wasAlreadyClean
+                          ? "nothing was embedded"
+                          : formatBytes(outcome.removedBytes) + " of atoms"
+                      }
+                    />
+                    <Stat
+                      label="Size"
+                      value={formatBytes(outcome.afterBytes)}
+                      hint={`was ${formatBytes(outcome.beforeBytes)}`}
+                    />
+                    <Stat
+                      label="Quality"
+                      value="unchanged"
+                      hint="no re-encode"
+                    />
+                    <Stat
+                      label="Verified"
+                      value={outcome.verified ? "yes" : "check below"}
+                      hint="read back after writing"
+                    />
+                  </dl>
+
+                  <Notice tone="info" icon={<ShieldCheck className="size-4" aria-hidden="true" />}>
+                    The video and audio data was copied byte for byte — only the metadata block was left
+                    out. {saved > 0 ? `${formatBytes(saved)} smaller.` : "The file size is unchanged."}{" "}
+                    Boxes still present: {outcome.boxes.join(", ") || "none"}.
+                  </Notice>
+
+                  {outcome.wasAlreadyClean ? (
+                    <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
+                      This file had no metadata to remove. A clean copy was still produced so you can
+                      publish without checking.
+                    </Notice>
+                  ) : null}
+
+                  {outcome.removed.length > 0 ? (
+                    <ul>
+                      {outcome.removed.map((tag) => (
+                        <TagRow key={tag.key} tag={tag} />
+                      ))}
+                    </ul>
+                  ) : null}
+
+                  {!outcome.verified ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" aria-hidden="true" />}>
+                      Reading the output back found metadata that should not be there. The clean copy has
+                      still been produced, but check it plays before publishing.
+                    </Notice>
+                  ) : null}
+
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" aria-hidden="true" />}>
+                    This removes data stored alongside the video, not a visible watermark. A logo burned
+                    into the frames is part of the picture and is left exactly as it is.
+                  </Notice>
+
+                  <DownloadButton
+                    blob={result.blob}
+                    filename={result.filename}
+                    caption={`${formatBytes(outcome.afterBytes)} · metadata removed · video and audio untouched`}
+                  />
+                </div>
+              </ResultsPanel>
+            ) : null}
+
+            {!file && !outcome ? (
+              <ToolEmptyState
+                icon={<Eraser className="size-5" />}
+                title="Metadata before & after"
+                description="Drop a video on the left to inspect embedded container tags and verify the cleaned output here."
+              />
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

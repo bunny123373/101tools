@@ -24,6 +24,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -239,162 +241,178 @@ export default function ImageBlurWorkspace() {
         </ToolError>
       ) : null}
 
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="image"
-        maxBytes={SITE.limits.image}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel="Drop an image here to blur it"
-        dropzoneHint="One image at a time. The radius is in pixels of the source image, so it means the same thing on a phone photo and a thumbnail."
-        emptyTitle="Drop your files here to get started."
-        emptyDescription="A true Gaussian blur through the canvas filter, with a live preview and an honest fallback message where filters are unavailable."
-        controls={
-          <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-            <Field
-              label={`Blur radius — ${radius}px`}
-              hint="10–20px is enough for a background behind text. 30px and up fully obscures detail. The image keeps its original dimensions."
-            >
-              {({ id, describedBy }) => (
-                <Slider
-                  id={id}
-                  aria-describedby={describedBy}
-                  min={0}
-                  max={40}
-                  step={1}
-                  value={radius}
-                  onChange={(event) => setRadius(Number(event.target.value))}
-                />
-              )}
-            </Field>
-
-            {type === "image/png" ? (
-              <Notice tone="info">
-                PNG output is lossless, so there is no quality setting — every pixel is written as it
-                is.
-              </Notice>
-            ) : (
-              <Field
-                label={`Output quality — ${quality}%`}
-                hint="Blurring re-encodes the image, and a blurred image compresses extremely well — this is often a big saving on its own."
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={40}
-                    max={100}
-                    step={1}
-                    value={quality}
-                    onChange={(event) => setQuality(Number(event.target.value))}
-                  />
-                )}
-              </Field>
-            )}
-
-            {type === "image/jpeg" ? (
-              <Field
-                label="Background the blur fades into"
-                hint="A canvas filter samples outside the shape it applies to. This colour fills the border so the edge does not fade to black."
-              >
-                {({ id, describedBy }) => (
-                  <div className="flex items-center gap-2">
-                    <input
+      <WorkspaceColumns
+        stickyRight={!result?.source}
+        left={
+          <FileStage
+            files={files}
+            onAdd={add}
+            onRemove={remove}
+            onClear={clear}
+            category="image"
+            maxBytes={SITE.limits.image}
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+            dropzoneLabel="Drop an image here to blur it"
+            dropzoneHint="One image at a time. The radius is in pixels of the source image, so it means the same thing on a phone photo and a thumbnail."
+            emptyTitle="Drop your files here to get started."
+            emptyDescription="A true Gaussian blur through the canvas filter, with a live preview and an honest fallback message where filters are unavailable."
+            controls={
+              <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                <Field
+                  label={`Blur radius — ${radius}px`}
+                  hint="10–20px is enough for a background behind text. 30px and up fully obscures detail. The image keeps its original dimensions."
+                >
+                  {({ id, describedBy }) => (
+                    <Slider
                       id={id}
-                      type="color"
                       aria-describedby={describedBy}
-                      value={background}
-                      onChange={(event) => setBackground(event.target.value)}
-                      className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
+                      min={0}
+                      max={40}
+                      step={1}
+                      value={radius}
+                      onChange={(event) => setRadius(Number(event.target.value))}
                     />
-                    <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
-                      {background}
-                    </span>
-                  </div>
+                  )}
+                </Field>
+
+                {type === "image/png" ? (
+                  <Notice tone="info">
+                    PNG output is lossless, so there is no quality setting — every pixel is written as it
+                    is.
+                  </Notice>
+                ) : (
+                  <Field
+                    label={`Output quality — ${quality}%`}
+                    hint="Blurring re-encodes the image, and a blurred image compresses extremely well — this is often a big saving on its own."
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={40}
+                        max={100}
+                        step={1}
+                        value={quality}
+                        onChange={(event) => setQuality(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
                 )}
-              </Field>
-            ) : null}
 
-            {previewError ? <Notice tone="warning">{previewError}</Notice> : null}
+                {type === "image/jpeg" ? (
+                  <Field
+                    label="Background the blur fades into"
+                    hint="A canvas filter samples outside the shape it applies to. This colour fills the border so the edge does not fade to black."
+                  >
+                    {({ id, describedBy }) => (
+                      <div className="flex items-center gap-2">
+                        <input
+                          id={id}
+                          type="color"
+                          aria-describedby={describedBy}
+                          value={background}
+                          onChange={(event) => setBackground(event.target.value)}
+                          className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
+                        />
+                        <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
+                          {background}
+                        </span>
+                      </div>
+                    )}
+                  </Field>
+                ) : null}
 
-            <p className="text-xs text-[var(--text-muted)]">
-              Output format: {outputName}
-              {reformat
-                ? ` — this browser cannot re-encode ${sourceLabel}, so the result is written as ${outputName}.`
-                : ", the same as the source."}
-            </p>
-          </div>
-        }
-        action={
-          <ProcessButton
-            label="Blur"
-            icon={<Wand2 className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={!file || !canBlur}
-            loading={isRunning}
+                {previewError ? <Notice tone="warning">{previewError}</Notice> : null}
+
+                <p className="text-xs text-[var(--text-muted)]">
+                  Output format: {outputName}
+                  {reformat
+                    ? ` — this browser cannot re-encode ${sourceLabel}, so the result is written as ${outputName}.`
+                    : ", the same as the source."}
+                </p>
+              </div>
+            }
+            action={
+              <ProcessButton
+                label="Blur"
+                icon={<Wand2 className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={!file || !canBlur}
+                loading={isRunning}
+              />
+            }
+            secondary={<ResetButton onClick={resetAll} />}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
+        right={
+          <>
+            {file && canBlur ? (
+              <figure className="flex flex-col gap-2">
+                <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
+                  <canvas
+                    ref={canvasRef}
+                    role="img"
+                    aria-label={`Live preview of ${file.name} with a ${radius} pixel blur`}
+                    className="max-h-72 max-w-full"
+                  />
+                </div>
+                <figcaption className="text-xs text-[var(--text-muted)]">
+                  Live preview, using the same canvas filter the export uses. The radius is scaled to the
+                  preview so the two look the same; the download is at full resolution.
+                </figcaption>
+              </figure>
+            ) : null}
+
+            {result?.source ? (
+              <ResultsPanel title="Blurred image">
+                <div className="flex flex-col gap-4">
+                  <BeforeAfter
+                    beforeBlob={result.source}
+                    afterBlob={result.blob}
+                    beforeBytes={result.source.size}
+                    afterBytes={result.blob.size}
+                    afterWidth={result.width}
+                    afterHeight={result.height}
+                    beforeLabel="Original"
+                    afterLabel={`Blurred ${radius}px`}
+                  />
+                  {grew ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                      The blurred file is larger than the source. That is unusual — a blurred image usually
+                      compresses far better — so the quality setting is probably too high for this
+                      content.
+                    </Notice>
+                  ) : (
+                    <Notice tone="success">
+                      Blurring alone took {formatBytes(result.source.size - result.blob.size)} off the file
+                      size at {radius}px.
+                    </Notice>
+                  )}
+                  <DownloadButton
+                    blob={result.blob}
+                    filename={result.filename}
+                    caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
+                  />
+                </div>
+              </ResultsPanel>
+            ) : null}
+
+            {!file && !result?.source ? (
+              <ToolEmptyState
+                icon={<Wand2 className="size-5" />}
+                title="Live blur & comparison"
+                description="Drop an image on the left, tune the blur radius, and compare the softened output against the original."
+              />
+            ) : null}
+          </>
+        }
       />
-
-      {file && canBlur ? (
-        <figure className="mt-5 flex flex-col gap-2">
-          <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
-            <canvas
-              ref={canvasRef}
-              role="img"
-              aria-label={`Live preview of ${file.name} with a ${radius} pixel blur`}
-              className="max-h-72 max-w-full"
-            />
-          </div>
-          <figcaption className="text-xs text-[var(--text-muted)]">
-            Live preview, using the same canvas filter the export uses. The radius is scaled to the
-            preview so the two look the same; the download is at full resolution.
-          </figcaption>
-        </figure>
-      ) : null}
-
-      {result?.source ? (
-        <ResultsPanel title="Blurred image" className="mt-6">
-          <div className="flex flex-col gap-4">
-            <BeforeAfter
-              beforeBlob={result.source}
-              afterBlob={result.blob}
-              beforeBytes={result.source.size}
-              afterBytes={result.blob.size}
-              afterWidth={result.width}
-              afterHeight={result.height}
-              beforeLabel="Original"
-              afterLabel={`Blurred ${radius}px`}
-            />
-            {grew ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                The blurred file is larger than the source. That is unusual — a blurred image usually
-                compresses far better — so the quality setting is probably too high for this
-                content.
-              </Notice>
-            ) : (
-              <Notice tone="success">
-                Blurring alone took {formatBytes(result.source.size - result.blob.size)} off the file
-                size at {radius}px.
-              </Notice>
-            )}
-            <DownloadButton
-              blob={result.blob}
-              filename={result.filename}
-              caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
-            />
-          </div>
-        </ResultsPanel>
-      ) : null}
     </ToolShell>
   );
 }

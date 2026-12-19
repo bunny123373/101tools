@@ -8,6 +8,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -278,241 +280,269 @@ export default function VideoResizerWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          category="video"
-          maxBytes={SITE.limits.video}
-          emptyTitle="Drop a video to resize it."
-          emptyDescription="Set a target width or height with the aspect ratio locked."
-          dropzoneHint="One video at a time, up to 500 MB. Resizing still records in real time."
-          error={error}
-          stage={stage}
-          percent={percent}
-          onRetry={startExport}
-          renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
-          controls={
-            <div className="flex flex-col gap-4">
-              {meta ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Stat label="Source" value={`${meta.width} x ${meta.height}`} hint={`${meta.duration.toFixed(2)}s`} />
-                  <Stat
-                    label="Output"
-                    value={`${outWidth} x ${outHeight}`}
-                    hint={meta.height > 0 ? `${((outHeight / meta.height) * 100).toFixed(0)}% of source height` : undefined}
-                    tone="brand"
-                  />
-                  <Stat label="Size estimate" value={formatBytes(estimate)} hint="at 3000 kbps" />
-                  <Stat
-                    label="Source size"
-                    value={formatBytes(files[0]?.size ?? 0)}
-                    hint="before re-encoding"
-                  />
-                </dl>
-              ) : null}
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="video"
+              maxBytes={SITE.limits.video}
+              emptyTitle="Drop a video to resize it."
+              emptyDescription="Set a target width or height with the aspect ratio locked."
+              dropzoneHint="One video at a time, up to 500 MB. Resizing still records in real time."
+              error={error}
+              stage={stage}
+              percent={percent}
+              onRetry={startExport}
+              renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
+              controls={
+                <div className="flex flex-col gap-4">
+                  {meta ? (
+                    <dl className="grid grid-cols-2 gap-2">
+                      <Stat label="Source" value={`${meta.width} x ${meta.height}`} hint={`${meta.duration.toFixed(2)}s`} />
+                      <Stat
+                        label="Output"
+                        value={`${outWidth} x ${outHeight}`}
+                        hint={meta.height > 0 ? `${((outHeight / meta.height) * 100).toFixed(0)}% of source height` : undefined}
+                        tone="brand"
+                      />
+                      <Stat label="Size estimate" value={formatBytes(estimate)} hint="at 3000 kbps" />
+                      <Stat
+                        label="Source size"
+                        value={formatBytes(files[0]?.size ?? 0)}
+                        hint="before re-encoding"
+                      />
+                    </dl>
+                  ) : null}
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Width" hint="Pixels. Rounded up to an even number.">
-                  {({ id }) => (
-                    <Input
-                      id={id}
-                      type="number"
-                      min={2}
-                      max={7680}
-                      step={2}
-                      value={outWidth}
-                      disabled={isRunning}
-                      onChange={(event) => setWidthKeepingRatio(Number(event.target.value))}
-                      suffix={<>px</>}
-                    />
-                  )}
-                </Field>
-                <Field label="Height" hint="Derived from the width while the ratio is locked.">
-                  {({ id }) => (
-                    <Input
-                      id={id}
-                      type="number"
-                      min={2}
-                      max={4320}
-                      step={2}
-                      value={outHeight}
-                      disabled={isRunning}
-                      onChange={(event) => setHeightKeepingRatio(Number(event.target.value))}
-                      suffix={<>px</>}
-                    />
-                  )}
-                </Field>
-              </div>
-
-              <Checkbox
-                label="Lock the aspect ratio"
-                description="Turning this off lets you force a shape, which stretches the picture."
-                checked={locked}
-                onChange={(event) => setLocked(event.target.checked)}
-              />
-
-              <Field label="Scale" hint="Preset steps computed from the real source dimensions.">
-                {() => (
-                  <div className="flex flex-wrap gap-1.5">
-                    {SCALE_STEPS.map((step) => (
-                      <Button
-                        key={step}
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => applyScale(step)}
-                        disabled={!meta || isRunning}
-                      >
-                        {step}%
-                      </Button>
-                    ))}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Width" hint="Pixels. Rounded up to an even number.">
+                      {({ id }) => (
+                        <Input
+                          id={id}
+                          type="number"
+                          min={2}
+                          max={7680}
+                          step={2}
+                          value={outWidth}
+                          disabled={isRunning}
+                          onChange={(event) => setWidthKeepingRatio(Number(event.target.value))}
+                          suffix={<>px</>}
+                        />
+                      )}
+                    </Field>
+                    <Field label="Height" hint="Derived from the width while the ratio is locked.">
+                      {({ id }) => (
+                        <Input
+                          id={id}
+                          type="number"
+                          min={2}
+                          max={4320}
+                          step={2}
+                          value={outHeight}
+                          disabled={isRunning}
+                          onChange={(event) => setHeightKeepingRatio(Number(event.target.value))}
+                          suffix={<>px</>}
+                        />
+                      )}
+                    </Field>
                   </div>
-                )}
-              </Field>
 
-              <Field label="Target height" hint="Fits the width automatically, never upscaling above 4K.">
-                {() => (
-                  <div className="flex flex-wrap gap-1.5">
-                    {HEIGHT_PRESETS.map((preset) => (
-                      <Button
-                        key={preset.height}
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          if (!meta) return;
-                          const nextHeight = even(Math.min(preset.height, meta.height));
-                          setSizing({
-                            key: probeKey,
-                            width: even((nextHeight * meta.width) / meta.height),
-                            height: nextHeight,
-                          });
-                        }}
-                        disabled={!meta || isRunning}
-                      >
-                        {preset.label}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-              </Field>
-
-              {upscale ? (
-                <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                  You are scaling above {meta?.width}px, the source width. Upscaling cannot recover detail that was never
-                  recorded, and re-encoding adds a little loss on top.
-                </Notice>
-              ) : null}
-
-              <Field label="Output format" hint="Driven by real MediaRecorder support in this browser.">
-                {({ id }) => (
-                  <Select id={id} value={formatId} onChange={(event) => setFormatId(event.target.value)}>
-                    {VIDEO_FORMATS.map((format) => (
-                      <option key={format.id} value={format.id}>
-                        {format.label}
-                        {support ? (support[format.capability] ? "" : " - not available here") : ""}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
-
-              <Field label="Frame rate" hint="The source frame rate is the ceiling.">
-                {() => (
-                  <Segmented
-                    label="Frame rate"
-                    size="sm"
-                    value={String(fps)}
-                    onChange={(value) => setFps(Number(value))}
-                    options={FPS_CHOICES.map((value) => ({ value: String(value), label: String(value) }))}
+                  <Checkbox
+                    label="Lock the aspect ratio"
+                    description="Turning this off lets you force a shape, which stretches the picture."
+                    checked={locked}
+                    onChange={(event) => setLocked(event.target.checked)}
                   />
-                )}
-              </Field>
 
-              <Checkbox
-                label="Keep the audio track"
-                description="The soundtrack is carried across and re-encoded."
-                checked={keepAudio}
-                onChange={(event) => setKeepAudio(event.target.checked)}
+                  <Field label="Scale" hint="Preset steps computed from the real source dimensions.">
+                    {() => (
+                      <div className="flex flex-wrap gap-1.5">
+                        {SCALE_STEPS.map((step) => (
+                          <Button
+                            key={step}
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => applyScale(step)}
+                            disabled={!meta || isRunning}
+                          >
+                            {step}%
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                  </Field>
+
+                  <Field label="Target height" hint="Fits the width automatically, never upscaling above 4K.">
+                    {() => (
+                      <div className="flex flex-wrap gap-1.5">
+                        {HEIGHT_PRESETS.map((preset) => (
+                          <Button
+                            key={preset.height}
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              if (!meta) return;
+                              const nextHeight = even(Math.min(preset.height, meta.height));
+                              setSizing({
+                                key: probeKey,
+                                width: even((nextHeight * meta.width) / meta.height),
+                                height: nextHeight,
+                              });
+                            }}
+                            disabled={!meta || isRunning}
+                          >
+                            {preset.label}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                  </Field>
+
+                  {upscale ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                      You are scaling above {meta?.width}px, the source width. Upscaling cannot recover detail that was never
+                      recorded, and re-encoding adds a little loss on top.
+                    </Notice>
+                  ) : null}
+
+                  <Field label="Output format" hint="Driven by real MediaRecorder support in this browser.">
+                    {({ id }) => (
+                      <Select id={id} value={formatId} onChange={(event) => setFormatId(event.target.value)}>
+                        {VIDEO_FORMATS.map((format) => (
+                          <option key={format.id} value={format.id}>
+                            {format.label}
+                            {support ? (support[format.capability] ? "" : " - not available here") : ""}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+
+                  <Field label="Frame rate" hint="The source frame rate is the ceiling.">
+                    {() => (
+                      <Segmented
+                        label="Frame rate"
+                        size="sm"
+                        value={String(fps)}
+                        onChange={(value) => setFps(Number(value))}
+                        options={FPS_CHOICES.map((value) => ({ value: String(value), label: String(value) }))}
+                      />
+                    )}
+                  </Field>
+
+                  <Checkbox
+                    label="Keep the audio track"
+                    description="The soundtrack is carried across and re-encoded."
+                    checked={keepAudio}
+                    onChange={(event) => setKeepAudio(event.target.checked)}
+                  />
+                </div>
+              }
+              action={
+                <ProcessButton
+                  onClick={startExport}
+                  disabled={!source || isRunning || !picked?.supported || !meta}
+                  loading={isRunning}
+                  label="Resize video"
+                  icon={<Ruler className="size-4" aria-hidden="true" />}
+                />
+              }
+              secondary={<ResetButton onClick={handleReset} />}
+            />
+
+            {isRunning && tick ? (
+              <RecordingBar
+                elapsed={tick.mediaTime}
+                remaining={tick.remaining}
+                onCancel={() => {
+                  setCancelled(true);
+                  recorderRef.current?.cancel("Recording cancelled.");
+                }}
               />
-            </div>
-          }
-          action={
-            <ProcessButton
-              onClick={startExport}
-              disabled={!source || isRunning || !picked?.supported || !meta}
-              loading={isRunning}
-              label="Resize video"
-              icon={<Ruler className="size-4" aria-hidden="true" />}
-            />
-          }
-          secondary={<ResetButton onClick={handleReset} />}
-        />
+            ) : null}
 
-        {isRunning && tick ? (
-          <RecordingBar
-            elapsed={tick.mediaTime}
-            remaining={tick.remaining}
-            onCancel={() => {
-              setCancelled(true);
-              recorderRef.current?.cancel("Recording cancelled.");
-            }}
-          />
-        ) : null}
-
-        {cancelled && !isRunning ? (
-          <Notice tone="info" icon={<Info className="size-4" />}>
-            Recording cancelled, so nothing was exported.
-          </Notice>
-        ) : null}
-
-        {metaError ? (
-          <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-            {metaError}
-          </Notice>
-        ) : null}
-
-        {result && source ? (
-          <ResultsPanel title="Resized video">
-            <SizeComparisonStats
-              beforeBytes={source.size}
-              afterBytes={result.blob.size}
-              beforeWidth={meta?.width}
-              beforeHeight={meta?.height}
-              afterWidth={result.width}
-              afterHeight={result.height}
-            />
-            {noAudio ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                The browser did not release an audio track, so the export is silent.
+            {cancelled && !isRunning ? (
+              <Notice tone="info" icon={<Info className="size-4" />}>
+                Recording cancelled, so nothing was exported.
               </Notice>
             ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <DownloadButton blob={result.blob} filename={result.filename} label="Download video" />
-              {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
-            </div>
-            {resultUrl ? (
-              <div className="flex flex-col gap-1.5">
-                <VideoPreview file={result.blob} src={resultUrl} controls />
-                <p className="truncate text-xs text-[var(--text-muted)]">
-                  {result.filename} &middot; {result.note}
-                </p>
-              </div>
+
+            {metaError ? (
+              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                {metaError}
+              </Notice>
             ) : null}
-          </ResultsPanel>
-        ) : null}
 
-        {sourceUrl && !result ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-ink)]">Source</h3>
-            <VideoPreview file={source} src={sourceUrl} controls />
-            <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
-          </div>
-        ) : null}
-
-        <PrivacyNote mode="local" detailed />
-      </div>
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {result && source ? (
+              <ResultsPanel title="Resized video">
+                <SizeComparisonStats
+                  className="lg:grid-cols-2"
+                  beforeBytes={source.size}
+                  afterBytes={result.blob.size}
+                  beforeWidth={meta?.width}
+                  beforeHeight={meta?.height}
+                  afterWidth={result.width}
+                  afterHeight={result.height}
+                />
+                {noAudio ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    The browser did not release an audio track, so the export is silent.
+                  </Notice>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <DownloadButton blob={result.blob} filename={result.filename} label="Download video" />
+                  {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
+                </div>
+                <div className="grid gap-3">
+                  {sourceUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                        Original
+                      </span>
+                      <VideoPreview file={source} src={sourceUrl} controls />
+                    </div>
+                  ) : null}
+                  {resultUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                        Resized output
+                      </span>
+                      <VideoPreview file={result.blob} src={resultUrl} controls />
+                      <p className="truncate text-xs text-[var(--text-muted)]">
+                        {result.filename} &middot; {result.note}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              </ResultsPanel>
+            ) : sourceUrl && source ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Original
+                </span>
+                <VideoPreview file={source} src={sourceUrl} controls />
+                <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
+              </div>
+            ) : (
+              <ToolEmptyState
+                icon={<Ruler className="size-5" />}
+                title="Original vs resized video"
+                description="Drop a video on the left to inspect its dimensions and compare the resized output side by side."
+              />
+            )}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

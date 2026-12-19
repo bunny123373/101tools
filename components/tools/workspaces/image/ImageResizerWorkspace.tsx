@@ -25,6 +25,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -318,274 +320,289 @@ export default function ImageResizerWorkspace() {
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="image"
-        multiple
-        maxFiles={MAX_FILES}
-        maxBytes={SITE.limits.image}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel="Drop images here to resize"
-        dropzoneHint={`Up to ${MAX_FILES} files. The target size is applied to every file and each keeps its own format — output is ${outputName}.`}
-        emptyTitle="Drop your files here to get started."
-        emptyDescription="Resize by exact pixels, by percentage, or by locking the aspect ratio. Works on a batch of up to 20 images."
-        controls={
-          <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-            <ToolPresetsBar<ResizerPreset>
-              toolId={TOOL.id}
-              builtin={RESIZER_PRESETS}
-              currentValues={{ width, height, quality, maintainAspect, allowUpscale }}
-              onApply={(preset) => {
-                setMaintainAspect(preset.maintainAspect);
-                setAllowUpscale(preset.allowUpscale);
-                setLockedRatio(null);
-                if (preset.width > 0) setWidth(preset.width);
-                if (preset.height > 0) setHeight(preset.height);
-                setQuality(preset.quality);
-              }}
-              disabled={isRunning}
-            />
-            {readError ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                {readError} The file will be processed at the size you type below.
-              </Notice>
-            ) : null}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[13px] font-medium text-[var(--text-ink)]">Scale to</span>
-              {PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  disabled={!source}
-                  onClick={() => applyPreset(preset / 100)}
-                  className="h-8 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 font-mono text-xs text-[var(--text-ink)] transition-colors duration-150 hover:border-[var(--surface-line-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {preset}%
-                </button>
-              ))}
-              {source ? (
-                <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                  source {source.width} × {source.height}px
-                </span>
-              ) : null}
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Width" hint="Pixels">
-                {({ id, describedBy }) => (
-                  <Input
-                    id={id}
-                    aria-describedby={describedBy}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={MAX_EDGE}
-                    value={width || ""}
-                    placeholder="—"
-                    suffix="px"
-                    onChange={(event) => {
-                      const next = parseDimension(event.target.value);
-                      if (next !== null) setWidthField(next);
-                    }}
-                  />
-                )}
-              </Field>
-              <Field label="Height" hint="Pixels">
-                {({ id, describedBy }) => (
-                  <Input
-                    id={id}
-                    aria-describedby={describedBy}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={MAX_EDGE}
-                    value={height || ""}
-                    placeholder="—"
-                    suffix="px"
-                    onChange={(event) => {
-                      const next = parseDimension(event.target.value);
-                      if (next !== null) setHeightField(next);
-                    }}
-                  />
-                )}
-              </Field>
-            </div>
-
-            <div className="flex flex-col gap-2.5">
-              <Checkbox
-                label="Keep aspect ratio"
-                description="Editing one field recomputes the other from the current ratio."
-                checked={maintainAspect}
-                onChange={(event) => setMaintainAspect(event.target.checked)}
-              />
-              <Checkbox
-                label="Lock the current ratio"
-                description={
-                  !maintainAspect
-                    ? "Turn on “Keep aspect ratio” first — the lock only means something while the two fields are linked."
-                    : lockedRatio
-                      ? `Pinned at ${lockedRatio.toFixed(3)}:1. Later resizes keep this shape instead of the source's.`
-                      : "Freeze the ratio you have right now, so later resizes keep this shape rather than the source's."
-                }
-                disabled={!maintainAspect}
-                checked={lockedRatio !== null}
-                onChange={(event) => {
-                  if (!event.target.checked) {
+      <WorkspaceColumns
+        stickyRight={results.length === 0}
+        left={
+          <FileStage
+            files={files}
+            onAdd={add}
+            onRemove={remove}
+            onClear={clear}
+            category="image"
+            multiple
+            maxFiles={MAX_FILES}
+            maxBytes={SITE.limits.image}
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+            dropzoneLabel="Drop images here to resize"
+            dropzoneHint={`Up to ${MAX_FILES} files. The target size is applied to every file and each keeps its own format — output is ${outputName}.`}
+            emptyTitle="Drop your files here to get started."
+            emptyDescription="Resize by exact pixels, by percentage, or by locking the aspect ratio. Works on a batch of up to 20 images."
+            controls={
+              <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                <ToolPresetsBar<ResizerPreset>
+                  toolId={TOOL.id}
+                  builtin={RESIZER_PRESETS}
+                  currentValues={{ width, height, quality, maintainAspect, allowUpscale }}
+                  onApply={(preset) => {
+                    setMaintainAspect(preset.maintainAspect);
+                    setAllowUpscale(preset.allowUpscale);
                     setLockedRatio(null);
-                    return;
-                  }
-                  if (width > 0 && height > 0) setLockedRatio(width / height);
-                }}
-              />
-              <Checkbox
-                label="Allow upscaling"
-                description="Off by default: enlarging past an image's own pixels cannot add detail, it only adds bytes."
-                checked={allowUpscale}
-                onChange={(event) => setAllowUpscale(event.target.checked)}
-              />
-            </div>
+                    if (preset.width > 0) setWidth(preset.width);
+                    if (preset.height > 0) setHeight(preset.height);
+                    setQuality(preset.quality);
+                  }}
+                  disabled={isRunning}
+                />
+                {readError ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    {readError} The file will be processed at the size you type below.
+                  </Notice>
+                ) : null}
 
-            {outputType === "image/png" ? null : (
-              <Field
-                label={`Output quality — ${quality}%`}
-                hint="Resizing re-encodes the image. 92 and above keeps the resample effectively invisible."
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={40}
-                    max={100}
-                    step={1}
-                    value={quality}
-                    onChange={(event) => setQuality(Number(event.target.value))}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[13px] font-medium text-[var(--text-ink)]">Scale to</span>
+                  {PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      disabled={!source}
+                      onClick={() => applyPreset(preset / 100)}
+                      className="h-8 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 font-mono text-xs text-[var(--text-ink)] transition-colors duration-150 hover:border-[var(--surface-line-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {preset}%
+                    </button>
+                  ))}
+                  {source ? (
+                    <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                      source {source.width} × {source.height}px
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Width" hint="Pixels">
+                    {({ id, describedBy }) => (
+                      <Input
+                        id={id}
+                        aria-describedby={describedBy}
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={MAX_EDGE}
+                        value={width || ""}
+                        placeholder="—"
+                        suffix="px"
+                        onChange={(event) => {
+                          const next = parseDimension(event.target.value);
+                          if (next !== null) setWidthField(next);
+                        }}
+                      />
+                    )}
+                  </Field>
+                  <Field label="Height" hint="Pixels">
+                    {({ id, describedBy }) => (
+                      <Input
+                        id={id}
+                        aria-describedby={describedBy}
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={MAX_EDGE}
+                        value={height || ""}
+                        placeholder="—"
+                        suffix="px"
+                        onChange={(event) => {
+                          const next = parseDimension(event.target.value);
+                          if (next !== null) setHeightField(next);
+                        }}
+                      />
+                    )}
+                  </Field>
+                </div>
+
+                <div className="flex flex-col gap-2.5">
+                  <Checkbox
+                    label="Keep aspect ratio"
+                    description="Editing one field recomputes the other from the current ratio."
+                    checked={maintainAspect}
+                    onChange={(event) => setMaintainAspect(event.target.checked)}
                   />
-                )}
-              </Field>
-            )}
+                  <Checkbox
+                    label="Lock the current ratio"
+                    description={
+                      !maintainAspect
+                        ? "Turn on “Keep aspect ratio” first — the lock only means something while the two fields are linked."
+                        : lockedRatio
+                          ? `Pinned at ${lockedRatio.toFixed(3)}:1. Later resizes keep this shape instead of the source's.`
+                          : "Freeze the ratio you have right now, so later resizes keep this shape rather than the source's."
+                    }
+                    disabled={!maintainAspect}
+                    checked={lockedRatio !== null}
+                    onChange={(event) => {
+                      if (!event.target.checked) {
+                        setLockedRatio(null);
+                        return;
+                      }
+                      if (width > 0 && height > 0) setLockedRatio(width / height);
+                    }}
+                  />
+                  <Checkbox
+                    label="Allow upscaling"
+                    description="Off by default: enlarging past an image's own pixels cannot add detail, it only adds bytes."
+                    checked={allowUpscale}
+                    onChange={(event) => setAllowUpscale(event.target.checked)}
+                  />
+                </div>
 
-            {upscaling ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                You asked for {requested.width} × {requested.height}px, which is larger than the
-                source ({source?.width} × {source?.height}px). Upscaling is off, so the source size is
-                used. Tick “Allow upscaling” if you want the bigger file.
-              </Notice>
-            ) : null}
-          </div>
-        }
-        action={
-          <ProcessButton
-            label="Resize"
-            icon={<Ruler className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={files.length === 0 || !ready}
-            loading={isRunning}
+                {outputType === "image/png" ? null : (
+                  <Field
+                    label={`Output quality — ${quality}%`}
+                    hint="Resizing re-encodes the image. 92 and above keeps the resample effectively invisible."
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={40}
+                        max={100}
+                        step={1}
+                        value={quality}
+                        onChange={(event) => setQuality(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
+                )}
+
+                {upscaling ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    You asked for {requested.width} × {requested.height}px, which is larger than the
+                    source ({source?.width} × {source?.height}px). Upscaling is off, so the source size is
+                    used. Tick “Allow upscaling” if you want the bigger file.
+                  </Notice>
+                ) : null}
+              </div>
+            }
+            action={
+              <ProcessButton
+                label="Resize"
+                icon={<Ruler className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={files.length === 0 || !ready}
+                loading={isRunning}
+              />
+            }
+            secondary={<ResetButton onClick={resetAll} />}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
+        right={
+          <>
+            {results.length > 0 ? (
+              <ResultsPanel
+                title={results.length === 1 ? "Resized image" : `Resized ${results.length} images`}
+              >
+                {single?.source ? (
+                  <div className="flex flex-col gap-4">
+                    <BeforeAfter
+                      beforeBlob={single.source}
+                      afterBlob={single.blob}
+                      beforeBytes={single.source.size}
+                      afterBytes={single.blob.size}
+                      beforeWidth={source?.width}
+                      beforeHeight={source?.height}
+                      afterWidth={single.width}
+                      afterHeight={single.height}
+                      beforeLabel="Original"
+                      afterLabel="Resized"
+                    />
+                    {singleGrew ? (
+                      <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                        The resized file is larger than the source — which happens when the target is close
+                        to the original size and the re-encode is at high quality. Lower the quality or
+                        pick a smaller target.
+                      </Notice>
+                    ) : null}
+                    <DownloadButton
+                      blob={single.blob}
+                      filename={single.filename}
+                      caption={
+                        singleGrew
+                          ? `${single.width} × ${single.height}px · ${formatBytes(single.blob.size)} · ${formatBytes(single.blob.size - single.source.size)} larger than the source`
+                          : `${single.width} × ${single.height}px · ${formatBytes(single.blob.size)} · ${percentSaved(single.source.size, single.blob.size).toFixed(1)}% smaller`
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-4">
+                    <SizeComparisonStats beforeBytes={totalBytes} afterBytes={outputBytes} />
+                    <ul className="grid gap-1.5">
+                      {results.map((item, index) => (
+                        <li
+                          key={`${item.filename}-${index}`}
+                          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5"
+                        >
+                          <span className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--text-ink)]">
+                            {item.filename}
+                          </span>
+                          <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                            {item.width} × {item.height}px · {formatBytes(item.blob.size)}
+                          </span>
+                          <span className="w-full text-[11px] text-[var(--text-muted)] sm:w-auto">
+                            {item.note}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <DownloadGroup
+                      items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
+                      zipName="resized-images"
+                      originalTotalBytes={totalBytes}
+                    />
+                  </div>
+                )}
+              </ResultsPanel>
+            ) : null}
+
+            {sourceUrl && source ? (
+              <figure className="flex flex-col gap-2">
+                <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
+                  <img
+                    src={sourceUrl}
+                    alt={`${source.name}, shown at its target size of ${target.width} by ${target.height} pixels`}
+                    className="h-auto max-h-72 w-auto max-w-full object-contain"
+                    style={{ width: "100%", maxWidth: `${target.width}px` }}
+                  />
+                </div>
+                <figcaption className="text-xs text-[var(--text-muted)]">
+                  Layout preview: the browser scales the{" "}
+                  <span className="font-mono tabular-nums">
+                    {source.width} × {source.height}px
+                  </span>{" "}
+                  original down to{" "}
+                  <span className="font-mono tabular-nums text-[var(--text-ink)]">
+                    {target.width} × {target.height}px
+                  </span>
+                  . The downloaded file is rendered at full resolution, so it is sharper than this preview
+                  — not different from it.
+                </figcaption>
+              </figure>
+            ) : results.length === 0 ? (
+              <div className="rounded-[10px] border border-[var(--surface-line)]">
+                <ToolEmptyState
+                  title="Resize preview & comparison"
+                  description="Drop images on the left to preview the target dimensions and compare before vs after sizes."
+                  className="py-10"
+                />
+              </div>
+            ) : null}
+          </>
+        }
       />
-
-      {sourceUrl && source ? (
-        <figure className="mt-5 flex flex-col gap-2">
-          <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
-            <img
-              src={sourceUrl}
-              alt={`${source.name}, shown at its target size of ${target.width} by ${target.height} pixels`}
-              className="h-auto max-h-72 w-auto max-w-full object-contain"
-              style={{ width: "100%", maxWidth: `${target.width}px` }}
-            />
-          </div>
-          <figcaption className="text-xs text-[var(--text-muted)]">
-            Layout preview: the browser scales the{" "}
-            <span className="font-mono tabular-nums">
-              {source.width} × {source.height}px
-            </span>{" "}
-            original down to{" "}
-            <span className="font-mono tabular-nums text-[var(--text-ink)]">
-              {target.width} × {target.height}px
-            </span>
-            . The downloaded file is rendered at full resolution, so it is sharper than this preview
-            — not different from it.
-          </figcaption>
-        </figure>
-      ) : null}
-
-      {results.length > 0 ? (
-        <ResultsPanel
-          title={results.length === 1 ? "Resized image" : `Resized ${results.length} images`}
-          className="mt-6"
-        >
-          {single?.source ? (
-            <div className="flex flex-col gap-4">
-              <BeforeAfter
-                beforeBlob={single.source}
-                afterBlob={single.blob}
-                beforeBytes={single.source.size}
-                afterBytes={single.blob.size}
-                beforeWidth={source?.width}
-                beforeHeight={source?.height}
-                afterWidth={single.width}
-                afterHeight={single.height}
-                beforeLabel="Original"
-                afterLabel="Resized"
-              />
-              {singleGrew ? (
-                <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                  The resized file is larger than the source — which happens when the target is close
-                  to the original size and the re-encode is at high quality. Lower the quality or
-                  pick a smaller target.
-                </Notice>
-              ) : null}
-              <DownloadButton
-                blob={single.blob}
-                filename={single.filename}
-                caption={
-                  singleGrew
-                    ? `${single.width} × ${single.height}px · ${formatBytes(single.blob.size)} · ${formatBytes(single.blob.size - single.source.size)} larger than the source`
-                    : `${single.width} × ${single.height}px · ${formatBytes(single.blob.size)} · ${percentSaved(single.source.size, single.blob.size).toFixed(1)}% smaller`
-                }
-              />
-            </div>
-          ) : (
-            <div className="flex flex-col gap-4">
-              <SizeComparisonStats beforeBytes={totalBytes} afterBytes={outputBytes} />
-              <ul className="grid gap-1.5">
-                {results.map((item, index) => (
-                  <li
-                    key={`${item.filename}-${index}`}
-                    className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5"
-                  >
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--text-ink)]">
-                      {item.filename}
-                    </span>
-                    <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-                      {item.width} × {item.height}px · {formatBytes(item.blob.size)}
-                    </span>
-                    <span className="w-full text-[11px] text-[var(--text-muted)] sm:w-auto">
-                      {item.note}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <DownloadGroup
-                items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
-                zipName="resized-images"
-                originalTotalBytes={totalBytes}
-              />
-            </div>
-          )}
-        </ResultsPanel>
-      ) : null}
     </ToolShell>
   );
 }

@@ -6,15 +6,18 @@ import type { Tool } from "@/lib/tools/types";
 import { readImageMetadata, type ImageMetadata } from "@/lib/tools/engines/image";
 import { getExtension } from "@/lib/utils/files";
 import { formatBytes } from "@/lib/utils/format";
-import { useFiles } from "@/lib/hooks";
+import { useFiles, useObjectUrl } from "@/lib/hooks";
 import { SITE } from "@/lib/site";
 import { ToolShell } from "@/components/tools/ToolShell";
+import { ImagePreview } from "@/components/tools/FilePreview";
 import { CopyButton, DownloadButton } from "@/components/tools/DownloadButton";
 import { Notice, ToolError } from "@/components/tools/states";
 import {
   FileStage,
   ProcessButton,
   ResetButton,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -133,6 +136,7 @@ export default function ImageMetadataWorkspace() {
   });
 
   const file = files[0];
+  const sourceUrl = useObjectUrl(file);
   const options = React.useMemo<InspectOptions>(() => ({}), []);
 
   /*
@@ -250,239 +254,271 @@ export default function ImageMetadataWorkspace() {
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="image"
-        maxBytes={SITE.limits.image}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel="Drop an image here to inspect it"
-        dropzoneHint="One file at a time. JPEG, PNG, WebP, GIF and BMP headers are parsed here; any other format is measured by decoding the pixels."
-        emptyTitle="Drop your files here to get started."
-        emptyDescription="A read-only inspector. It parses the JPEG Exif segment, the PNG chunk table and the WebP RIFF header, and says plainly when there is no metadata to find."
-        action={
-          <ProcessButton
-            label="Inspect metadata"
-            icon={<ScanEye className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={!file}
-            loading={isRunning}
+      <WorkspaceColumns
+        stickyRight={!meta}
+        left={
+          <FileStage
+            files={files}
+            onAdd={add}
+            onRemove={remove}
+            onClear={clear}
+            category="image"
+            maxBytes={SITE.limits.image}
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+            dropzoneLabel="Drop an image here to inspect it"
+            dropzoneHint="One file at a time. JPEG, PNG, WebP, GIF and BMP headers are parsed here; any other format is measured by decoding the pixels."
+            emptyTitle="Drop your files here to get started."
+            emptyDescription="A read-only inspector. It parses the JPEG Exif segment, the PNG chunk table and the WebP RIFF header, and says plainly when there is no metadata to find."
+            action={
+              <ProcessButton
+                label="Inspect metadata"
+                icon={<ScanEye className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={!file}
+                loading={isRunning}
+              />
+            }
+            secondary={<ResetButton onClick={resetAll} />}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
+        right={
+          <>
+            {error ? (
+              <ToolError
+                title="The file could not be inspected."
+                detail={error}
+                onRetry={start}
+              >
+                <p className="max-w-md text-[13px] text-[var(--text-muted)]">
+                  A truncated file often still has a readable header. If nothing could be parsed at all,
+                  the file is probably not an image, or its first bytes are damaged.
+                </p>
+              </ToolError>
+            ) : null}
+
+            {file && sourceUrl && !meta ? (
+              <ImagePreview
+                src={sourceUrl}
+                alt={file.name}
+                caption={`${file.name} · ${formatBytes(file.size)} · Click Inspect metadata to parse headers`}
+              />
+            ) : null}
+
+            {meta && file ? (
+              <div className="flex flex-col gap-4">
+                {sourceUrl ? (
+                  <ImagePreview
+                    src={sourceUrl}
+                    alt={file.name}
+                    imgClassName="max-h-56"
+                    caption={`${file.name} · ${formatBytes(file.size)}`}
+                  />
+                ) : null}
+
+                <dl className="grid grid-cols-2 gap-2">
+                  <Stat
+                    label="Format"
+                    value={meta.format}
+                    hint={ext ? `.${ext} filename` : "from magic bytes"}
+                  />
+                  <Stat
+                    label="Stored size"
+                    value={meta.width && meta.height ? `${meta.width}×${meta.height}` : "—"}
+                    hint="from the file header"
+                  />
+                  <Stat
+                    label="File size"
+                    value={formatBytes(meta.byteLength)}
+                    hint={`${meta.byteLength.toLocaleString()} bytes`}
+                  />
+                  <Stat
+                    label="MIME type"
+                    value={meta.mimeType.replace(/^image\//, "").toUpperCase() || "unknown"}
+                    hint="reported by the browser"
+                  />
+                </dl>
+
+                {storedDiffers && meta.decoded ? (
+                  <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
+                    The header stores {meta.width} × {meta.height}px, but viewers display{" "}
+                    {meta.decoded.width} × {meta.decoded.height}px
+                    {rotated && meta.exif?.orientationLabel
+                      ? `, because EXIF orientation ${orientation} means “${meta.exif.orientationLabel}”`
+                      : ""}
+                    . Both numbers are correct — they answer different questions.
+                  </Notice>
+                ) : null}
+
+                {meta.decodeError ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    The header was read, but this browser cannot decode the pixels: {meta.decodeError} A
+                    site you upload to may still be able to display it.
+                  </Notice>
+                ) : null}
+
+                <div className="grid gap-3">
+                  <Panel title="EXIF">
+                    {meta.exif ? (
+                      <dl>
+                        <Row
+                          label="Orientation"
+                          value={
+                            orientation !== null
+                              ? `${orientation} — ${meta.exif.orientationLabel}`
+                              : "not recorded"
+                          }
+                        />
+                        <Row label="Captured" value={meta.exif.dateTimeOriginal ?? "not recorded"} />
+                        <Row label="Make" value={meta.exif.make ?? "not recorded"} />
+                        <Row label="Model" value={meta.exif.model ?? "not recorded"} />
+                        <Row label="Exposure" value={meta.exif.exposureTime ?? "not recorded"} />
+                        <Row label="Aperture" value={meta.exif.fNumber ?? "not recorded"} />
+                        <Row
+                          label="ISO"
+                          value={meta.exif.iso !== null ? String(meta.exif.iso) : "not recorded"}
+                        />
+                        <Row label="Focal length" value={meta.exif.focalLength ?? "not recorded"} />
+                        <Row label="Software" value={meta.exif.software ?? "not recorded"} />
+                        <Row
+                          label="GPS"
+                          value={
+                            meta.exif.gps
+                              ? `${meta.exif.gps.latitude.toFixed(5)}, ${meta.exif.gps.longitude.toFixed(5)}`
+                              : meta.exif.gpsPresent
+                                ? "present but incomplete"
+                                : "absent"
+                          }
+                        />
+                        <Row label="Tags read" value={String(meta.exif.tagCount)} />
+                      </dl>
+                    ) : (
+                      <p className="py-1 text-[13px] leading-relaxed text-[var(--text-muted)]">
+                        No EXIF data found in this file. That is the honest answer for a screenshot, an
+                        exported asset, or anything that has already been through an image editor or a
+                        messaging app — all of them write a fresh file with no Exif block.
+                      </p>
+                    )}
+                  </Panel>
+
+                  {meta.png ? (
+                    <Panel title="PNG chunks">
+                      <dl>
+                        <Row label="Dimensions" value={`${meta.png.width} × ${meta.png.height}px`} />
+                        <Row label="Bit depth" value={String(meta.png.bitDepth)} />
+                        <Row label="Colour type" value={meta.png.colorType} />
+                        <Row label="Interlace" value={meta.png.interlace} />
+                        <Row
+                          label="Physical density"
+                          value={meta.png.dpi ? `${meta.png.dpi.x} × ${meta.png.dpi.y} dpi` : "not declared"}
+                        />
+                        <Row label="Embedded Exif" value={meta.png.hasExif ? "yes" : "no"} />
+                        <Row
+                          label="Chunks"
+                          value={meta.png.chunks.map((chunk) => chunk.type).join(" · ") || "none recorded"}
+                        />
+                        {meta.png.text.map((entry) => (
+                          <Row key={entry.key} label={`tEXt · ${entry.key}`} value={entry.value} />
+                        ))}
+                      </dl>
+                    </Panel>
+                  ) : meta.webp ? (
+                    <Panel title="WebP chunks">
+                      <dl>
+                        <Row label="Dimensions" value={`${meta.webp.width} × ${meta.webp.height}px`} />
+                        <Row
+                          label="Chunks"
+                          value={meta.webp.chunks.map((chunk) => chunk.type).join(" · ") || "none recorded"}
+                        />
+                        <Row label="Alpha channel" value={meta.webp.hasAlpha ? "yes" : "no"} />
+                        <Row label="ICC profile" value={meta.webp.hasIcc ? "yes" : "no"} />
+                        <Row label="XMP metadata" value={meta.webp.hasXmp ? "yes" : "no"} />
+                        <Row label="Animation" value={meta.webp.hasAnimation ? "yes" : "no"} />
+                        <Row label="Embedded Exif" value={meta.webp.hasExif ? "yes" : "no"} />
+                      </dl>
+                    </Panel>
+                  ) : (
+                    <Panel title="Container">
+                      <dl>
+                        <Row label="Format" value={meta.format} />
+                        <Row label="Signature" value="matched by magic bytes, not by extension" />
+                        <Row
+                          label="Decoded here"
+                          value={meta.decoded ? `${meta.decoded.width} × ${meta.decoded.height}px` : "no"}
+                        />
+                        <Row label="Header parser" value={`none for ${meta.format}`} />
+                      </dl>
+                      <p className="mt-3 text-[13px] leading-relaxed text-[var(--text-muted)]">
+                        There is no container parser for {meta.format} here, so the dimensions above come
+                        from decoding the pixels. That is a real measurement — it just means the browser
+                        had to do more work first.
+                      </p>
+                    </Panel>
+                  )}
+                </div>
+
+                {meta.notes.length > 0 ? (
+                  <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
+                    {meta.notes.map((note) => (
+                      <span key={note} className="block">
+                        {note}
+                      </span>
+                    ))}
+                  </Notice>
+                ) : null}
+
+                {meta.exif?.gps ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    This file carries GPS coordinates. Nothing was uploaded to read them — but be aware that
+                    sending the file anywhere else will send them with it.
+                  </Notice>
+                ) : null}
+
+                <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                  Any tool here that re-encodes through the canvas — the compressor, the resizer, every
+                  converter — writes a file with no EXIF, no GPS and no embedded colour profile. That is
+                  usually what you want. If you need to keep the metadata, keep the original file.
+                </Notice>
+
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CopyButton value={text} label="Copy report" what="Metadata report copied" />
+                    <DownloadButton
+                      text={text}
+                      mime="text/plain;charset=utf-8"
+                      filename={textName}
+                      label="Download report (.txt)"
+                      variant="secondary"
+                    />
+                    <DownloadButton
+                      blob={json?.blob ?? null}
+                      filename={json?.filename ?? "metadata.json"}
+                      label="Download raw JSON"
+                      variant="secondary"
+                    />
+                  </div>
+                  <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4 font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
+                    {text}
+                  </pre>
+                </div>
+              </div>
+            ) : null}
+
+            {!file && !meta && !error ? (
+              <ToolEmptyState
+                icon={<ScanEye className="size-5" />}
+                title="Metadata & header readout"
+                description="Drop an image on the left to inspect its EXIF camera tags, GPS coordinates, PNG chunks, and WebP header."
+              />
+            ) : null}
+          </>
+        }
       />
-
-      {error ? (
-        <ToolError
-          className="mt-6"
-          title="The file could not be inspected."
-          detail={error}
-          onRetry={start}
-        >
-          <p className="max-w-md text-[13px] text-[var(--text-muted)]">
-            A truncated file often still has a readable header. If nothing could be parsed at all,
-            the file is probably not an image, or its first bytes are damaged.
-          </p>
-        </ToolError>
-      ) : null}
-
-      {meta && file ? (
-        <div className="mt-6 flex flex-col gap-4">
-          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Stat
-              label="Format"
-              value={meta.format}
-              hint={ext ? `.${ext} filename` : "from magic bytes"}
-            />
-            <Stat
-              label="Stored size"
-              value={meta.width && meta.height ? `${meta.width}×${meta.height}` : "—"}
-              hint="from the file header"
-            />
-            <Stat
-              label="File size"
-              value={formatBytes(meta.byteLength)}
-              hint={`${meta.byteLength.toLocaleString()} bytes`}
-            />
-            <Stat
-              label="MIME type"
-              value={meta.mimeType.replace(/^image\//, "").toUpperCase() || "unknown"}
-              hint="reported by the browser"
-            />
-          </dl>
-
-          {storedDiffers && meta.decoded ? (
-            <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
-              The header stores {meta.width} × {meta.height}px, but viewers display{" "}
-              {meta.decoded.width} × {meta.decoded.height}px
-              {rotated && meta.exif?.orientationLabel
-                ? `, because EXIF orientation ${orientation} means “${meta.exif.orientationLabel}”`
-                : ""}
-              . Both numbers are correct — they answer different questions.
-            </Notice>
-          ) : null}
-
-          {meta.decodeError ? (
-            <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-              The header was read, but this browser cannot decode the pixels: {meta.decodeError} A
-              site you upload to may still be able to display it.
-            </Notice>
-          ) : null}
-
-          <div className="grid gap-3 lg:grid-cols-2">
-            <Panel title="EXIF">
-              {meta.exif ? (
-                <dl>
-                  <Row
-                    label="Orientation"
-                    value={
-                      orientation !== null
-                        ? `${orientation} — ${meta.exif.orientationLabel}`
-                        : "not recorded"
-                    }
-                  />
-                  <Row label="Captured" value={meta.exif.dateTimeOriginal ?? "not recorded"} />
-                  <Row label="Make" value={meta.exif.make ?? "not recorded"} />
-                  <Row label="Model" value={meta.exif.model ?? "not recorded"} />
-                  <Row label="Exposure" value={meta.exif.exposureTime ?? "not recorded"} />
-                  <Row label="Aperture" value={meta.exif.fNumber ?? "not recorded"} />
-                  <Row
-                    label="ISO"
-                    value={meta.exif.iso !== null ? String(meta.exif.iso) : "not recorded"}
-                  />
-                  <Row label="Focal length" value={meta.exif.focalLength ?? "not recorded"} />
-                  <Row label="Software" value={meta.exif.software ?? "not recorded"} />
-                  <Row
-                    label="GPS"
-                    value={
-                      meta.exif.gps
-                        ? `${meta.exif.gps.latitude.toFixed(5)}, ${meta.exif.gps.longitude.toFixed(5)}`
-                        : meta.exif.gpsPresent
-                          ? "present but incomplete"
-                          : "absent"
-                    }
-                  />
-                  <Row label="Tags read" value={String(meta.exif.tagCount)} />
-                </dl>
-              ) : (
-                <p className="py-1 text-[13px] leading-relaxed text-[var(--text-muted)]">
-                  No EXIF data found in this file. That is the honest answer for a screenshot, an
-                  exported asset, or anything that has already been through an image editor or a
-                  messaging app — all of them write a fresh file with no Exif block.
-                </p>
-              )}
-            </Panel>
-
-            {meta.png ? (
-              <Panel title="PNG chunks">
-                <dl>
-                  <Row label="Dimensions" value={`${meta.png.width} × ${meta.png.height}px`} />
-                  <Row label="Bit depth" value={String(meta.png.bitDepth)} />
-                  <Row label="Colour type" value={meta.png.colorType} />
-                  <Row label="Interlace" value={meta.png.interlace} />
-                  <Row
-                    label="Physical density"
-                    value={meta.png.dpi ? `${meta.png.dpi.x} × ${meta.png.dpi.y} dpi` : "not declared"}
-                  />
-                  <Row label="Embedded Exif" value={meta.png.hasExif ? "yes" : "no"} />
-                  <Row
-                    label="Chunks"
-                    value={meta.png.chunks.map((chunk) => chunk.type).join(" · ") || "none recorded"}
-                  />
-                  {meta.png.text.map((entry) => (
-                    <Row key={entry.key} label={`tEXt · ${entry.key}`} value={entry.value} />
-                  ))}
-                </dl>
-              </Panel>
-            ) : meta.webp ? (
-              <Panel title="WebP chunks">
-                <dl>
-                  <Row label="Dimensions" value={`${meta.webp.width} × ${meta.webp.height}px`} />
-                  <Row
-                    label="Chunks"
-                    value={meta.webp.chunks.map((chunk) => chunk.type).join(" · ") || "none recorded"}
-                  />
-                  <Row label="Alpha channel" value={meta.webp.hasAlpha ? "yes" : "no"} />
-                  <Row label="ICC profile" value={meta.webp.hasIcc ? "yes" : "no"} />
-                  <Row label="XMP metadata" value={meta.webp.hasXmp ? "yes" : "no"} />
-                  <Row label="Animation" value={meta.webp.hasAnimation ? "yes" : "no"} />
-                  <Row label="Embedded Exif" value={meta.webp.hasExif ? "yes" : "no"} />
-                </dl>
-              </Panel>
-            ) : (
-              <Panel title="Container">
-                <dl>
-                  <Row label="Format" value={meta.format} />
-                  <Row label="Signature" value="matched by magic bytes, not by extension" />
-                  <Row
-                    label="Decoded here"
-                    value={meta.decoded ? `${meta.decoded.width} × ${meta.decoded.height}px` : "no"}
-                  />
-                  <Row label="Header parser" value={`none for ${meta.format}`} />
-                </dl>
-                <p className="mt-3 text-[13px] leading-relaxed text-[var(--text-muted)]">
-                  There is no container parser for {meta.format} here, so the dimensions above come
-                  from decoding the pixels. That is a real measurement — it just means the browser
-                  had to do more work first.
-                </p>
-              </Panel>
-            )}
-          </div>
-
-          {meta.notes.length > 0 ? (
-            <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
-              {meta.notes.map((note) => (
-                <span key={note} className="block">
-                  {note}
-                </span>
-              ))}
-            </Notice>
-          ) : null}
-
-          {meta.exif?.gps ? (
-            <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-              This file carries GPS coordinates. Nothing was uploaded to read them — but be aware that
-              sending the file anywhere else will send them with it.
-            </Notice>
-          ) : null}
-
-          <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-            Any tool here that re-encodes through the canvas — the compressor, the resizer, every
-            converter — writes a file with no EXIF, no GPS and no embedded colour profile. That is
-            usually what you want. If you need to keep the metadata, keep the original file.
-          </Notice>
-
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <CopyButton value={text} label="Copy report" what="Metadata report copied" />
-              <DownloadButton
-                text={text}
-                mime="text/plain;charset=utf-8"
-                filename={textName}
-                label="Download report (.txt)"
-                variant="secondary"
-              />
-              <DownloadButton
-                blob={json?.blob ?? null}
-                filename={json?.filename ?? "metadata.json"}
-                label="Download raw JSON"
-                variant="secondary"
-              />
-            </div>
-            <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4 font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
-              {text}
-            </pre>
-          </div>
-        </div>
-      ) : null}
     </ToolShell>
   );
 }

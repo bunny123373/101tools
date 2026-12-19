@@ -8,6 +8,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -404,26 +406,29 @@ export default function VideoWatermarkWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          category="video"
-          maxBytes={SITE.limits.video}
-          emptyTitle="Drop a video to watermark it."
-          emptyDescription="Add text or your own logo. It is burned into the pixels, so it cannot be removed afterwards."
-          dropzoneHint="One video at a time, up to 500 MB. Watermarking records in real time."
-          error={error}
-          stage={stage}
-          percent={percent}
-          onRetry={startExport}
-          renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
-          controls={
-            <div className="flex flex-col gap-4">
-              {meta ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="video"
+              maxBytes={SITE.limits.video}
+              emptyTitle="Drop a video to watermark it."
+              emptyDescription="Add text or your own logo. It is burned into the pixels, so it cannot be removed afterwards."
+              dropzoneHint="One video at a time, up to 500 MB. Watermarking records in real time."
+              error={error}
+              stage={stage}
+              percent={percent}
+              onRetry={startExport}
+              renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
+              controls={
+                <div className="flex flex-col gap-4">
+                  {meta ? (
+                    <dl className="grid grid-cols-2 gap-2">
                   <Stat label="Source" value={`${meta.width} x ${meta.height}`} />
                   <Stat label="Size estimate" value={formatBytes(estimate)} hint="at 3000 kbps" />
                   <Stat label="Export time" value={formatDuration(meta.duration)} hint="records in real time" />
@@ -674,77 +679,95 @@ export default function VideoWatermarkWorkspace() {
           secondary={<ResetButton onClick={handleReset} />}
         />
 
-        {sourceUrl && meta ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-ink)]">Live preview</h3>
-            <canvas
-              ref={previewRef}
-              className="max-h-[24rem] w-full rounded-xl border border-[var(--surface-line)] bg-black object-contain"
-              aria-label="Preview of the watermarked first frame"
-              role="img"
-            />
-            <p className="text-xs text-[var(--text-muted)]">
-              This is the first frame with the watermark composited at full size. The export applies the same overlay to
-              every frame.
-            </p>
-          </div>
-        ) : null}
+            {isRunning && tick ? (
+              <RecordingBar
+                elapsed={tick.mediaTime}
+                remaining={tick.remaining}
+                onCancel={() => {
+                  setCancelled(true);
+                  recorderRef.current?.cancel("Recording cancelled.");
+                }}
+              />
+            ) : null}
 
-        {isRunning && tick ? (
-          <RecordingBar
-            elapsed={tick.mediaTime}
-            remaining={tick.remaining}
-            onCancel={() => {
-              setCancelled(true);
-              recorderRef.current?.cancel("Recording cancelled.");
-            }}
-          />
-        ) : null}
-
-        {cancelled && !isRunning ? (
-          <Notice tone="info" icon={<Info className="size-4" />}>
-            Recording cancelled, so nothing was exported.
-          </Notice>
-        ) : null}
-
-        {probeError ? (
-          <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-            {probeError}
-          </Notice>
-        ) : null}
-
-        {result && source ? (
-          <ResultsPanel title="Watermarked video">
-            <SizeComparisonStats
-              beforeBytes={source.size}
-              afterBytes={result.blob.size}
-              beforeWidth={meta?.width}
-              beforeHeight={meta?.height}
-              afterWidth={result.width}
-              afterHeight={result.height}
-            />
-            {noAudio ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                The browser did not release an audio track, so the export is silent.
+            {cancelled && !isRunning ? (
+              <Notice tone="info" icon={<Info className="size-4" />}>
+                Recording cancelled, so nothing was exported.
               </Notice>
             ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <DownloadButton blob={result.blob} filename={result.filename} label="Download video" />
-              {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
-            </div>
-            {resultUrl ? (
-              <div className="flex flex-col gap-1.5">
-                <VideoPreview file={result.blob} src={resultUrl} controls />
-                <p className="truncate text-xs text-[var(--text-muted)]">
-                  {result.filename} &middot; {result.note}
+
+            {probeError ? (
+              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                {probeError}
+              </Notice>
+            ) : null}
+
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {sourceUrl && meta ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Live overlay preview
+                </span>
+                <canvas
+                  ref={previewRef}
+                  className="max-h-[24rem] w-full rounded-xl border border-[var(--surface-line)] bg-black object-contain"
+                  aria-label="Preview of the watermarked first frame"
+                  role="img"
+                />
+                <p className="text-xs text-[var(--text-muted)]">
+                  First frame with the watermark composited at full size. The export applies the same overlay to every frame.
                 </p>
               </div>
             ) : null}
-          </ResultsPanel>
-        ) : null}
 
-        <PrivacyNote mode="local" detailed />
-      </div>
+            {result && source ? (
+              <ResultsPanel title="Watermarked video">
+                <SizeComparisonStats
+                  className="lg:grid-cols-2"
+                  beforeBytes={source.size}
+                  afterBytes={result.blob.size}
+                  beforeWidth={meta?.width}
+                  beforeHeight={meta?.height}
+                  afterWidth={result.width}
+                  afterHeight={result.height}
+                />
+                {noAudio ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    The browser did not release an audio track, so the export is silent.
+                  </Notice>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <DownloadButton blob={result.blob} filename={result.filename} label="Download video" />
+                  {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
+                </div>
+                {resultUrl ? (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                      Watermarked output
+                    </span>
+                    <VideoPreview file={result.blob} src={resultUrl} controls />
+                    <p className="truncate text-xs text-[var(--text-muted)]">
+                      {result.filename} &middot; {result.note}
+                    </p>
+                  </div>
+                ) : null}
+              </ResultsPanel>
+            ) : null}
+
+            {!source && !result ? (
+              <ToolEmptyState
+                icon={<Sticker className="size-5" />}
+                title="Live watermark preview & export"
+                description="Drop a video on the left to position your text or logo over the frame in real time and review the export here."
+              />
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

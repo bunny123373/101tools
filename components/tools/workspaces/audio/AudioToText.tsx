@@ -8,10 +8,13 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
 } from "@/components/tools/workspaces/shared/FileStage";
+import { AudioPreview } from "@/components/tools/FilePreview";
 import { Notice } from "@/components/tools/states";
 import { Button } from "@/components/ui/button";
 import { Field, Select, Stat } from "@/components/ui/form";
@@ -227,158 +230,179 @@ export default function AudioToTextWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          category="audio"
-          maxBytes={SITE.limits.audio}
-          emptyTitle="Drop an audio or video file to transcribe."
-          emptyDescription="Choose a language and accuracy tier to transcribe speech with Gemini Audio."
-          dropzoneHint="Supports MP3, WAV, M4A, OGG, FLAC, AAC, and WebM up to 20 MB."
-          error={error}
-          stage={stage}
-          percent={percent}
-          onRetry={start}
-          renderMeta={() =>
-            analysis
-              ? `${formatDuration(analysis.duration)} · ${analysis.sampleRate} Hz · ${analysis.channels === 1 ? "mono" : `${analysis.channels}ch`}`
-              : null
-          }
-          controls={
-            <div className="flex flex-col gap-4">
-              {source ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Stat label="File size" value={formatBytes(source.size)} />
-                  <Stat
-                    label="Length"
-                    value={analysis ? formatDuration(analysis.duration) : "—"}
-                    hint={analysis ? undefined : "not decodable locally"}
-                  />
-                  <Stat
-                    label="Upload limit"
-                    value="20 MB"
-                    hint={tooLarge ? "this file is over it" : "within limit"}
-                    tone={tooLarge ? "default" : "success"}
-                  />
-                  <Stat
-                    label="Engine"
-                    value="Gemini Audio"
-                    hint={setupMissing ? "provider required" : "live endpoint"}
-                    tone={setupMissing ? "default" : "success"}
-                  />
-                </dl>
-              ) : null}
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="audio"
+              maxBytes={SITE.limits.audio}
+              emptyTitle="Drop an audio or video file to transcribe."
+              emptyDescription="Choose a language and accuracy tier to transcribe speech with Gemini Audio."
+              dropzoneHint="Supports MP3, WAV, M4A, OGG, FLAC, AAC, and WebM up to 20 MB."
+              error={error}
+              stage={stage}
+              percent={percent}
+              onRetry={start}
+              renderMeta={() =>
+                analysis
+                  ? `${formatDuration(analysis.duration)} · ${analysis.sampleRate} Hz · ${analysis.channels === 1 ? "mono" : `${analysis.channels}ch`}`
+                  : null
+              }
+              controls={
+                <div className="flex flex-col gap-4">
+                  {source ? (
+                    <dl className="grid grid-cols-2 gap-2">
+                      <Stat label="File size" value={formatBytes(source.size)} />
+                      <Stat
+                        label="Length"
+                        value={analysis ? formatDuration(analysis.duration) : "—"}
+                        hint={analysis ? undefined : "not decodable locally"}
+                      />
+                      <Stat
+                        label="Upload limit"
+                        value="20 MB"
+                        hint={tooLarge ? "this file is over it" : "within limit"}
+                        tone={tooLarge ? "default" : "success"}
+                      />
+                      <Stat
+                        label="Engine"
+                        value="Gemini Audio"
+                        hint={setupMissing ? "provider required" : "live endpoint"}
+                        tone={setupMissing ? "default" : "success"}
+                      />
+                    </dl>
+                  ) : null}
 
-              {tooLarge ? (
-                <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                  This file is {formatBytes(source?.size ?? 0)}, over the 20 MB upload cap. Split
-                  it with the Audio Splitter first.
-                </Notice>
-              ) : null}
+                  {tooLarge ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                      This file is {formatBytes(source?.size ?? 0)}, over the 20 MB upload cap. Split
+                      it with the Audio Splitter first.
+                    </Notice>
+                  ) : null}
 
-              <Field label="Language" hint="Passed straight through to the provider as the language hint.">
-                {({ id }) => (
-                  <Select id={id} value={language} onChange={(event) => setLanguage(event.target.value)}>
-                    {LANGUAGES.map((item) => (
-                      <option key={item.code} value={item.code}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
+                  <Field label="Language" hint="Passed straight through to the provider as the language hint.">
+                    {({ id }) => (
+                      <Select id={id} value={language} onChange={(event) => setLanguage(event.target.value)}>
+                        {LANGUAGES.map((item) => (
+                          <option key={item.code} value={item.code}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
 
-              <Field label="Model" hint={MODELS.find((item) => item.code === model)?.note}>
-                {({ id }) => (
-                  <Select id={id} value={model} onChange={(event) => setModel(event.target.value)}>
-                    {MODELS.map((item) => (
-                      <option key={item.code} value={item.code}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
-            </div>
-          }
-          action={
-            <ProcessButton
-              onClick={start}
-              disabled={!source || isRunning || tooLarge}
-              loading={isRunning}
-              label="Transcribe"
-              icon={<Mic className="size-4" aria-hidden="true" />}
+                  <Field label="Model" hint={MODELS.find((item) => item.code === model)?.note}>
+                    {({ id }) => (
+                      <Select id={id} value={model} onChange={(event) => setModel(event.target.value)}>
+                        {MODELS.map((item) => (
+                          <option key={item.code} value={item.code}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+                </div>
+              }
+              action={
+                <ProcessButton
+                  onClick={start}
+                  disabled={!source || isRunning || tooLarge}
+                  loading={isRunning}
+                  label="Transcribe"
+                  icon={<Mic className="size-4" aria-hidden="true" />}
+                />
+              }
+              secondary={<ResetButton onClick={handleReset} />}
             />
-          }
-          secondary={<ResetButton onClick={handleReset} />}
-        />
 
-        {sourceUrl ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-ink)]">Source</h3>
-            <audio controls src={sourceUrl} className="w-full" />
-            <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
-          </div>
-        ) : null}
-
-        {setupMissing ? <SetupRequired tool={TOOL_DEFINITION} /> : null}
-
-        {result && transcript ? (
-          <ResultsPanel title="Transcript">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  downloadBlob(result.blob, result.filename);
-                  toast.downloadReady(result.filename, result.blob.size);
-                }}
-              >
-                <Download className="size-4" aria-hidden="true" />
-                Download .txt
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  void toast.copy(transcript, "Transcript copied");
-                }}
-              >
-                Copy transcript
-              </Button>
-            </div>
-
-            <p className="text-xs text-[var(--text-muted)]">{result.note}</p>
-
-            <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4 text-[13px] leading-relaxed text-[var(--text-ink)]">
-              {transcript}
-            </pre>
-
-            {segments.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                <p className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
-                  Timings returned by the provider
-                </p>
-                <ol className="max-h-56 overflow-y-auto text-xs text-[var(--text-muted)]">
-                  {segments.map((segment, index) => (
-                    <li key={`${segment.start}-${index}`} className="flex gap-3 py-0.5">
-                      <span className="w-24 shrink-0 font-mono tabular-nums">
-                        {formatDuration(segment.start)} - {formatDuration(segment.end)}
-                      </span>
-                      <span className="min-w-0 flex-1">{segment.text}</span>
-                    </li>
-                  ))}
-                </ol>
+            <PrivacyNote mode="server" detailed />
+          </>
+        }
+        right={
+          <>
+            {source && sourceUrl ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Source audio
+                </span>
+                <AudioPreview file={source} src={sourceUrl} />
               </div>
             ) : null}
-          </ResultsPanel>
-        ) : null}
 
-        <PrivacyNote mode="server" detailed />
-      </div>
+            {setupMissing ? <SetupRequired tool={TOOL_DEFINITION} /> : null}
+
+            {result && transcript ? (
+              <ResultsPanel title="Transcript">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      downloadBlob(result.blob, result.filename);
+                      toast.downloadReady(result.filename, result.blob.size);
+                    }}
+                  >
+                    <Download className="size-4" aria-hidden="true" />
+                    Download .txt
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      void toast.copy(transcript, "Transcript copied");
+                    }}
+                  >
+                    Copy transcript
+                  </Button>
+                </div>
+
+                <p className="text-xs text-[var(--text-muted)]">{result.note}</p>
+
+                <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4 text-[13px] leading-relaxed text-[var(--text-ink)]">
+                  {transcript}
+                </pre>
+
+                {segments.length > 0 ? (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                      Timings returned by the provider
+                    </p>
+                    <ol className="max-h-56 overflow-y-auto text-xs text-[var(--text-muted)]">
+                      {segments.map((segment, index) => (
+                        <li key={`${segment.start}-${index}`} className="flex gap-3 py-0.5">
+                          <span className="w-24 shrink-0 font-mono tabular-nums">
+                            {formatDuration(segment.start)} - {formatDuration(segment.end)}
+                          </span>
+                          <span className="min-w-0 flex-1">{segment.text}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ) : null}
+              </ResultsPanel>
+            ) : source && sourceUrl && !setupMissing ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                Run Transcribe on the left to read the transcript alongside your audio here.
+              </p>
+            ) : null}
+
+            {!source && !result && !setupMissing ? (
+              <ToolEmptyState
+                icon={<Mic className="size-5" />}
+                title="Audio player and transcript"
+                description="Drop an audio or video file on the left to play the source alongside the generated transcript."
+              />
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

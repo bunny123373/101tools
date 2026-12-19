@@ -8,11 +8,12 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
 } from "@/components/tools/workspaces/shared/FileStage";
-import { ImagePreview } from "@/components/tools/FilePreview";
+import { ImagePreview, VideoPreview } from "@/components/tools/FilePreview";
 import { DownloadButton, OpenButton } from "@/components/tools/DownloadButton";
 import { Notice, ToolEmptyState } from "@/components/tools/states";
 import { Button } from "@/components/ui/button";
@@ -79,6 +80,7 @@ interface GifStats {
 export default function VideoToGifWorkspace() {
   const { files, add, remove, clear } = useFiles({ category: "video", maxBytes: SITE.limits.video });
   const source = files[0] ?? null;
+  const sourceUrl = useObjectUrl(source);
 
   const [loaded, setLoaded] = React.useState<{
     key: string;
@@ -365,27 +367,30 @@ export default function VideoToGifWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          category="video"
-          maxBytes={SITE.limits.video}
-          emptyTitle="Drop a video to turn into a GIF."
-          emptyDescription="Choose a range, a frame rate and a width. You will see the real frame count as it builds."
-          dropzoneHint="One video at a time, up to 500 MB. Frames are captured live, so this takes as long as the range."
-          error={error}
-          stage={stage}
-          percent={percent}
-          onRetry={startExport}
-          renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
-          controls={
-            <div className="flex flex-col gap-4">
-              {meta && duration > 0 ? (
-                <>
-                  <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="video"
+              maxBytes={SITE.limits.video}
+              emptyTitle="Drop a video to turn into a GIF."
+              emptyDescription="Choose a range, a frame rate and a width. You will see the real frame count as it builds."
+              dropzoneHint="One video at a time, up to 500 MB. Frames are captured live, so this takes as long as the range."
+              error={error}
+              stage={stage}
+              percent={percent}
+              onRetry={startExport}
+              renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
+              controls={
+                <div className="flex flex-col gap-4">
+                  {meta && duration > 0 ? (
+                    <>
+                      <dl className="grid grid-cols-2 gap-2">
                     <Stat label="GIF length" value={formatDuration(span)} tone="brand" />
                     <Stat
                       label="Frames wanted"
@@ -534,105 +539,139 @@ export default function VideoToGifWorkspace() {
           secondary={<ResetButton onClick={handleReset} />}
         />
 
-        {isRunning ? (
-          <div
-            role="status"
-            className="flex flex-wrap items-center gap-3 rounded-xl border border-brand-500/30 bg-brand-500/[0.06] px-3.5 py-3"
-          >
-            <span aria-hidden="true" className="relative flex size-2.5">
-              <span className="absolute inline-flex size-full animate-pulse-ring rounded-full bg-brand-500" />
-              <span className="relative inline-flex size-2.5 rounded-full bg-brand-500" />
-            </span>
-            <p className="text-[13px] font-medium text-[var(--text-ink)]">
-              Capturing frames... {stats ? `${stats.captured} of ${stats.expected}` : "starting"}
-              {stats && stats.skipped > 0 ? (
-                <span className="text-[var(--text-muted)]"> · {stats.skipped} skipped</span>
-              ) : null}
-            </p>
-            <Button
-              variant="danger"
-              size="sm"
-              className="ml-auto"
-              onClick={() => {
-                setCancelled(true);
-                cancelRef.current = true;
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        ) : null}
-
-        {cancelled && !isRunning ? (
-          <Notice tone="info" icon={<Info className="size-4" />}>
-            Capture cancelled, so no GIF was produced.
-          </Notice>
-        ) : null}
-
-        {probeError ? (
-          <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-            {probeError}
-          </Notice>
-        ) : null}
-
-        {source && !meta && !probeError ? (
-          <ToolEmptyState
-            title="Reading the video..."
-            description="Decoding dimensions, duration and thumbnail frames."
-          />
-        ) : null}
-
-        {probing && meta ? (
-          <p className="text-xs text-[var(--text-muted)]" role="status">
-            Building the thumbnail strip from real decoded frames...
-          </p>
-        ) : null}
-
-        {result && source ? (
-          <ResultsPanel title="Your GIF">
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Stat label="Size" value={formatBytes(result.blob.size)} tone="brand" />
-              <Stat label="Dimensions" value={`${result.width} x ${result.height}`} />
-              <Stat label="Frames captured" value={String(stats?.captured ?? 0)} hint={`of ${stats?.expected ?? 0} wanted`} />
-              <Stat
-                label="Frames skipped"
-                value={String(stats?.skipped ?? 0)}
-                hint={stats?.skipped ? "the browser could not decode them" : "none"}
-              />
-            </dl>
-            {stats?.capped ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                The 800-frame cap was reached, so the GIF stops there rather than running longer.
-              </Notice>
-            ) : null}
-            {stats && stats.captured < stats.expected ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                {stats.expected - stats.captured} requested frame(s) could not be captured. The browser only hands over
-                frames it actually decoded, and a high requested rate on a slow machine will not reach it.
-              </Notice>
-            ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <DownloadButton blob={result.blob} filename={result.filename} label="Download GIF" />
-              {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
-            </div>
-            {resultUrl ? (
-              <div className="flex flex-col gap-1.5">
-                <ImagePreview src={resultUrl} alt={`Animated GIF ${result.filename}`} checkerboard={false} />
-                <p className="truncate text-xs text-[var(--text-muted)]">
-                  {result.filename} &middot; {result.note}
+            {isRunning ? (
+              <div
+                role="status"
+                className="flex flex-wrap items-center gap-3 rounded-xl border border-brand-500/30 bg-brand-500/[0.06] px-3.5 py-3"
+              >
+                <span aria-hidden="true" className="relative flex size-2.5">
+                  <span className="absolute inline-flex size-full animate-pulse-ring rounded-full bg-brand-500" />
+                  <span className="relative inline-flex size-2.5 rounded-full bg-brand-500" />
+                </span>
+                <p className="text-[13px] font-medium text-[var(--text-ink)]">
+                  Capturing frames... {stats ? `${stats.captured} of ${stats.expected}` : "starting"}
+                  {stats && stats.skipped > 0 ? (
+                    <span className="text-[var(--text-muted)]"> · {stats.skipped} skipped</span>
+                  ) : null}
                 </p>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  className="ml-auto"
+                  onClick={() => {
+                    setCancelled(true);
+                    cancelRef.current = true;
+                  }}
+                >
+                  Cancel
+                </Button>
               </div>
             ) : null}
-          </ResultsPanel>
-        ) : null}
 
-        <Notice tone="info" icon={<Info className="size-4" />}>
-          The size estimate is a rough guide based on frame count and pixel count. The real file depends on how compressible
-          your footage is: flat graphics compress far better than film grain.
-        </Notice>
+            {cancelled && !isRunning ? (
+              <Notice tone="info" icon={<Info className="size-4" />}>
+                Capture cancelled, so no GIF was produced.
+              </Notice>
+            ) : null}
 
-        <PrivacyNote mode="local" detailed />
-      </div>
+            {probeError ? (
+              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                {probeError}
+              </Notice>
+            ) : null}
+
+            <Notice tone="info" icon={<Info className="size-4" />}>
+              The size estimate is a rough guide based on frame count and pixel count. The real file depends on how compressible
+              your footage is: flat graphics compress far better than film grain.
+            </Notice>
+
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {source && !meta && !probeError ? (
+              <ToolEmptyState
+                title="Reading the video..."
+                description="Decoding dimensions, duration and thumbnail frames."
+              />
+            ) : null}
+
+            {probing && meta ? (
+              <p className="text-xs text-[var(--text-muted)]" role="status">
+                Building the thumbnail strip from real decoded frames...
+              </p>
+            ) : null}
+
+            {result && source ? (
+              <ResultsPanel title="Your GIF">
+                <dl className="grid grid-cols-2 gap-2">
+                  <Stat label="Size" value={formatBytes(result.blob.size)} tone="brand" />
+                  <Stat label="Dimensions" value={`${result.width} x ${result.height}`} />
+                  <Stat label="Frames captured" value={String(stats?.captured ?? 0)} hint={`of ${stats?.expected ?? 0} wanted`} />
+                  <Stat
+                    label="Frames skipped"
+                    value={String(stats?.skipped ?? 0)}
+                    hint={stats?.skipped ? "the browser could not decode them" : "none"}
+                  />
+                </dl>
+                {stats?.capped ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    The 800-frame cap was reached, so the GIF stops there rather than running longer.
+                  </Notice>
+                ) : null}
+                {stats && stats.captured < stats.expected ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    {stats.expected - stats.captured} requested frame(s) could not be captured. The browser only hands over
+                    frames it actually decoded, and a high requested rate on a slow machine will not reach it.
+                  </Notice>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <DownloadButton blob={result.blob} filename={result.filename} label="Download GIF" />
+                  {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
+                </div>
+                <div className="grid gap-3">
+                  {sourceUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                        Original video
+                      </span>
+                      <VideoPreview file={source} src={sourceUrl} controls />
+                    </div>
+                  ) : null}
+                  {resultUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                        Animated GIF
+                      </span>
+                      <ImagePreview src={resultUrl} alt={`Animated GIF ${result.filename}`} checkerboard={false} />
+                      <p className="truncate text-xs text-[var(--text-muted)]">
+                        {result.filename} &middot; {result.note}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              </ResultsPanel>
+            ) : !result && sourceUrl && source && meta ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Original video
+                </span>
+                <VideoPreview file={source} src={sourceUrl} controls />
+                <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
+              </div>
+            ) : null}
+
+            {!source && !result ? (
+              <ToolEmptyState
+                icon={<FileImage className="size-5" />}
+                title="Source video vs animated GIF"
+                description="Drop a video on the left, set your clip range and frame rate, and compare the exported GIF here."
+              />
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

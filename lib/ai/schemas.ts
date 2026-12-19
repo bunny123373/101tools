@@ -779,7 +779,7 @@ export const AI_ERROR_MESSAGES: Readonly<Record<AiErrorCode, string>> = {
     "The AI provider refused to answer that. Its safety filter most likely triggered on the wording of your input.",
   network: "We could not reach the AI provider from the server. Check the provider URL and try again.",
   billing:
-    "The AI provider's account has run out of credit, so this tool cannot run until it is topped up. This is a server-side billing problem, not something you can fix in the browser.",
+    "This AI model requires a billing-enabled (paid) API key or available account credit. Select a paid API key in Settings → Secrets or check your provider billing settings.",
 };
 
 /** HTTP status for each failure class. */

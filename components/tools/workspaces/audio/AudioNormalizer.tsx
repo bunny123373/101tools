@@ -8,6 +8,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -294,6 +296,8 @@ export default function AudioNormalizerWorkspace() {
     options,
   });
 
+  const source = files[0] ?? null;
+  const sourceUrl = useObjectUrl(source);
   const primary = results[0] ?? null;
   const primaryUrl = useObjectUrl(primary?.blob ?? null);
   const outputBytes = results.reduce((sum, item) => sum + item.blob.size, 0);
@@ -334,272 +338,311 @@ export default function AudioNormalizerWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          onReorder={move}
-          category="audio"
-          multiple
-          maxFiles={MAX_FILES}
-          maxBytes={SITE.limits.audio}
-          reorderable
-          emptyTitle="Drop audio to normalise it."
-          emptyDescription="Match a target peak or an approximate loudness, with a real limiter so it never clips."
-          dropzoneHint={`Up to ${MAX_FILES} files, ${Math.round(SITE.limits.audio / 1024 / 1024)} MB each.`}
-          error={error}
-          stage={stage}
-          percent={percent}
-          done={done}
-          total={total}
-          onRetry={start}
-          renderMeta={(file) => {
-            const track = tracks.find((item) => item.name === file.name);
-            if (!track) return null;
-            if (!track.ok) return <span className="text-brand-500">cannot decode</span>;
-            const gain = plannedGain(track);
-            return `${formatDuration(track.duration)} · peak ${Number.isFinite(track.peakDb) ? `${track.peakDb.toFixed(1)}` : "-inf"} dBFS${
-              gain === null ? " · skipped" : ` · gain ${gain >= 0 ? "+" : ""}${gain.toFixed(1)} dB`
-            }`;
-          }}
-          controls={
-            <div className="flex flex-col gap-4">
-              <ToolPresetsBar<Options>
-                toolId={TOOL.id}
-                builtin={AUDIO_NORMALIZER_PRESETS}
-                currentValues={{
-                  mode,
-                  targetDb,
-                  guardDb,
-                  useGuard,
-                  limiter,
-                  format,
-                  bitDepth,
-                  kbps,
-                }}
-                onApply={(preset) => {
-                  setMode(preset.mode);
-                  setTargetDb(preset.targetDb);
-                  setGuardDb(preset.guardDb);
-                  setUseGuard(preset.useGuard);
-                  setLimiter(preset.limiter);
-                  setFormat(preset.format);
-                  setBitDepth(preset.bitDepth);
-                  setKbps(preset.kbps);
-                }}
-                disabled={isRunning}
-              />
-              <Field
-                label="Target"
-                hint="Peak matches absolute level. Loudness is an RMS approximation, not LUFS — see the note below."
-              >
-                {() => (
-                  <Segmented
-                    label="Normalisation target"
-                    value={mode}
-                    onChange={(value) => setMode(value as Mode)}
-                    options={[
-                      { value: "peak", label: "Target peak" },
-                      { value: "loudness", label: "Loudness (approx.)" },
-                    ]}
+      <WorkspaceColumns
+        stickyRight={results.length === 0}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              onReorder={move}
+              category="audio"
+              multiple
+              maxFiles={MAX_FILES}
+              maxBytes={SITE.limits.audio}
+              reorderable
+              emptyTitle="Drop audio to normalise it."
+              emptyDescription="Match a target peak or an approximate loudness, with a real limiter so it never clips."
+              dropzoneHint={`Up to ${MAX_FILES} files, ${Math.round(SITE.limits.audio / 1024 / 1024)} MB each.`}
+              error={error}
+              stage={stage}
+              percent={percent}
+              done={done}
+              total={total}
+              onRetry={start}
+              renderMeta={(file) => {
+                const track = tracks.find((item) => item.name === file.name);
+                if (!track) return null;
+                if (!track.ok) return <span className="text-brand-500">cannot decode</span>;
+                const gain = plannedGain(track);
+                return `${formatDuration(track.duration)} · peak ${Number.isFinite(track.peakDb) ? `${track.peakDb.toFixed(1)}` : "-inf"} dBFS${
+                  gain === null ? " · skipped" : ` · gain ${gain >= 0 ? "+" : ""}${gain.toFixed(1)} dB`
+                }`;
+              }}
+              controls={
+                <div className="flex flex-col gap-4">
+                  <ToolPresetsBar<Options>
+                    toolId={TOOL.id}
+                    builtin={AUDIO_NORMALIZER_PRESETS}
+                    currentValues={{
+                      mode,
+                      targetDb,
+                      guardDb,
+                      useGuard,
+                      limiter,
+                      format,
+                      bitDepth,
+                      kbps,
+                    }}
+                    onApply={(preset) => {
+                      setMode(preset.mode);
+                      setTargetDb(preset.targetDb);
+                      setGuardDb(preset.guardDb);
+                      setUseGuard(preset.useGuard);
+                      setLimiter(preset.limiter);
+                      setFormat(preset.format);
+                      setBitDepth(preset.bitDepth);
+                      setKbps(preset.kbps);
+                    }}
+                    disabled={isRunning}
                   />
-                )}
-              </Field>
+                  <Field
+                    label="Target"
+                    hint="Peak matches absolute level. Loudness is an RMS approximation, not LUFS — see the note below."
+                  >
+                    {() => (
+                      <Segmented
+                        label="Normalisation target"
+                        value={mode}
+                        onChange={(value) => setMode(value as Mode)}
+                        options={[
+                          { value: "peak", label: "Target peak" },
+                          { value: "loudness", label: "Loudness (approx.)" },
+                        ]}
+                      />
+                    )}
+                  </Field>
 
-              <Field
-                label={
-                  mode === "peak"
-                    ? `Target peak - ${targetDb.toFixed(1)} dBFS`
-                    : `Target loudness - ${targetDb.toFixed(1)} dB RMS`
-                }
-                hint={
-                  mode === "peak"
-                    ? "-1 dBFS is the usual choice. At 0 dBFS a single loud transient can clip the format."
-                    : "Measured RMS across the whole file. A typical mastered track sits around -12 to -16 dB RMS."
-                }
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={-30}
-                    max={0}
-                    step={0.5}
-                    value={targetDb}
-                    onChange={(event) => setTargetDb(Number(event.target.value))}
-                  />
-                )}
-              </Field>
+                  <Field
+                    label={
+                      mode === "peak"
+                        ? `Target peak - ${targetDb.toFixed(1)} dBFS`
+                        : `Target loudness - ${targetDb.toFixed(1)} dB RMS`
+                    }
+                    hint={
+                      mode === "peak"
+                        ? "-1 dBFS is the usual choice. At 0 dBFS a single loud transient can clip the format."
+                        : "Measured RMS across the whole file. A typical mastered track sits around -12 to -16 dB RMS."
+                    }
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={-30}
+                        max={0}
+                        step={0.5}
+                        value={targetDb}
+                        onChange={(event) => setTargetDb(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
 
-              <Field
-                label="Silence guard"
-                hint={`Files quieter than ${guardDb} dBFS are left alone, so a silent recording is not boosted into noise.`}
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={-90}
-                    max={-20}
-                    step={1}
-                    value={guardDb}
-                    disabled={!useGuard}
-                    onChange={(event) => setGuardDb(Number(event.target.value))}
-                  />
-                )}
-              </Field>
+                  <Field
+                    label="Silence guard"
+                    hint={`Files quieter than ${guardDb} dBFS are left alone, so a silent recording is not boosted into noise.`}
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={-90}
+                        max={-20}
+                        step={1}
+                        value={guardDb}
+                        disabled={!useGuard}
+                        onChange={(event) => setGuardDb(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
 
-              <div className="flex items-center justify-between gap-4">
-                <span className="text-[13px] text-[var(--text-ink)]">Apply the silence guard</span>
-                <Segmented
-                  label="Apply the silence guard"
-                  size="sm"
-                  value={useGuard ? "on" : "off"}
-                  onChange={(value) => setUseGuard(value === "on")}
-                  options={[
-                    { value: "on", label: "On" },
-                    { value: "off", label: "Off" },
-                  ]}
-                />
-              </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-[13px] text-[var(--text-ink)]">Apply the silence guard</span>
+                    <Segmented
+                      label="Apply the silence guard"
+                      size="sm"
+                      value={useGuard ? "on" : "off"}
+                      onChange={(value) => setUseGuard(value === "on")}
+                      options={[
+                        { value: "on", label: "On" },
+                        { value: "off", label: "Off" },
+                      ]}
+                    />
+                  </div>
 
-              <div className="flex items-center justify-between gap-4">
-                <span className="text-[13px] text-[var(--text-ink)]">Soft limiter</span>
-                <Segmented
-                  label="Soft limiter"
-                  size="sm"
-                  value={limiter ? "on" : "off"}
-                  onChange={(value) => setLimiter(value === "on")}
-                  options={[
-                    { value: "on", label: "On" },
-                    { value: "off", label: "Off" },
-                  ]}
-                />
-              </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-[13px] text-[var(--text-ink)]">Soft limiter</span>
+                    <Segmented
+                      label="Soft limiter"
+                      size="sm"
+                      value={limiter ? "on" : "off"}
+                      onChange={(value) => setLimiter(value === "on")}
+                      options={[
+                        { value: "on", label: "On" },
+                        { value: "off", label: "Off" },
+                      ]}
+                    />
+                  </div>
 
-              {tracks.length > 0 ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Stat label="Files" value={String(eligible.length)} hint={`${skipped.length} skipped by the guard`} />
-                  <Stat label="Total length" value={formatDuration(totalDuration)} />
-                  <Stat
-                    label="Measured reference"
-                    value={mode === "peak" ? "peak" : "RMS"}
-                    hint={mode === "peak" ? "absolute level" : "approximate loudness"}
-                  />
-                  <Stat
-                    label="Output size"
-                    value={formatBytes(estimate)}
-                    hint={format === "mp3" ? `${kbps} kbps` : `${bitDepth}-bit PCM`}
-                  />
-                </dl>
-              ) : null}
+                  {tracks.length > 0 ? (
+                    <dl className="grid grid-cols-2 gap-2">
+                      <Stat label="Files" value={String(eligible.length)} hint={`${skipped.length} skipped by the guard`} />
+                      <Stat label="Total length" value={formatDuration(totalDuration)} />
+                      <Stat
+                        label="Measured reference"
+                        value={mode === "peak" ? "peak" : "RMS"}
+                        hint={mode === "peak" ? "absolute level" : "approximate loudness"}
+                      />
+                      <Stat
+                        label="Output size"
+                        value={formatBytes(estimate)}
+                        hint={format === "mp3" ? `${kbps} kbps` : `${bitDepth}-bit PCM`}
+                      />
+                    </dl>
+                  ) : null}
 
-              {skipped.length > 0 ? (
-                <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                  {skipped.length} file{skipped.length === 1 ? "" : "s"} sit below {guardDb} dBFS and will pass through
-                  unchanged. Normalising a near-silent recording only amplifies its noise floor.
-                </Notice>
-              ) : null}
+                  {skipped.length > 0 ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                      {skipped.length} file{skipped.length === 1 ? "" : "s"} sit below {guardDb} dBFS and will pass through
+                      unchanged. Normalising a near-silent recording only amplifies its noise floor.
+                    </Notice>
+                  ) : null}
 
-              <Field label="Output format" hint="WAV keeps the normalised result bit-exact; MP3 is smaller and lossy.">
-                {() => (
-                  <Segmented
-                    label="Output format"
-                    value={format}
-                    onChange={(value) => setFormat(value as OutputFormat)}
-                    options={[
-                      { value: "wav", label: "WAV" },
-                      { value: "mp3", label: "MP3" },
-                    ]}
-                  />
-                )}
-              </Field>
+                  <Field label="Output format" hint="WAV keeps the normalised result bit-exact; MP3 is smaller and lossy.">
+                    {() => (
+                      <Segmented
+                        label="Output format"
+                        value={format}
+                        onChange={(value) => setFormat(value as OutputFormat)}
+                        options={[
+                          { value: "wav", label: "WAV" },
+                          { value: "mp3", label: "MP3" },
+                        ]}
+                      />
+                    )}
+                  </Field>
 
-              {format === "mp3" ? (
-                <Field label="MP3 bitrate" hint="MP3 only supports 44.1 and 48 kHz; anything else is resampled.">
-                  {({ id }) => (
-                    <Select
-                      id={id}
-                      value={String(kbps)}
-                      onChange={(event) => setKbps(Number(event.target.value) as Mp3Bitrate)}
-                    >
-                      {BITRATES.map((rate) => (
-                        <option key={rate} value={rate}>
-                          {rate} kbps
-                        </option>
-                      ))}
-                    </Select>
+                  {format === "mp3" ? (
+                    <Field label="MP3 bitrate" hint="MP3 only supports 44.1 and 48 kHz; anything else is resampled.">
+                      {({ id }) => (
+                        <Select
+                          id={id}
+                          value={String(kbps)}
+                          onChange={(event) => setKbps(Number(event.target.value) as Mp3Bitrate)}
+                        >
+                          {BITRATES.map((rate) => (
+                            <option key={rate} value={rate}>
+                              {rate} kbps
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
+                  ) : (
+                    <Field label="WAV bit depth" hint="16-bit is fine for normalisation; 24-bit if you will keep processing.">
+                      {({ id }) => (
+                        <Select
+                          id={id}
+                          value={String(bitDepth)}
+                          onChange={(event) => setBitDepth(Number(event.target.value) as WavBitDepth)}
+                        >
+                          {WAV_DEPTHS.map((depth) => (
+                            <option key={depth} value={depth}>
+                              {depth}-bit PCM
+                            </option>
+                          ))}
+                        </Select>
+                      )}
+                    </Field>
                   )}
-                </Field>
-              ) : (
-                <Field label="WAV bit depth" hint="16-bit is fine for normalisation; 24-bit if you will keep processing.">
-                  {({ id }) => (
-                    <Select
-                      id={id}
-                      value={String(bitDepth)}
-                      onChange={(event) => setBitDepth(Number(event.target.value) as WavBitDepth)}
-                    >
-                      {WAV_DEPTHS.map((depth) => (
-                        <option key={depth} value={depth}>
-                          {depth}-bit PCM
-                        </option>
-                      ))}
-                    </Select>
-                  )}
-                </Field>
-              )}
-            </div>
-          }
-          action={
-            <ProcessButton
-              onClick={start}
-              disabled={files.length === 0 || isRunning}
-              loading={isRunning}
-              label="Normalise"
-              icon={<Gauge className="size-4" aria-hidden="true" />}
-            />
-          }
-          secondary={<ResetButton onClick={handleReset} />}
-        />
-
-        {results.length > 0 ? (
-          <ResultsPanel title={results.length === 1 ? "Normalised audio ready" : `${results.length} files normalised`}>
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Stat label="Files" value={String(results.length)} tone="brand" />
-              <Stat label="Output size" value={formatBytes(outputBytes)} />
-              <Stat label="Input size" value={formatBytes(totalBytes)} hint="never modified" />
-              <Stat label="Mode" value={mode === "peak" ? "Peak" : "Loudness (approx.)"} />
-            </dl>
-
-            {results.length === 1 && primary && primaryUrl ? (
-              <div className="flex flex-col gap-2">
-                <AudioPreview file={primary.blob} src={primaryUrl} />
-                <div className="flex flex-wrap items-center gap-2">
-                  <DownloadButton blob={primary.blob} filename={primary.filename} label="Download" />
-                  <OpenButton blob={primary.blob} filename={primary.filename} />
                 </div>
-                <p className="text-xs text-[var(--text-muted)]">{primary.note}</p>
+              }
+              action={
+                <ProcessButton
+                  onClick={start}
+                  disabled={files.length === 0 || isRunning}
+                  loading={isRunning}
+                  label="Normalise"
+                  icon={<Gauge className="size-4" aria-hidden="true" />}
+                />
+              }
+              secondary={<ResetButton onClick={handleReset} />}
+            />
+
+            <Notice tone="info" icon={<Info className="size-4" />}>
+              This is not LUFS normalisation. A real implementation needs the K-weighting filters and gated block measurement of
+              EBU R128. What you get here is a genuine peak normalisation, plus an RMS-based loudness approximation labelled as
+              exactly that. Use peak when clips have to line up with other material.
+            </Notice>
+
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {results.length > 0 ? (
+              <ResultsPanel title={results.length === 1 ? "Normalised audio ready" : `${results.length} files normalised`}>
+                <dl className="grid grid-cols-2 gap-2">
+                  <Stat label="Files" value={String(results.length)} tone="brand" />
+                  <Stat label="Output size" value={formatBytes(outputBytes)} />
+                  <Stat label="Input size" value={formatBytes(totalBytes)} hint="never modified" />
+                  <Stat label="Mode" value={mode === "peak" ? "Peak" : "Loudness (approx.)"} />
+                </dl>
+
+                {results.length === 1 && primary && primaryUrl ? (
+                  <div className="flex flex-col gap-3">
+                    <div className="grid gap-3">
+                      {source && sourceUrl ? (
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                            Original
+                          </span>
+                          <AudioPreview file={source} src={sourceUrl} />
+                        </div>
+                      ) : null}
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                          Normalised
+                        </span>
+                        <AudioPreview file={primary.blob} src={primaryUrl} />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <DownloadButton blob={primary.blob} filename={primary.filename} label="Download" />
+                      <OpenButton blob={primary.blob} filename={primary.filename} />
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)]">{primary.note}</p>
+                  </div>
+                ) : results.length > 1 ? (
+                  <DownloadGroup
+                    items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
+                    zipName="normalised-audio.zip"
+                    originalTotalBytes={totalBytes}
+                  />
+                ) : null}
+              </ResultsPanel>
+            ) : source && sourceUrl ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Original
+                </span>
+                <AudioPreview file={source} src={sourceUrl} />
+                <p className="text-xs text-[var(--text-muted)]">
+                  Run Normalise on the left to compare the original track against the levelled output here.
+                </p>
               </div>
-            ) : results.length > 1 ? (
-              <DownloadGroup
-                items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
-                zipName="normalised-audio.zip"
-                originalTotalBytes={totalBytes}
+            ) : (
+              <ToolEmptyState
+                icon={<Gauge className="size-5" />}
+                title="Original vs normalised audio"
+                description="Drop audio files on the left to preview the source track and compare peak and loudness changes side by side."
               />
-            ) : null}
-          </ResultsPanel>
-        ) : null}
-
-        <Notice tone="info" icon={<Info className="size-4" />}>
-          This is not LUFS normalisation. A real implementation needs the K-weighting filters and gated block measurement of
-          EBU R128. What you get here is a genuine peak normalisation, plus an RMS-based loudness approximation labelled as
-          exactly that. Use peak when clips have to line up with other material.
-        </Notice>
-
-        <PrivacyNote mode="local" detailed />
-      </div>
+            )}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

@@ -19,6 +19,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -290,211 +292,226 @@ export default function ColorExtractorWorkspace() {
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="image"
-        maxBytes={SITE.limits.image}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel="Drop an image here to extract its colours"
-        dropzoneHint="One image at a time. Click the preview to sample an exact pixel colour."
-        emptyTitle="Drop your files here to get started."
-        emptyDescription="Median-cut clustering pulls a real palette out of the image, ordered by how much of the picture each colour covers."
-        controls={
-          <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-            <Field
-              label={`Colours to extract — ${count}`}
-              hint="More colours means each one covers less of the image. Clusters that are very small are usually compression noise near edges."
-            >
-              {({ id, describedBy }) => (
-                <Slider
-                  id={id}
-                  aria-describedby={describedBy}
-                  min={3}
-                  max={12}
-                  step={1}
-                  value={count}
-                  onChange={(event) => setCount(Number(event.target.value))}
-                />
-              )}
-            </Field>
+      <WorkspaceColumns
+        stickyRight={!report}
+        left={
+          <FileStage
+            files={files}
+            onAdd={add}
+            onRemove={remove}
+            onClear={clear}
+            category="image"
+            maxBytes={SITE.limits.image}
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+            dropzoneLabel="Drop an image here to extract its colours"
+            dropzoneHint="One image at a time. Click the preview to sample an exact pixel colour."
+            emptyTitle="Drop your files here to get started."
+            emptyDescription="Median-cut clustering pulls a real palette out of the image, ordered by how much of the picture each colour covers."
+            controls={
+              <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                <Field
+                  label={`Colours to extract — ${count}`}
+                  hint="More colours means each one covers less of the image. Clusters that are very small are usually compression noise near edges."
+                >
+                  {({ id, describedBy }) => (
+                    <Slider
+                      id={id}
+                      aria-describedby={describedBy}
+                      min={3}
+                      max={12}
+                      step={1}
+                      value={count}
+                      onChange={(event) => setCount(Number(event.target.value))}
+                    />
+                  )}
+                </Field>
 
-            {sampledPixels > 0 ? (
-              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <Stat
-                  label="Pixels sampled"
-                  value={formatNumber(sampledPixels)}
-                  hint={sampleSize ? `from a ${sampleSize.width} × ${sampleSize.height}px downscale` : undefined}
-                />
-                <Stat label="Swatches" value={String(swatches.length)} hint="clustered + pinned" />
-                <Stat
-                  label="Sampled"
-                  value={String(swatches.filter((swatch) => swatch.sampled).length)}
-                  hint="exact pixel values"
-                />
-              </dl>
-            ) : null}
+                {sampledPixels > 0 ? (
+                  <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <Stat
+                      label="Pixels sampled"
+                      value={formatNumber(sampledPixels)}
+                      hint={sampleSize ? `from a ${sampleSize.width} × ${sampleSize.height}px downscale` : undefined}
+                    />
+                    <Stat label="Swatches" value={String(swatches.length)} hint="clustered + pinned" />
+                    <Stat
+                      label="Sampled"
+                      value={String(swatches.filter((swatch) => swatch.sampled).length)}
+                      hint="exact pixel values"
+                    />
+                  </dl>
+                ) : null}
 
-            {sampleError ? <Notice tone="warning">{sampleError}</Notice> : null}
-          </div>
-        }
-        action={
-          <ProcessButton
-            label="Extract palette"
-            icon={<Palette className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={!file}
-            loading={isRunning}
+                {sampleError ? <Notice tone="warning">{sampleError}</Notice> : null}
+              </div>
+            }
+            action={
+              <ProcessButton
+                label="Extract palette"
+                icon={<Palette className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={!file}
+                loading={isRunning}
+              />
+            }
+            secondary={<ResetButton onClick={resetAll} />}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
-      />
-
-      {file && imageUrl ? (
-        <div className="mt-5 flex flex-col gap-4">
-          <figure className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={(event) => void onImageClick(event)}
-              className="checkerboard flex min-h-32 cursor-crosshair items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
-              aria-label={`Sample a colour from ${file.name}. Click the image at the pixel you want.`}
-            >
-              <img
-                ref={imageRef}
-                src={imageUrl}
-                alt={file.name}
-                draggable={false}
-                className="max-h-72 w-auto max-w-full select-none object-contain"
-              />
-            </button>
-            <figcaption className="text-xs text-[var(--text-muted)]">
-              Click anywhere on the image to add that exact pixel colour. Sampled colours are read
-              from a render capped at 4096px, so on a very large photo a sample is the average
-              colour of a small region rather than a single sensor pixel.
-            </figcaption>
-          </figure>
-
-          {swatches.length > 0 ? (
-            <section className="flex flex-col gap-3" aria-label="Extracted palette">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-[var(--text-ink)]">Palette</h3>
-                <div className="flex flex-wrap gap-2">
-                  {swatches.some((swatch) => swatch.sampled) ? (
-                    <Button size="sm" variant="ghost" onClick={clearSampled}>
-                      <X className="size-3.5" aria-hidden="true" />
-                      Clear sampled
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-
-              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-                {swatches.map((swatch) => (
-                  <li
-                    key={swatch.id}
-                    className="flex flex-col gap-1.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-2"
+        right={
+          <>
+            {file && imageUrl ? (
+              <div className="flex flex-col gap-4">
+                <figure className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={(event) => void onImageClick(event)}
+                    className="checkerboard flex min-h-32 cursor-crosshair items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+                    aria-label={`Sample a colour from ${file.name}. Click the image at the pixel you want.`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => void toast.copy(swatch.hex, `${swatch.hex} copied`)}
-                      className="checkerboard flex h-16 w-full items-end justify-end rounded-lg p-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
-                      aria-label={`Copy ${swatch.hex}`}
-                      title="Copy this hex value"
-                    >
-                      {swatch.locked ? (
-                        <Lock className="size-3.5 text-white" aria-hidden="true" />
-                      ) : null}
-                    </button>
-                    <div className="flex items-center justify-between gap-1">
-                      <span
-                        className={[
-                          "font-mono text-[11px]",
-                          swatch.locked ? "text-brand-500" : "text-[var(--text-ink)]",
-                        ].join(" ")}
-                      >
-                        {swatch.hex}
-                      </span>
-                      <span className="flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          onClick={() => toggleLock(swatch.id)}
-                          aria-label={swatch.locked ? `Unlock ${swatch.hex}` : `Lock ${swatch.hex}`}
-                          aria-pressed={swatch.locked}
-                          className="grid size-6 place-items-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-line)] hover:text-[var(--text-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500"
-                        >
-                          {swatch.locked ? (
-                            <Lock className="size-3" aria-hidden="true" />
-                          ) : (
-                            <LockOpen className="size-3" aria-hidden="true" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeSwatch(swatch.id)}
-                          aria-label={`Delete ${swatch.hex}`}
-                          className="grid size-6 place-items-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-line)] hover:text-[var(--text-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500"
-                        >
-                          <Trash2 className="size-3" aria-hidden="true" />
-                        </button>
-                      </span>
+                    <img
+                      ref={imageRef}
+                      src={imageUrl}
+                      alt={file.name}
+                      draggable={false}
+                      className="max-h-72 w-auto max-w-full select-none object-contain"
+                    />
+                  </button>
+                  <figcaption className="text-xs text-[var(--text-muted)]">
+                    Click anywhere on the image to add that exact pixel colour. Sampled colours are read
+                    from a render capped at 4096px, so on a very large photo a sample is the average
+                    colour of a small region rather than a single sensor pixel.
+                  </figcaption>
+                </figure>
+
+                {swatches.length > 0 ? (
+                  <section className="flex flex-col gap-3" aria-label="Extracted palette">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-[var(--text-ink)]">Palette</h3>
+                      <div className="flex flex-wrap gap-2">
+                        {swatches.some((swatch) => swatch.sampled) ? (
+                          <Button size="sm" variant="ghost" onClick={clearSampled}>
+                            <X className="size-3.5" aria-hidden="true" />
+                            Clear sampled
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
-                    <p className="text-[10px] text-[var(--text-muted)]">
-                      {swatch.sampled ? "sampled pixel" : `${(swatch.share * 100).toFixed(1)}% of pixels`}
+
+                    <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {swatches.map((swatch) => (
+                        <li
+                          key={swatch.id}
+                          className="flex flex-col gap-1.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-2"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void toast.copy(swatch.hex, `${swatch.hex} copied`)}
+                            className="checkerboard flex h-16 w-full items-end justify-end rounded-lg p-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+                            aria-label={`Copy ${swatch.hex}`}
+                            title="Copy this hex value"
+                          >
+                            {swatch.locked ? (
+                              <Lock className="size-3.5 text-white" aria-hidden="true" />
+                            ) : null}
+                          </button>
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className={[
+                                "font-mono text-[11px]",
+                                swatch.locked ? "text-brand-500" : "text-[var(--text-ink)]",
+                              ].join(" ")}
+                            >
+                              {swatch.hex}
+                            </span>
+                            <span className="flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => toggleLock(swatch.id)}
+                                aria-label={swatch.locked ? `Unlock ${swatch.hex}` : `Lock ${swatch.hex}`}
+                                aria-pressed={swatch.locked}
+                                className="grid size-6 place-items-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-line)] hover:text-[var(--text-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500"
+                              >
+                                {swatch.locked ? (
+                                  <Lock className="size-3" aria-hidden="true" />
+                                ) : (
+                                  <LockOpen className="size-3" aria-hidden="true" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeSwatch(swatch.id)}
+                                aria-label={`Delete ${swatch.hex}`}
+                                className="grid size-6 place-items-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-line)] hover:text-[var(--text-ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-500"
+                              >
+                                <Trash2 className="size-3" aria-hidden="true" />
+                              </button>
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-[var(--text-muted)]">
+                            {swatch.sampled ? "sampled pixel" : `${(swatch.share * 100).toFixed(1)}% of pixels`}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Locked and sampled swatches survive a re-extraction. Deleting one removes it for good.
                     </p>
-                  </li>
-                ))}
-              </ul>
+                  </section>
+                ) : null}
+              </div>
+            ) : null}
 
-              <p className="text-xs text-[var(--text-muted)]">
-                Locked and sampled swatches survive a re-extraction. Deleting one removes it for good.
-              </p>
-            </section>
-          ) : null}
-        </div>
-      ) : null}
+            {error ? (
+              <ToolError
+                title="The palette could not be extracted."
+                detail={error}
+                onRetry={start}
+              />
+            ) : null}
 
-      {error ? (
-        <ToolError
-          className="mt-6"
-          title="The palette could not be extracted."
-          detail={error}
-          onRetry={start}
-        />
-      ) : null}
+            {report ? (
+              <ResultsPanel title="Palette report">
+                <Notice tone="success">
+                  The palette is ready as CSS custom properties —{" "}
+                  <span className="font-mono">{report.filename}</span> ·{" "}
+                  <span className="font-mono">{formatBytes(report.blob.size)}</span>, {report.note}.
+                  Nothing was uploaded; the clustering ran on a downscale of your file in this tab.
+                </Notice>
+                <div className="flex flex-wrap gap-2">
+                  <DownloadButton
+                    blob={report.blob}
+                    filename={report.filename}
+                    label="Download palette (.css)"
+                  />
+                  <DownloadButton
+                    text={jsonText}
+                    mime="application/json"
+                    filename={file ? file.name.replace(/\.[^.]+$/, "") + ".palette.json" : "palette.json"}
+                    label="Download JSON"
+                    variant="secondary"
+                  />
+                  <CopyButton value={cssText} label="Copy CSS" what="CSS custom properties copied" />
+                </div>
+              </ResultsPanel>
+            ) : null}
 
-      {report ? (
-        <ResultsPanel title="Palette report" className="mt-6">
-          <Notice tone="success">
-            The palette is ready as CSS custom properties —{" "}
-            <span className="font-mono">{report.filename}</span> ·{" "}
-            <span className="font-mono">{formatBytes(report.blob.size)}</span>, {report.note}.
-            Nothing was uploaded; the clustering ran on a downscale of your file in this tab.
-          </Notice>
-          <div className="flex flex-wrap gap-2">
-            <DownloadButton
-              blob={report.blob}
-              filename={report.filename}
-              label="Download palette (.css)"
-            />
-            <DownloadButton
-              text={jsonText}
-              mime="application/json"
-              filename={file ? file.name.replace(/\.[^.]+$/, "") + ".palette.json" : "palette.json"}
-              label="Download JSON"
-              variant="secondary"
-            />
-            <CopyButton value={cssText} label="Copy CSS" what="CSS custom properties copied" />
-          </div>
-        </ResultsPanel>
-      ) : null}
+            {!file && !report && !error ? (
+              <ToolEmptyState
+                icon={<Palette className="size-5" />}
+                title="Colour palette & pixel sampler"
+                description="Drop an image on the left to extract dominant swatches, pick exact pixel colours, and export CSS or JSON."
+              />
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

@@ -27,6 +27,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -215,181 +217,193 @@ export default function ImageConverterWorkspace() {
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="image"
-        multiple
-        maxFiles={MAX_FILES}
-        maxBytes={SITE.limits.image}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel="Drop images here to convert"
-        dropzoneHint={`Any browser-readable image in, ${available} out. Up to ${MAX_FILES} files per batch.`}
-        emptyTitle="Drop your files here to get started."
-        emptyDescription="Convert JPG, PNG, WebP, GIF, BMP or AVIF to JPEG, PNG or WebP. Everything happens in this tab."
-        controls={
-          <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-            <ToolPresetsBar<ConverterPreset>
-              toolId={TOOL.id}
-              builtin={CONVERTER_PRESETS}
-              currentValues={{ format, quality, background }}
-              onApply={(preset) => {
-                setFormat(preset.format);
-                setQuality(preset.quality);
-                setBackground(preset.background);
-              }}
-              disabled={isRunning}
-            />
-            {/* A radiogroup carries its own accessible name, so it is labelled
-                with a span rather than a <label for>. */}
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[13px] font-medium text-[var(--text-ink)]">Output format</span>
-              <Segmented<FormatValue>
-                label="Output format"
-                value={format}
-                onChange={setFormat}
-                options={OUTPUT_FORMATS.map((item) => ({
-                  value: FORMAT_VALUE[item.mime],
-                  label: item.label,
-                  title:
-                    encoders && !encoders[item.mime] ? "Not supported in this browser" : undefined,
-                }))}
-              />
-            </div>
-
-            {target.lossy ? (
-              <Field
-                label={`Quality — ${quality}%`}
-                hint="Above 90 the file grows quickly for little visible gain. Below 70 artefacts start to show."
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={40}
-                    max={100}
-                    step={1}
-                    value={quality}
-                    onChange={(event) => setQuality(Number(event.target.value))}
+      <WorkspaceColumns
+        left={
+          <FileStage
+            files={files}
+            onAdd={add}
+            onRemove={remove}
+            onClear={clear}
+            category="image"
+            multiple
+            maxFiles={MAX_FILES}
+            maxBytes={SITE.limits.image}
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+            dropzoneLabel="Drop images here to convert"
+            dropzoneHint={`Any browser-readable image in, ${available} out. Up to ${MAX_FILES} files per batch.`}
+            emptyTitle="Drop your files here to get started."
+            emptyDescription="Convert JPG, PNG, WebP, GIF, BMP or AVIF to JPEG, PNG or WebP. Everything happens in this tab."
+            controls={
+              <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                <ToolPresetsBar<ConverterPreset>
+                  toolId={TOOL.id}
+                  builtin={CONVERTER_PRESETS}
+                  currentValues={{ format, quality, background }}
+                  onApply={(preset) => {
+                    setFormat(preset.format);
+                    setQuality(preset.quality);
+                    setBackground(preset.background);
+                  }}
+                  disabled={isRunning}
+                />
+                {/* A radiogroup carries its own accessible name, so it is labelled
+                    with a span rather than a <label for>. */}
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[13px] font-medium text-[var(--text-ink)]">Output format</span>
+                  <Segmented<FormatValue>
+                    label="Output format"
+                    value={format}
+                    onChange={setFormat}
+                    options={OUTPUT_FORMATS.map((item) => ({
+                      value: FORMAT_VALUE[item.mime],
+                      label: item.label,
+                      title:
+                        encoders && !encoders[item.mime] ? "Not supported in this browser" : undefined,
+                    }))}
                   />
-                )}
-              </Field>
-            ) : (
-              <Notice tone="info">
-                PNG is lossless, so there is no quality setting — the canvas writes every pixel as it
-                is. The file will usually be larger than a JPEG of the same image.
-              </Notice>
-            )}
+                </div>
 
-            {format === "jpeg" ? (
-              <Field
-                label="Background for transparent areas"
-                hint="JPEG cannot store transparency, so transparent pixels are filled with this colour."
-              >
-                {({ id, describedBy }) => (
-                  <div className="flex items-center gap-2">
-                    <input
-                      id={id}
-                      type="color"
-                      aria-describedby={describedBy}
-                      value={background}
-                      onChange={(event) => setBackground(event.target.value)}
-                      className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
-                    />
-                    <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
-                      {background}
-                    </span>
-                  </div>
+                {target.lossy ? (
+                  <Field
+                    label={`Quality — ${quality}%`}
+                    hint="Above 90 the file grows quickly for little visible gain. Below 70 artefacts start to show."
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={40}
+                        max={100}
+                        step={1}
+                        value={quality}
+                        onChange={(event) => setQuality(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
+                ) : (
+                  <Notice tone="info">
+                    PNG is lossless, so there is no quality setting — the canvas writes every pixel as it
+                    is. The file will usually be larger than a JPEG of the same image.
+                  </Notice>
                 )}
-              </Field>
-            ) : null}
 
-            {!targetReady ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                This browser cannot write {target.label}. It can write {available} — pick one of
-                those, or use the Image Compressor, which picks a codec for you.
-              </Notice>
-            ) : null}
-          </div>
-        }
-        action={
-          <ProcessButton
-            label="Convert"
-            icon={<ArrowLeftRight className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={files.length === 0 || !targetReady}
-            loading={isRunning}
+                {format === "jpeg" ? (
+                  <Field
+                    label="Background for transparent areas"
+                    hint="JPEG cannot store transparency, so transparent pixels are filled with this colour."
+                  >
+                    {({ id, describedBy }) => (
+                      <div className="flex items-center gap-2">
+                        <input
+                          id={id}
+                          type="color"
+                          aria-describedby={describedBy}
+                          value={background}
+                          onChange={(event) => setBackground(event.target.value)}
+                          className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
+                        />
+                        <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
+                          {background}
+                        </span>
+                      </div>
+                    )}
+                  </Field>
+                ) : null}
+
+                {!targetReady ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    This browser cannot write {target.label}. It can write {available} — pick one of
+                    those, or use the Image Compressor, which picks a codec for you.
+                  </Notice>
+                ) : null}
+              </div>
+            }
+            action={
+              <ProcessButton
+                label="Convert"
+                icon={<ArrowLeftRight className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={files.length === 0 || !targetReady}
+                loading={isRunning}
+              />
+            }
+            secondary={<ResetButton onClick={resetAll} />}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
-      />
-
-      {sourceUrl ? (
-        <ImagePreview
-          src={sourceUrl}
-          alt={source?.name ?? "Selected image"}
-          className="mt-5"
-          caption={
-            source ? (
-              <span>
-                {source.name} ·{" "}
-                <span className="font-mono tabular-nums">{formatBytes(source.size)}</span>
-              </span>
-            ) : null
-          }
-        />
-      ) : null}
-
-      {results.length > 0 ? (
-        <ResultsPanel title={`Converted (${results.length})`} className="mt-6">
-          {single?.source ? (
-            <div className="flex flex-col gap-4">
-              <BeforeAfter
-                beforeBlob={single.source}
-                afterBlob={single.blob}
-                beforeBytes={single.source.size}
-                afterBytes={single.blob.size}
-                afterWidth={single.width}
-                afterHeight={single.height}
-                beforeLabel="Source"
-                afterLabel={target.label}
-              />
-              {grew ? (
-                <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                  This {target.label} is larger than the source file. Lower the quality, or keep the
-                  original — a well-compressed source has nothing to give.
-                </Notice>
-              ) : null}
-              <DownloadButton
-                blob={single.blob}
-                filename={single.filename}
+        right={
+          <>
+            {results.length > 0 ? (
+              <ResultsPanel title={`Converted (${results.length})`}>
+                {single?.source ? (
+                  <div className="flex flex-col gap-4">
+                    <BeforeAfter
+                      beforeBlob={single.source}
+                      afterBlob={single.blob}
+                      beforeBytes={single.source.size}
+                      afterBytes={single.blob.size}
+                      afterWidth={single.width}
+                      afterHeight={single.height}
+                      beforeLabel="Source"
+                      afterLabel={target.label}
+                    />
+                    {grew ? (
+                      <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                        This {target.label} is larger than the source file. Lower the quality, or keep the
+                        original — a well-compressed source has nothing to give.
+                      </Notice>
+                    ) : null}
+                    <DownloadButton
+                      blob={single.blob}
+                      filename={single.filename}
+                      caption={
+                        grew
+                          ? `${formatBytes(single.blob.size)} · ${formatBytes(single.blob.size - single.source.size)} larger than the source`
+                          : `${formatBytes(single.blob.size)} · ${percentSaved(single.source.size, single.blob.size).toFixed(1)}% smaller`
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-4">
+                    <SizeComparisonStats beforeBytes={totalBytes} afterBytes={totalOutputBytes(results)} />
+                    <DownloadGroup
+                      items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
+                      zipName="converted-images"
+                      originalTotalBytes={totalBytes}
+                    />
+                  </div>
+                )}
+              </ResultsPanel>
+            ) : sourceUrl ? (
+              <ImagePreview
+                src={sourceUrl}
+                alt={source?.name ?? "Selected image"}
                 caption={
-                  grew
-                    ? `${formatBytes(single.blob.size)} · ${formatBytes(single.blob.size - single.source.size)} larger than the source`
-                    : `${formatBytes(single.blob.size)} · ${percentSaved(single.source.size, single.blob.size).toFixed(1)}% smaller`
+                  source ? (
+                    <span>
+                      Source · {source.name} ·{" "}
+                      <span className="font-mono tabular-nums">{formatBytes(source.size)}</span>
+                    </span>
+                  ) : null
                 }
               />
-            </div>
-          ) : (
-            <div className="flex flex-col gap-4">
-              <SizeComparisonStats beforeBytes={totalBytes} afterBytes={totalOutputBytes(results)} />
-              <DownloadGroup
-                items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
-                zipName="converted-images"
-                originalTotalBytes={totalBytes}
-              />
-            </div>
-          )}
-        </ResultsPanel>
-      ) : null}
+            ) : (
+              <div className="rounded-[10px] border border-[var(--surface-line)]">
+                <ToolEmptyState
+                  title="Preview & format comparison"
+                  description="Drop an image on the left and convert to inspect file sizes and compare pixels side by side."
+                  className="py-10"
+                />
+              </div>
+            )}
+          </>
+        }
+      />
     </ToolShell>
   );
 }
@@ -505,154 +519,180 @@ export function SingleFormatConverter({
     .map((item) => item.label)
     .join(" and ");
   const single = results.length === 1 ? results[0] : null;
+  const source = files[0];
+  const sourceUrl = useObjectUrl(source);
   const grew = single?.source ? single.blob.size > single.source.size : false;
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="any"
-        mimeAllow={acceptMimes}
-        multiple
-        maxFiles={MAX_FILES}
-        maxBytes={SITE.limits.image}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel={dropLabel}
-        dropzoneHint={dropHint}
-        emptyTitle="Drop your files here to get started."
-        emptyDescription={`Reads ${sourceLabel} files and writes ${target.label}. Nothing is uploaded.`}
-        controls={
-          <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-            <Notice tone="info" icon={<ImagePlus className="size-4" aria-hidden="true" />}>
-              {sourceLabel} in, {target.label} out — same pixel dimensions,{" "}
-              {target.lossy
-                ? "re-encoded at the quality you set."
-                : "encoded losslessly with no quality setting."}
-            </Notice>
+      <WorkspaceColumns
+        left={
+          <FileStage
+            files={files}
+            onAdd={add}
+            onRemove={remove}
+            onClear={clear}
+            category="any"
+            mimeAllow={acceptMimes}
+            multiple
+            maxFiles={MAX_FILES}
+            maxBytes={SITE.limits.image}
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+            dropzoneLabel={dropLabel}
+            dropzoneHint={dropHint}
+            emptyTitle="Drop your files here to get started."
+            emptyDescription={`Reads ${sourceLabel} files and writes ${target.label}. Nothing is uploaded.`}
+            controls={
+              <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                <Notice tone="info" icon={<ImagePlus className="size-4" aria-hidden="true" />}>
+                  {sourceLabel} in, {target.label} out — same pixel dimensions,{" "}
+                  {target.lossy
+                    ? "re-encoded at the quality you set."
+                    : "encoded losslessly with no quality setting."}
+                </Notice>
 
-            {target.lossy ? (
-              <Field
-                label={`Quality — ${quality}%`}
-                hint="80–85 is a good default for photos on the web. 92 and above is close to invisible re-compression."
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={40}
-                    max={100}
-                    step={1}
-                    value={quality}
-                    onChange={(event) => setQuality(Number(event.target.value))}
-                  />
-                )}
-              </Field>
-            ) : null}
+                {target.lossy ? (
+                  <Field
+                    label={`Quality — ${quality}%`}
+                    hint="80–85 is a good default for photos on the web. 92 and above is close to invisible re-compression."
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={40}
+                        max={100}
+                        step={1}
+                        value={quality}
+                        onChange={(event) => setQuality(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
+                ) : null}
 
-            {needsBackground ? (
-              <Field
-                label="Background for transparent areas"
-                hint="JPEG has no alpha channel, so transparency is filled with this colour."
-              >
-                {({ id, describedBy }) => (
-                  <div className="flex items-center gap-2">
-                    <input
-                      id={id}
-                      type="color"
-                      aria-describedby={describedBy}
-                      value={background}
-                      onChange={(event) => setBackground(event.target.value)}
-                      className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
-                    />
-                    <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
-                      {background}
-                    </span>
-                  </div>
-                )}
-              </Field>
-            ) : null}
+                {needsBackground ? (
+                  <Field
+                    label="Background for transparent areas"
+                    hint="JPEG has no alpha channel, so transparency is filled with this colour."
+                  >
+                    {({ id, describedBy }) => (
+                      <div className="flex items-center gap-2">
+                        <input
+                          id={id}
+                          type="color"
+                          aria-describedby={describedBy}
+                          value={background}
+                          onChange={(event) => setBackground(event.target.value)}
+                          className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
+                        />
+                        <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
+                          {background}
+                        </span>
+                      </div>
+                    )}
+                  </Field>
+                ) : null}
 
-            {!targetReady ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                This browser cannot write {target.label} — it has no {target.label} encoder. It can
-                write {available}. Nothing is downloaded, because a file with the wrong extension and
-                the wrong bytes inside it is worse than no file.
-              </Notice>
-            ) : null}
+                {!targetReady ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    This browser cannot write {target.label} — it has no {target.label} encoder. It can
+                    write {available}. Nothing is downloaded, because a file with the wrong extension and
+                    the wrong bytes inside it is worse than no file.
+                  </Notice>
+                ) : null}
 
-            {!inputReady ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                This browser has no {mimeLabel(inputCodec ?? "")} support at all, so it cannot decode{" "}
-                {sourceLabel} files. That is a browser limitation, not something this tool can work
-                around — try a current Chrome, Firefox, Edge or Safari.
-              </Notice>
-            ) : null}
-          </div>
-        }
-        action={
-          <ProcessButton
-            label={actionLabel}
-            icon={<ArrowLeftRight className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={files.length === 0 || blocked}
-            loading={isRunning}
+                {!inputReady ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    This browser has no {mimeLabel(inputCodec ?? "")} support at all, so it cannot decode{" "}
+                    {sourceLabel} files. That is a browser limitation, not something this tool can work
+                    around — try a current Chrome, Firefox, Edge or Safari.
+                  </Notice>
+                ) : null}
+              </div>
+            }
+            action={
+              <ProcessButton
+                label={actionLabel}
+                icon={<ArrowLeftRight className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={files.length === 0 || blocked}
+                loading={isRunning}
+              />
+            }
+            secondary={<ResetButton onClick={resetAll} />}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
-      />
-
-      {results.length > 0 ? (
-        <ResultsPanel title={`Converted to ${target.label} (${results.length})`} className="mt-6">
-          {single?.source ? (
-            <div className="flex flex-col gap-4">
-              <BeforeAfter
-                beforeBlob={single.source}
-                afterBlob={single.blob}
-                beforeBytes={single.source.size}
-                afterBytes={single.blob.size}
-                afterWidth={single.width}
-                afterHeight={single.height}
-                beforeLabel={`Original ${sourceLabel}`}
-                afterLabel={target.label}
-              />
-              {grew ? (
-                <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                  The {target.label} came out larger than the source. That is real: {target.label} is
-                  a poor fit for this image, and the tool is telling you rather than dressing up a
-                  regression as a saving.
-                </Notice>
-              ) : null}
-              <DownloadButton
-                blob={single.blob}
-                filename={single.filename}
-                caption={
-                  grew
-                    ? `${formatBytes(single.blob.size)} · ${formatBytes(single.blob.size - single.source.size)} larger than the source`
-                    : `${formatBytes(single.blob.size)} · ${percentSaved(single.source.size, single.blob.size).toFixed(1)}% smaller`
-                }
-              />
-            </div>
+        right={
+          results.length > 0 ? (
+            <ResultsPanel title={`Converted to ${target.label} (${results.length})`}>
+              {single?.source ? (
+                <div className="flex flex-col gap-4">
+                  <BeforeAfter
+                    beforeBlob={single.source}
+                    afterBlob={single.blob}
+                    beforeBytes={single.source.size}
+                    afterBytes={single.blob.size}
+                    afterWidth={single.width}
+                    afterHeight={single.height}
+                    beforeLabel={`Original ${sourceLabel}`}
+                    afterLabel={target.label}
+                  />
+                  {grew ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                      The {target.label} came out larger than the source. That is real: {target.label} is
+                      a poor fit for this image, and the tool is telling you rather than dressing up a
+                      regression as a saving.
+                    </Notice>
+                  ) : null}
+                  <DownloadButton
+                    blob={single.blob}
+                    filename={single.filename}
+                    caption={
+                      grew
+                        ? `${formatBytes(single.blob.size)} · ${formatBytes(single.blob.size - single.source.size)} larger than the source`
+                        : `${formatBytes(single.blob.size)} · ${percentSaved(single.source.size, single.blob.size).toFixed(1)}% smaller`
+                    }
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  <SizeComparisonStats beforeBytes={totalBytes} afterBytes={totalOutputBytes(results)} />
+                  <DownloadGroup
+                    items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
+                    zipName={zipName}
+                    originalTotalBytes={totalBytes}
+                  />
+                </div>
+              )}
+            </ResultsPanel>
+          ) : sourceUrl && source ? (
+            <ImagePreview
+              src={sourceUrl}
+              alt={source.name}
+              caption={
+                <span>
+                  Original {sourceLabel} · {source.name} ·{" "}
+                  <span className="font-mono tabular-nums">{formatBytes(source.size)}</span>
+                </span>
+              }
+            />
           ) : (
-            <div className="flex flex-col gap-4">
-              <SizeComparisonStats beforeBytes={totalBytes} afterBytes={totalOutputBytes(results)} />
-              <DownloadGroup
-                items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
-                zipName={zipName}
-                originalTotalBytes={totalBytes}
+            <div className="rounded-[10px] border border-[var(--surface-line)]">
+              <ToolEmptyState
+                title={`${sourceLabel} to ${target.label} comparison`}
+                description={`Drop ${sourceLabel} files on the left and convert to inspect sizes and compare results side by side.`}
+                className="py-10"
               />
             </div>
-          )}
-        </ResultsPanel>
-      ) : null}
+          )
+        }
+      />
     </ToolShell>
   );
 }

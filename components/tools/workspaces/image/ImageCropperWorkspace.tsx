@@ -25,6 +25,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -470,329 +472,345 @@ export default function ImageCropperWorkspace() {
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="image"
-        maxBytes={SITE.limits.image}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel="Drop an image here to crop it"
-        dropzoneHint="One image at a time. Drag the selection to move it, drag a handle to resize, or type exact numbers."
-        emptyTitle="Drop your files here to get started."
-        emptyDescription="Drag out a selection or type the numbers. Handles work with a mouse, a finger and the arrow keys."
-        controls={
-          <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-            {cropError ? <Notice tone="warning">{cropError}</Notice> : null}
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <FileStage
+            files={files}
+            onAdd={add}
+            onRemove={remove}
+            onClear={clear}
+            category="image"
+            maxBytes={SITE.limits.image}
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+            dropzoneLabel="Drop an image here to crop it"
+            dropzoneHint="One image at a time. Drag the selection to move it, drag a handle to resize, or type exact numbers."
+            emptyTitle="Drop your files here to get started."
+            emptyDescription="Drag out a selection or type the numbers. Handles work with a mouse, a finger and the arrow keys."
+            controls={
+              <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                {cropError ? <Notice tone="warning">{cropError}</Notice> : null}
 
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[13px] font-medium text-[var(--text-ink)]">Aspect ratio</span>
-              <Segmented<AspectValue>
-                label="Aspect ratio"
-                size="sm"
-                value={aspect}
-                onChange={setAspect}
-                options={ASPECTS.map((item) => ({ value: item.value, label: item.label }))}
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[13px] font-medium text-[var(--text-ink)]">Aspect ratio</span>
+                  <Segmented<AspectValue>
+                    label="Aspect ratio"
+                    size="sm"
+                    value={aspect}
+                    onChange={setAspect}
+                    options={ASPECTS.map((item) => ({ value: item.value, label: item.label }))}
+                  />
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {ratio
+                      ? "Resizing keeps this shape. Changing a handle drags the opposite edge along."
+                      : "Free selection: width and height are independent."}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <Field label="X">
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        value={rect.x || ""}
+                        placeholder="—"
+                        suffix="px"
+                        onChange={(event) => setField("x", event.target.value)}
+                      />
+                    )}
+                  </Field>
+                  <Field label="Y">
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        value={rect.y || ""}
+                        placeholder="—"
+                        suffix="px"
+                        onChange={(event) => setField("y", event.target.value)}
+                      />
+                    )}
+                  </Field>
+                  <Field label="Width">
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        value={rect.width || ""}
+                        placeholder="—"
+                        suffix="px"
+                        onChange={(event) => setField("width", event.target.value)}
+                      />
+                    )}
+                  </Field>
+                  <Field label="Height">
+                    {({ id }) => (
+                      <Input
+                        id={id}
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        value={rect.height || ""}
+                        placeholder="—"
+                        suffix="px"
+                        onChange={(event) => setField("height", event.target.value)}
+                      />
+                    )}
+                  </Field>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="secondary" onClick={selectAll} disabled={!natural}>
+                    Whole image
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={centreSquare} disabled={!natural}>
+                    Centre square
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={centreLandscape} disabled={!natural}>
+                    Centre 16:9
+                  </Button>
+                </div>
+
+                {type === "image/png" ? (
+                  <Notice tone="info">
+                    PNG output is lossless, so there is no quality setting — every pixel of the selection
+                    is written as it is.
+                  </Notice>
+                ) : (
+                  <Field
+                    label={`Output quality — ${quality}%`}
+                    hint="Cropping re-encodes the kept region. 92 and above keeps the recompression effectively invisible."
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={40}
+                        max={100}
+                        step={1}
+                        value={quality}
+                        onChange={(event) => setQuality(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
+                )}
+
+                {type === "image/jpeg" ? (
+                  <Field
+                    label="Background for the cropped region"
+                    hint="JPEG has no alpha channel, so any transparency the browser's decode produced is filled with this colour."
+                  >
+                    {({ id, describedBy }) => (
+                      <div className="flex items-center gap-2">
+                        <input
+                          id={id}
+                          type="color"
+                          aria-describedby={describedBy}
+                          value={background}
+                          onChange={(event) => setBackground(event.target.value)}
+                          className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
+                        />
+                        <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
+                          {background}
+                        </span>
+                      </div>
+                    )}
+                  </Field>
+                ) : null}
+
+                <p className="text-xs text-[var(--text-muted)]">
+                  Output format: {outputLabel}
+                  {reformat
+                    ? ` — this browser cannot re-encode ${sourceLabel}, so the crop is written as ${outputLabel}.`
+                    : ", the same as the source."}
+                </p>
+              </div>
+            }
+            action={
+              <ProcessButton
+                label="Crop to selection"
+                icon={<Crop className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={!file || !ready}
+                loading={isRunning}
               />
-              <p className="text-xs text-[var(--text-muted)]">
-                {ratio
-                  ? "Resizing keeps this shape. Changing a handle drags the opposite edge along."
-                  : "Free selection: width and height are independent."}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Field label="X">
-                {({ id }) => (
-                  <Input
-                    id={id}
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    value={rect.x || ""}
-                    placeholder="—"
-                    suffix="px"
-                    onChange={(event) => setField("x", event.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label="Y">
-                {({ id }) => (
-                  <Input
-                    id={id}
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    value={rect.y || ""}
-                    placeholder="—"
-                    suffix="px"
-                    onChange={(event) => setField("y", event.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label="Width">
-                {({ id }) => (
-                  <Input
-                    id={id}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    value={rect.width || ""}
-                    placeholder="—"
-                    suffix="px"
-                    onChange={(event) => setField("width", event.target.value)}
-                  />
-                )}
-              </Field>
-              <Field label="Height">
-                {({ id }) => (
-                  <Input
-                    id={id}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    value={rect.height || ""}
-                    placeholder="—"
-                    suffix="px"
-                    onChange={(event) => setField("height", event.target.value)}
-                  />
-                )}
-              </Field>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" onClick={selectAll} disabled={!natural}>
-                Whole image
-              </Button>
-              <Button size="sm" variant="secondary" onClick={centreSquare} disabled={!natural}>
-                Centre square
-              </Button>
-              <Button size="sm" variant="secondary" onClick={centreLandscape} disabled={!natural}>
-                Centre 16:9
-              </Button>
-            </div>
-
-            {type === "image/png" ? (
-              <Notice tone="info">
-                PNG output is lossless, so there is no quality setting — every pixel of the selection
-                is written as it is.
-              </Notice>
-            ) : (
-              <Field
-                label={`Output quality — ${quality}%`}
-                hint="Cropping re-encodes the kept region. 92 and above keeps the recompression effectively invisible."
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={40}
-                    max={100}
-                    step={1}
-                    value={quality}
-                    onChange={(event) => setQuality(Number(event.target.value))}
-                  />
-                )}
-              </Field>
-            )}
-
-            {type === "image/jpeg" ? (
-              <Field
-                label="Background for the cropped region"
-                hint="JPEG has no alpha channel, so any transparency the browser's decode produced is filled with this colour."
-              >
-                {({ id, describedBy }) => (
-                  <div className="flex items-center gap-2">
-                    <input
-                      id={id}
-                      type="color"
-                      aria-describedby={describedBy}
-                      value={background}
-                      onChange={(event) => setBackground(event.target.value)}
-                      className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
-                    />
-                    <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
-                      {background}
-                    </span>
-                  </div>
-                )}
-              </Field>
-            ) : null}
-
-            <p className="text-xs text-[var(--text-muted)]">
-              Output format: {outputLabel}
-              {reformat
-                ? ` — this browser cannot re-encode ${sourceLabel}, so the crop is written as ${outputLabel}.`
-                : ", the same as the source."}
-            </p>
-          </div>
-        }
-        action={
-          <ProcessButton
-            label="Crop to selection"
-            icon={<Crop className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={!file || !ready}
-            loading={isRunning}
+            }
+            secondary={<ResetButton onClick={resetAll} />}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
-      />
-
-      {file && imageUrl ? (
-        <figure className="mt-5 flex flex-col gap-2">
-          <div className="flex justify-center">
-            <div ref={frameRef} className="relative inline-block max-w-full">
-              <img
-                src={imageUrl}
-                alt={file.name}
-                draggable={false}
-                className="block max-h-[26rem] w-auto max-w-full select-none"
-              />
-
-              {/* Dimmed area outside the selection, as four plain bands — a
-                  clip-path hole is cleverer but far harder to verify. */}
-              {ready ? (
-                <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-                  <div
-                    className="absolute left-0 top-0 w-full bg-black/55"
-                    style={{ height: `${(rect.y / (natural?.height ?? 1)) * 100}%` }}
-                  />
-                  <div
-                    className="absolute bottom-0 w-full bg-black/55"
-                    style={{
-                      top: `${((rect.y + rect.height) / (natural?.height ?? 1)) * 100}%`,
-                    }}
-                  />
-                  <div
-                    className="absolute left-0 top-0 bg-black/55"
-                    style={{
-                      width: `${(rect.x / (natural?.width ?? 1)) * 100}%`,
-                      height: `${((rect.y + rect.height) / (natural?.height ?? 1)) * 100}%`,
-                    }}
-                  />
-                  <div
-                    className="absolute right-0 top-0 bg-black/55"
-                    style={{
-                      left: `${((rect.x + rect.width) / (natural?.width ?? 1)) * 100}%`,
-                      height: `${((rect.y + rect.height) / (natural?.height ?? 1)) * 100}%`,
-                    }}
-                  />
-                </div>
-              ) : null}
-
-              {ready ? (
-                <div
-                  className="absolute"
-                  style={{
-                    left: `${(rect.x / (natural?.width ?? 1)) * 100}%`,
-                    top: `${(rect.y / (natural?.height ?? 1)) * 100}%`,
-                    width: `${(rect.width / (natural?.width ?? 1)) * 100}%`,
-                    height: `${(rect.height / (natural?.height ?? 1)) * 100}%`,
-                  }}
-                >
-                  {/* The move region: a real focusable control so the selection
-                      can be nudged with the arrow keys. */}
-                  <button
-                    type="button"
-                    aria-label={`Crop selection, ${rect.width} by ${rect.height} pixels at ${rect.x}, ${rect.y}. Use the arrow keys to move it.`}
-                    onPointerDown={(event) => beginDrag(event, "move")}
-                    onPointerMove={onPointerMove}
-                    onPointerUp={endDrag}
-                    onPointerCancel={endDrag}
-                    onKeyDown={(event) => onKeyDown(event)}
-                    className="absolute inset-0 cursor-move border border-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
-                    style={{ touchAction: "none" }}
-                  />
-
-                  {(
-                    [
-                      ["nw", "left-0 top-0 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize"],
-                      ["n", "left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize"],
-                      ["ne", "right-0 top-0 translate-x-1/2 -translate-y-1/2 cursor-nesw-resize"],
-                      ["e", "right-0 top-1/2 translate-x-1/2 -translate-y-1/2 cursor-ew-resize"],
-                      ["se", "right-0 bottom-0 translate-x-1/2 translate-y-1/2 cursor-nwse-resize"],
-                      ["s", "left-1/2 bottom-0 -translate-x-1/2 translate-y-1/2 cursor-ns-resize"],
-                      ["sw", "left-0 bottom-0 -translate-x-1/2 translate-y-1/2 cursor-nesw-resize"],
-                      ["w", "left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize"],
-                    ] as const
-                  ).map(([handle, position]) => (
-                    <button
-                      key={handle}
-                      type="button"
-                      aria-label={`Resize from the ${HANDLE_LABEL[handle]}. Arrow keys resize, hold shift for 10 pixels.`}
-                      onPointerDown={(event) => beginDrag(event, "resize", handle)}
-                      onPointerMove={onPointerMove}
-                      onPointerUp={endDrag}
-                      onPointerCancel={endDrag}
-                      onKeyDown={(event) => onKeyDown(event, handle)}
-                      className={`absolute z-10 size-3.5 rounded-[3px] border border-black/60 bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${position}`}
-                      style={{ touchAction: "none" }}
+        right={
+          <>
+            {file && imageUrl ? (
+              <figure className="flex flex-col gap-2">
+                <div className="flex justify-center">
+                  <div ref={frameRef} className="relative inline-block max-w-full">
+                    <img
+                      src={imageUrl}
+                      alt={file.name}
+                      draggable={false}
+                      className="block max-h-[26rem] w-auto max-w-full select-none"
                     />
-                  ))}
+
+                    {/* Dimmed area outside the selection, as four plain bands — a
+                        clip-path hole is cleverer but far harder to verify. */}
+                    {ready ? (
+                      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+                        <div
+                          className="absolute left-0 top-0 w-full bg-black/55"
+                          style={{ height: `${(rect.y / (natural?.height ?? 1)) * 100}%` }}
+                        />
+                        <div
+                          className="absolute bottom-0 w-full bg-black/55"
+                          style={{
+                            top: `${((rect.y + rect.height) / (natural?.height ?? 1)) * 100}%`,
+                          }}
+                        />
+                        <div
+                          className="absolute left-0 top-0 bg-black/55"
+                          style={{
+                            width: `${(rect.x / (natural?.width ?? 1)) * 100}%`,
+                            height: `${((rect.y + rect.height) / (natural?.height ?? 1)) * 100}%`,
+                          }}
+                        />
+                        <div
+                          className="absolute right-0 top-0 bg-black/55"
+                          style={{
+                            left: `${((rect.x + rect.width) / (natural?.width ?? 1)) * 100}%`,
+                            height: `${((rect.y + rect.height) / (natural?.height ?? 1)) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    ) : null}
+
+                    {ready ? (
+                      <div
+                        className="absolute"
+                        style={{
+                          left: `${(rect.x / (natural?.width ?? 1)) * 100}%`,
+                          top: `${(rect.y / (natural?.height ?? 1)) * 100}%`,
+                          width: `${(rect.width / (natural?.width ?? 1)) * 100}%`,
+                          height: `${(rect.height / (natural?.height ?? 1)) * 100}%`,
+                        }}
+                      >
+                        {/* The move region: a real focusable control so the selection
+                            can be nudged with the arrow keys. */}
+                        <button
+                          type="button"
+                          aria-label={`Crop selection, ${rect.width} by ${rect.height} pixels at ${rect.x}, ${rect.y}. Use the arrow keys to move it.`}
+                          onPointerDown={(event) => beginDrag(event, "move")}
+                          onPointerMove={onPointerMove}
+                          onPointerUp={endDrag}
+                          onPointerCancel={endDrag}
+                          onKeyDown={(event) => onKeyDown(event)}
+                          className="absolute inset-0 cursor-move border border-white/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+                          style={{ touchAction: "none" }}
+                        />
+
+                        {(
+                          [
+                            ["nw", "left-0 top-0 -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize"],
+                            ["n", "left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize"],
+                            ["ne", "right-0 top-0 translate-x-1/2 -translate-y-1/2 cursor-nesw-resize"],
+                            ["e", "right-0 top-1/2 translate-x-1/2 -translate-y-1/2 cursor-ew-resize"],
+                            ["se", "right-0 bottom-0 translate-x-1/2 translate-y-1/2 cursor-nwse-resize"],
+                            ["s", "left-1/2 bottom-0 -translate-x-1/2 translate-y-1/2 cursor-ns-resize"],
+                            ["sw", "left-0 bottom-0 -translate-x-1/2 translate-y-1/2 cursor-nesw-resize"],
+                            ["w", "left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize"],
+                          ] as const
+                        ).map(([handle, position]) => (
+                          <button
+                            key={handle}
+                            type="button"
+                            aria-label={`Resize from the ${HANDLE_LABEL[handle]}. Arrow keys resize, hold shift for 10 pixels.`}
+                            onPointerDown={(event) => beginDrag(event, "resize", handle)}
+                            onPointerMove={onPointerMove}
+                            onPointerUp={endDrag}
+                            onPointerCancel={endDrag}
+                            onKeyDown={(event) => onKeyDown(event, handle)}
+                            className={`absolute z-10 size-3.5 rounded-[3px] border border-black/60 bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${position}`}
+                            style={{ touchAction: "none" }}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
-              ) : null}
-            </div>
-          </div>
 
-          <figcaption className="text-xs text-[var(--text-muted)]">
-            {natural ? (
-              <>
-                Source{" "}
-                <span className="font-mono tabular-nums text-[var(--text-ink)]">
-                  {natural.width} × {natural.height}px
-                </span>{" "}
-                · selection{" "}
-                <span className="font-mono tabular-nums text-[var(--text-ink)]">
-                  {rect.width} × {rect.height}px
-                </span>{" "}
-                at {rect.x}, {rect.y} ·{" "}
-                <span className="font-mono tabular-nums text-[var(--text-ink)]">
-                  {(coverage * 100).toFixed(1)}%
-                </span>{" "}
-                of the picture. Arrow keys move the selection, or resize it when a handle has focus.
-              </>
+                <figcaption className="text-xs text-[var(--text-muted)]">
+                  {natural ? (
+                    <>
+                      Source{" "}
+                      <span className="font-mono tabular-nums text-[var(--text-ink)]">
+                        {natural.width} × {natural.height}px
+                      </span>{" "}
+                      · selection{" "}
+                      <span className="font-mono tabular-nums text-[var(--text-ink)]">
+                        {rect.width} × {rect.height}px
+                      </span>{" "}
+                      at {rect.x}, {rect.y} ·{" "}
+                      <span className="font-mono tabular-nums text-[var(--text-ink)]">
+                        {(coverage * 100).toFixed(1)}%
+                      </span>{" "}
+                      of the picture. Arrow keys move the selection, or resize it when a handle has focus.
+                    </>
+                  ) : (
+                    "Reading the image dimensions…"
+                  )}
+                </figcaption>
+                <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
+                  The browser decodes the image with its EXIF rotation already applied, so the crop matches
+                  what you see. The output carries no metadata.
+                </Notice>
+              </figure>
             ) : (
-              "Reading the image dimensions…"
+              <div className="rounded-[10px] border border-[var(--surface-line)]">
+                <ToolEmptyState
+                  title="Crop frame & comparison"
+                  description="Drop an image on the left to drag crop handles interactively and compare the cropped result here."
+                  className="py-10"
+                />
+              </div>
             )}
-          </figcaption>
-          <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
-            The browser decodes the image with its EXIF rotation already applied, so the crop matches
-            what you see. The output carries no metadata.
-          </Notice>
-        </figure>
-      ) : null}
 
-      {result?.source ? (
-        <ResultsPanel title="Cropped image" className="mt-6">
-          <div className="flex flex-col gap-4">
-            <BeforeAfter
-              beforeBlob={result.source}
-              afterBlob={result.blob}
-              beforeBytes={result.source.size}
-              afterBytes={result.blob.size}
-              beforeWidth={natural?.width}
-              beforeHeight={natural?.height}
-              afterWidth={result.width}
-              afterHeight={result.height}
-              beforeLabel="Original"
-              afterLabel="Cropped"
-            />
-            <DownloadButton
-              blob={result.blob}
-              filename={result.filename}
-              caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller than the original file`}
-            />
-          </div>
-        </ResultsPanel>
-      ) : null}
+            {result?.source ? (
+              <ResultsPanel title="Cropped image">
+                <div className="flex flex-col gap-4">
+                  <BeforeAfter
+                    beforeBlob={result.source}
+                    afterBlob={result.blob}
+                    beforeBytes={result.source.size}
+                    afterBytes={result.blob.size}
+                    beforeWidth={natural?.width}
+                    beforeHeight={natural?.height}
+                    afterWidth={result.width}
+                    afterHeight={result.height}
+                    beforeLabel="Original"
+                    afterLabel="Cropped"
+                  />
+                  <DownloadButton
+                    blob={result.blob}
+                    filename={result.filename}
+                    caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller than the original file`}
+                  />
+                </div>
+              </ResultsPanel>
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

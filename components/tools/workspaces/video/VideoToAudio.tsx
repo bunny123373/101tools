@@ -8,6 +8,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -216,30 +218,33 @@ export default function VideoToAudioWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          category="video"
-          maxBytes={SITE.limits.video}
-          emptyTitle="Drop a video to extract its audio."
-          emptyDescription="The video is never re-encoded: only the audio track is decoded and written out."
-          dropzoneHint="One file at a time, up to 500 MB. MP4, WebM and MOV with a decodable audio codec."
-          error={error}
-          stage={stage}
-          percent={percent}
-          onRetry={start}
-          renderMeta={() =>
-            analysis
-              ? `${formatDuration(analysis.duration)} · ${analysis.sampleRate} Hz · ${analysis.channels === 1 ? "mono" : `${analysis.channels}ch`}`
-              : null
-          }
-          controls={
-            <div className="flex flex-col gap-4">
-              {analysis ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="video"
+              maxBytes={SITE.limits.video}
+              emptyTitle="Drop a video to extract its audio."
+              emptyDescription="The video is never re-encoded: only the audio track is decoded and written out."
+              dropzoneHint="One file at a time, up to 500 MB. MP4, WebM and MOV with a decodable audio codec."
+              error={error}
+              stage={stage}
+              percent={percent}
+              onRetry={start}
+              renderMeta={() =>
+                analysis
+                  ? `${formatDuration(analysis.duration)} · ${analysis.sampleRate} Hz · ${analysis.channels === 1 ? "mono" : `${analysis.channels}ch`}`
+                  : null
+              }
+              controls={
+                <div className="flex flex-col gap-4">
+                  {analysis ? (
+                    <dl className="grid grid-cols-2 gap-2">
                   <Stat label="Audio length" value={formatDuration(analysis.duration)} />
                   <Stat
                     label="Sample rate"
@@ -381,66 +386,96 @@ export default function VideoToAudioWorkspace() {
           secondary={<ResetButton onClick={handleReset} />}
         />
 
-        {probing && source ? (
-          <p className="text-xs text-[var(--text-muted)]" role="status">
-            Decoding the audio track to measure its real level and length...
-          </p>
-        ) : null}
-
-        {probeError ? (
-          <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-            {probeError}
-          </Notice>
-        ) : null}
-
-        {result && source ? (
-          <ResultsPanel title="Extracted audio">
-            <SizeComparisonStats beforeBytes={source.size} afterBytes={result.blob.size} />
-            <div className="flex flex-wrap items-center gap-2">
-              <DownloadButton blob={result.blob} filename={result.filename} label="Download audio" />
-              {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
-            </div>
-            {resultUrl ? (
-              <div className="flex flex-col gap-2">
-                <AudioPreview file={result.blob} src={resultUrl} />
-                <button
-                  type="button"
-                  onClick={() => {
-                    downloadBlob(result.blob, result.filename);
-                    toast.downloadReady(result.filename, result.blob.size);
-                  }}
-                  className="self-start text-xs text-[var(--text-muted)] underline underline-offset-4 hover:text-[var(--text-ink)]"
-                >
-                  <Download className="mr-1 inline size-3" aria-hidden="true" />
-                  Save as {result.filename}
-                </button>
-                <p className="text-xs text-[var(--text-muted)]">{result.note}</p>
-              </div>
+            {probing && source ? (
+              <p className="text-xs text-[var(--text-muted)]" role="status">
+                Decoding the audio track to measure its real level and length...
+              </p>
             ) : null}
-          </ResultsPanel>
-        ) : null}
 
-        {sourceUrl && !result ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-ink)]">Source</h3>
-            <video
-              src={sourceUrl}
-              controls
-              playsInline
-              preload="metadata"
-              className="max-h-[22rem] w-full rounded-xl border border-[var(--surface-line)] bg-black object-contain"
-            />
-            <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
-          </div>
-        ) : null}
+            {probeError ? (
+              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                {probeError}
+              </Notice>
+            ) : null}
 
-        <Notice tone="info" icon={<TriangleAlert className="size-4" />}>
-          The browser decoder decides what is readable. AAC and MP3 in MP4, and Opus and Vorbis in WebM, work everywhere.
-          AC-3, DTS, TrueHD and ALAC usually do not, and you will get a clear message rather than an empty file.
-        </Notice>
+            <Notice tone="info" icon={<TriangleAlert className="size-4" />}>
+              The browser decoder decides what is readable. AAC and MP3 in MP4, and Opus and Vorbis in WebM, work everywhere.
+              AC-3, DTS, TrueHD and ALAC usually do not, and you will get a clear message rather than an empty file.
+            </Notice>
 
-        <PrivacyNote mode="local" detailed />
-      </div>
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {result && source ? (
+              <ResultsPanel title="Extracted audio">
+                <SizeComparisonStats className="lg:grid-cols-2" beforeBytes={source.size} afterBytes={result.blob.size} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <DownloadButton blob={result.blob} filename={result.filename} label="Download audio" />
+                  {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
+                </div>
+                <div className="grid gap-3">
+                  {sourceUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                        Source video
+                      </span>
+                      <video
+                        src={sourceUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="max-h-[18rem] w-full rounded-xl border border-[var(--surface-line)] bg-black object-contain"
+                      />
+                    </div>
+                  ) : null}
+                  {resultUrl ? (
+                    <div className="flex flex-col gap-2">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                        Extracted {format.toUpperCase()}
+                      </span>
+                      <AudioPreview file={result.blob} src={resultUrl} />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadBlob(result.blob, result.filename);
+                          toast.downloadReady(result.filename, result.blob.size);
+                        }}
+                        className="self-start text-xs text-[var(--text-muted)] underline underline-offset-4 hover:text-[var(--text-ink)]"
+                      >
+                        <Download className="mr-1 inline size-3" aria-hidden="true" />
+                        Save as {result.filename}
+                      </button>
+                      <p className="text-xs text-[var(--text-muted)]">{result.note}</p>
+                    </div>
+                  ) : null}
+                </div>
+              </ResultsPanel>
+            ) : sourceUrl && source ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Source video
+                </span>
+                <video
+                  src={sourceUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="max-h-[22rem] w-full rounded-xl border border-[var(--surface-line)] bg-black object-contain"
+                />
+                <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
+              </div>
+            ) : (
+              <ToolEmptyState
+                icon={<Music className="size-5" />}
+                title="Video source vs extracted audio"
+                description="Drop a video on the left to preview the clip and play or download the decoded audio track."
+              />
+            )}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

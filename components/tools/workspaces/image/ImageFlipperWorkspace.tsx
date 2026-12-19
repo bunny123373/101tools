@@ -23,6 +23,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -228,141 +230,157 @@ export default function ImageFlipperWorkspace() {
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="image"
-        maxBytes={SITE.limits.image}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel="Drop an image here to flip it"
-        dropzoneHint="One image at a time. The preview below updates as you change direction."
-        emptyTitle="Drop your files here to get started."
-        emptyDescription="Mirror an image left to right, top to bottom, or both — with a live preview before you save."
-        controls={
-          <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[13px] font-medium text-[var(--text-ink)]">Direction</span>
-              <Segmented<Direction>
-                label="Flip direction"
-                value={direction}
-                onChange={setDirection}
-                options={[
-                  { value: "horizontal", label: "Horizontal" },
-                  { value: "vertical", label: "Vertical" },
-                  { value: "both", label: "Both" },
-                ]}
-              />
-              <p className="text-xs text-[var(--text-muted)]">
-                {direction === "horizontal"
-                  ? "Mirrors left to right — the fix for a selfie shot the wrong way round."
-                  : direction === "vertical"
-                    ? "Mirrors top to bottom — for a scan that came out the wrong way up."
-                    : "Mirrors on both axes, which is the same as a 180° rotation."}
-              </p>
-            </div>
-
-            {type === "image/png" ? (
-              <Notice tone="info">
-                PNG output is lossless, so there is no quality setting — every pixel is written as it
-                is.
-              </Notice>
-            ) : (
-              <Field
-                label={`Output quality — ${quality}%`}
-                hint="Flipping re-encodes the image. 92 and above keeps the recompression effectively invisible."
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={40}
-                    max={100}
-                    step={1}
-                    value={quality}
-                    onChange={(event) => setQuality(Number(event.target.value))}
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <FileStage
+            files={files}
+            onAdd={add}
+            onRemove={remove}
+            onClear={clear}
+            category="image"
+            maxBytes={SITE.limits.image}
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+            dropzoneLabel="Drop an image here to flip it"
+            dropzoneHint="One image at a time. The preview updates as you change direction."
+            emptyTitle="Drop your files here to get started."
+            emptyDescription="Mirror an image left to right, top to bottom, or both — with a live preview before you save."
+            controls={
+              <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[13px] font-medium text-[var(--text-ink)]">Direction</span>
+                  <Segmented<Direction>
+                    label="Flip direction"
+                    value={direction}
+                    onChange={setDirection}
+                    options={[
+                      { value: "horizontal", label: "Horizontal" },
+                      { value: "vertical", label: "Vertical" },
+                      { value: "both", label: "Both" },
+                    ]}
                   />
-                )}
-              </Field>
-            )}
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {direction === "horizontal"
+                      ? "Mirrors left to right — the fix for a selfie shot the wrong way round."
+                      : direction === "vertical"
+                        ? "Mirrors top to bottom — for a scan that came out the wrong way up."
+                        : "Mirrors on both axes, which is the same as a 180° rotation."}
+                  </p>
+                </div>
 
-            <p className="text-xs text-[var(--text-muted)]">
-              Output format: {outputName}
-              {reformat
-                ? ` — this browser cannot re-encode ${sourceLabel}, so the result is written as ${outputName}.`
-                : ", the same as the source."}
-            </p>
-          </div>
-        }
-        action={
-          <ProcessButton
-            label="Flip"
-            icon={<FlipHorizontal className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={!file}
-            loading={isRunning}
+                {type === "image/png" ? (
+                  <Notice tone="info">
+                    PNG output is lossless, so there is no quality setting — every pixel is written as it
+                    is.
+                  </Notice>
+                ) : (
+                  <Field
+                    label={`Output quality — ${quality}%`}
+                    hint="Flipping re-encodes the image. 92 and above keeps the recompression effectively invisible."
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={40}
+                        max={100}
+                        step={1}
+                        value={quality}
+                        onChange={(event) => setQuality(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
+                )}
+
+                <p className="text-xs text-[var(--text-muted)]">
+                  Output format: {outputName}
+                  {reformat
+                    ? ` — this browser cannot re-encode ${sourceLabel}, so the result is written as ${outputName}.`
+                    : ", the same as the source."}
+                </p>
+              </div>
+            }
+            action={
+              <ProcessButton
+                label="Flip"
+                icon={<FlipHorizontal className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={!file}
+                loading={isRunning}
+              />
+            }
+            secondary={<ResetButton onClick={resetAll} />}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
-      />
+        right={
+          <>
+            {file ? (
+              <figure className="flex flex-col gap-2">
+                <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
+                  <canvas
+                    ref={canvasRef}
+                    role="img"
+                    aria-label={`Live preview of ${file.name} flipped ${
+                      direction === "both" ? "horizontally and vertically" : direction
+                    }`}
+                    className="max-h-72 max-w-full"
+                  />
+                </div>
+                <figcaption className="text-xs text-[var(--text-muted)]">
+                  Live preview, drawn with the same transform the export uses — at preview size rather
+                  than full resolution.
+                </figcaption>
+                {previewError ? (
+                  <Notice tone="warning">{previewError}</Notice>
+                ) : null}
+              </figure>
+            ) : (
+              <div className="rounded-[10px] border border-[var(--surface-line)]">
+                <ToolEmptyState
+                  title="Mirror preview & comparison"
+                  description="Drop an image on the left to inspect the flipped preview live and compare before vs after pixels."
+                  className="py-10"
+                />
+              </div>
+            )}
 
-      {file ? (
-        <figure className="mt-5 flex flex-col gap-2">
-          <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
-            <canvas
-              ref={canvasRef}
-              role="img"
-              aria-label={`Live preview of ${file.name} flipped ${
-                direction === "both" ? "horizontally and vertically" : direction
-              }`}
-              className="max-h-72 max-w-full"
-            />
-          </div>
-          <figcaption className="text-xs text-[var(--text-muted)]">
-            Live preview, drawn with the same transform the export uses — at preview size rather
-            than full resolution.
-          </figcaption>
-          {previewError ? (
-            <Notice tone="warning">{previewError}</Notice>
-          ) : null}
-        </figure>
-      ) : null}
-
-      {result?.source ? (
-        <ResultsPanel title="Flipped image" className="mt-6">
-          <div className="flex flex-col gap-4">
-            <BeforeAfter
-              beforeBlob={result.source}
-              afterBlob={result.blob}
-              beforeBytes={result.source.size}
-              afterBytes={result.blob.size}
-              afterWidth={result.width}
-              afterHeight={result.height}
-              beforeLabel="Original"
-              afterLabel="Flipped"
-            />
-            {grew ? (
-              <Notice tone="warning">
-                The flipped file is {formatBytes(result.blob.size - result.source.size)} larger than
-                the source. That is a real difference in re-encoding, not a bug — lower the quality
-                if size matters more than the last few percent of fidelity.
-              </Notice>
+            {result?.source ? (
+              <ResultsPanel title="Flipped image">
+                <div className="flex flex-col gap-4">
+                  <BeforeAfter
+                    beforeBlob={result.source}
+                    afterBlob={result.blob}
+                    beforeBytes={result.source.size}
+                    afterBytes={result.blob.size}
+                    afterWidth={result.width}
+                    afterHeight={result.height}
+                    beforeLabel="Original"
+                    afterLabel="Flipped"
+                  />
+                  {grew ? (
+                    <Notice tone="warning">
+                      The flipped file is {formatBytes(result.blob.size - result.source.size)} larger than
+                      the source. That is a real difference in re-encoding, not a bug — lower the quality
+                      if size matters more than the last few percent of fidelity.
+                    </Notice>
+                  ) : null}
+                  <DownloadButton
+                    blob={result.blob}
+                    filename={result.filename}
+                    caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
+                  />
+                </div>
+              </ResultsPanel>
             ) : null}
-            <DownloadButton
-              blob={result.blob}
-              filename={result.filename}
-              caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
-            />
-          </div>
-        </ResultsPanel>
-      ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

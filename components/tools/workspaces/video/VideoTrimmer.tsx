@@ -8,6 +8,7 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -303,27 +304,30 @@ export default function VideoTrimmerWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          category="video"
-          maxBytes={SITE.limits.video}
-          emptyTitle="Drop a video to trim it."
-          emptyDescription="MP4, WebM or MOV, up to 500 MB. The original file is never modified."
-          dropzoneHint="One video at a time, up to 500 MB. Exporting the segment records in real time."
-          error={error}
-          stage={stage}
-          percent={percent}
-          onRetry={startExport}
-          renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
-          controls={
-            <div className="flex flex-col gap-4">
-              {meta && duration > 0 ? (
-                <>
-                  <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="video"
+              maxBytes={SITE.limits.video}
+              emptyTitle="Drop a video to trim it."
+              emptyDescription="MP4, WebM or MOV, up to 500 MB. The original file is never modified."
+              dropzoneHint="One video at a time, up to 500 MB. Exporting the segment records in real time."
+              error={error}
+              stage={stage}
+              percent={percent}
+              onRetry={startExport}
+              renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
+              controls={
+                <div className="flex flex-col gap-4">
+                  {meta && duration > 0 ? (
+                    <>
+                      <dl className="grid grid-cols-2 gap-2">
                     <Stat label="Source length" value={formatDuration(duration)} />
                     <Stat label="Selection" value={formatDuration(span)} hint={`${span.toFixed(2)} seconds`} tone="brand" />
                     <Stat label="Kept" value={`${duration > 0 ? Math.round((span / duration) * 100) : 0}%`} />
@@ -447,104 +451,123 @@ export default function VideoTrimmerWorkspace() {
           secondary={<ResetButton onClick={handleReset} />}
         />
 
-        {isRunning && tick ? (
-          <RecordingBar
-            elapsed={tick.mediaTime}
-            remaining={tick.remaining}
-            onCancel={() => {
-              setCancelled(true);
-              recorderRef.current?.cancel("Recording cancelled.");
-            }}
-          />
-        ) : null}
+            {isRunning && tick ? (
+              <RecordingBar
+                elapsed={tick.mediaTime}
+                remaining={tick.remaining}
+                onCancel={() => {
+                  setCancelled(true);
+                  recorderRef.current?.cancel("Recording cancelled.");
+                }}
+              />
+            ) : null}
 
-        {cancelled && !isRunning ? (
-          <Notice tone="info" icon={<Info className="size-4" />}>
-            Recording cancelled, so nothing was exported.
-          </Notice>
-        ) : null}
-
-        {probeError ? (
-          <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-            {probeError}
-          </Notice>
-        ) : null}
-
-        {sourceUrl && meta && duration > 0 ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-ink)]">Preview the selection</h3>
-            <video
-              ref={playerRef}
-              src={sourceUrl}
-              playsInline
-              preload="auto"
-              controls={false}
-              onTimeUpdate={onPreviewTimeUpdate}
-              onPlay={() => setPlaying(true)}
-              onPause={() => setPlaying(false)}
-              className="max-h-[24rem] w-full rounded-xl border border-[var(--surface-line)] bg-black object-contain"
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="secondary" onClick={togglePreview}>
-                {playing ? "Pause preview" : `Play the ${formatDuration(span)} selection`}
-              </Button>
-              <span className="text-xs text-[var(--text-muted)]">
-                The preview loops the selection only. {formatDuration(start)} to {formatDuration(end)}.
-              </span>
-            </div>
-          </div>
-        ) : null}
-
-        {result && source ? (
-          <ResultsPanel title="Trimmed video">
-            <SizeComparisonStats
-              beforeBytes={source.size}
-              afterBytes={result.blob.size}
-              beforeWidth={meta?.width}
-              beforeHeight={meta?.height}
-              afterWidth={result.width}
-              afterHeight={result.height}
-            />
-            {noAudio ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                The browser did not release an audio track, so the export is silent.
+            {cancelled && !isRunning ? (
+              <Notice tone="info" icon={<Info className="size-4" />}>
+                Recording cancelled, so nothing was exported.
               </Notice>
             ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <DownloadButton blob={result.blob} filename={result.filename} label="Download segment" />
-              {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
-            </div>
-            {resultUrl ? (
-              <div className="flex flex-col gap-1.5">
-                <VideoPreview file={result.blob} src={resultUrl} controls />
-                <p className="truncate text-xs text-[var(--text-muted)]">
-                  {result.filename} &middot; {result.note}
-                </p>
+
+            {probeError ? (
+              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                {probeError}
+              </Notice>
+            ) : null}
+
+            <Notice tone="info" icon={<Info className="size-4" />}>
+              The cut lands on the nearest real frame boundary, so the segment is at most one frame longer than you asked for
+              (about 33 ms at 30 fps). Nothing is written back to your original file.
+            </Notice>
+
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {source && !meta && !probeError ? (
+              <ToolEmptyState
+                title="Reading the video..."
+                description="Decoding dimensions, duration and thumbnail frames."
+              />
+            ) : null}
+
+            {probing && meta ? (
+              <p className="text-xs text-[var(--text-muted)]" role="status">
+                Building the thumbnail strip from real decoded frames...
+              </p>
+            ) : null}
+
+            {sourceUrl && meta && duration > 0 ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Preview the selection
+                </span>
+                <video
+                  ref={playerRef}
+                  src={sourceUrl}
+                  playsInline
+                  preload="auto"
+                  controls={false}
+                  onTimeUpdate={onPreviewTimeUpdate}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => setPlaying(false)}
+                  className="max-h-[24rem] w-full rounded-xl border border-[var(--surface-line)] bg-black object-contain"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={togglePreview}>
+                    {playing ? "Pause preview" : `Play the ${formatDuration(span)} selection`}
+                  </Button>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    Loops {formatDuration(start)} to {formatDuration(end)}.
+                  </span>
+                </div>
               </div>
             ) : null}
-          </ResultsPanel>
-        ) : null}
 
-        {source && !meta && !probeError ? (
-          <ToolEmptyState
-            title="Reading the video..."
-            description="Decoding dimensions, duration and thumbnail frames."
-          />
-        ) : null}
+            {result && source ? (
+              <ResultsPanel title="Trimmed video">
+                <SizeComparisonStats
+                  className="lg:grid-cols-2"
+                  beforeBytes={source.size}
+                  afterBytes={result.blob.size}
+                  beforeWidth={meta?.width}
+                  beforeHeight={meta?.height}
+                  afterWidth={result.width}
+                  afterHeight={result.height}
+                />
+                {noAudio ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    The browser did not release an audio track, so the export is silent.
+                  </Notice>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <DownloadButton blob={result.blob} filename={result.filename} label="Download segment" />
+                  {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
+                </div>
+                {resultUrl ? (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                      Trimmed output
+                    </span>
+                    <VideoPreview file={result.blob} src={resultUrl} controls />
+                    <p className="truncate text-xs text-[var(--text-muted)]">
+                      {result.filename} &middot; {result.note}
+                    </p>
+                  </div>
+                ) : null}
+              </ResultsPanel>
+            ) : null}
 
-        {probing && meta ? (
-          <p className="text-xs text-[var(--text-muted)]" role="status">
-            Building the thumbnail strip from real decoded frames...
-          </p>
-        ) : null}
-
-        <Notice tone="info" icon={<Info className="size-4" />}>
-          The cut lands on the nearest real frame boundary, so the segment is at most one frame longer than you asked for
-          (about 33 ms at 30 fps). Nothing is written back to your original file.
-        </Notice>
-
-        <PrivacyNote mode="local" detailed />
-      </div>
+            {!source && !result ? (
+              <ToolEmptyState
+                icon={<Scissors className="size-5" />}
+                title="Selection preview vs trimmed clip"
+                description="Drop a video on the left to loop your In and Out points and compare the trimmed export here."
+              />
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

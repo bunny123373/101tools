@@ -8,6 +8,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -183,6 +185,8 @@ export default function WavConverterWorkspace() {
     options,
   });
 
+  const source = files[0] ?? null;
+  const sourceUrl = useObjectUrl(source);
   const primary = results[0] ?? null;
   const primaryUrl = useObjectUrl(primary?.blob ?? null);
   const outputBytes = results.reduce((sum, item) => sum + item.blob.size, 0);
@@ -223,149 +227,188 @@ export default function WavConverterWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          onReorder={move}
-          category="audio"
-          multiple
-          maxFiles={MAX_FILES}
-          maxBytes={SITE.limits.audio}
-          reorderable
-          emptyTitle="Drop audio files to convert to WAV."
-          emptyDescription="Uncompressed PCM with a correct RIFF header. Up to 20 files at once."
-          dropzoneHint={`Up to ${MAX_FILES} files, ${Math.round(SITE.limits.audio / 1024 / 1024)} MB each.`}
-          error={error}
-          stage={stage}
-          percent={percent}
-          done={done}
-          total={total}
-          onRetry={start}
-          renderMeta={(file) => {
-            const track = tracks.find((item) => item.name === file.name);
-            if (!track) return null;
-            if (!track.ok) return <span className="text-brand-500">cannot decode</span>;
-            return `${formatDuration(track.duration)} · ${track.sampleRate} Hz · ${track.channels === 1 ? "mono" : `${track.channels}ch`}`;
-          }}
-          controls={
-            <div className="flex flex-col gap-4">
-              {tracks.length > 0 ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Stat label="Files" value={String(ready.length)} hint={`${unreadable.length} cannot be decoded`} />
-                  <Stat label="Total length" value={formatDuration(totalDuration)} />
-                  <Stat label="Input size" value={formatBytes(totalBytes)} />
-                  <Stat
-                    label="Exact output size"
-                    value={formatBytes(estimate)}
-                    hint="frames x block align + header"
-                    tone="brand"
-                  />
-                </dl>
-              ) : null}
+      <WorkspaceColumns
+        stickyRight={results.length === 0}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              onReorder={move}
+              category="audio"
+              multiple
+              maxFiles={MAX_FILES}
+              maxBytes={SITE.limits.audio}
+              reorderable
+              emptyTitle="Drop audio files to convert to WAV."
+              emptyDescription="Uncompressed PCM with a correct RIFF header. Up to 20 files at once."
+              dropzoneHint={`Up to ${MAX_FILES} files, ${Math.round(SITE.limits.audio / 1024 / 1024)} MB each.`}
+              error={error}
+              stage={stage}
+              percent={percent}
+              done={done}
+              total={total}
+              onRetry={start}
+              renderMeta={(file) => {
+                const track = tracks.find((item) => item.name === file.name);
+                if (!track) return null;
+                if (!track.ok) return <span className="text-brand-500">cannot decode</span>;
+                return `${formatDuration(track.duration)} · ${track.sampleRate} Hz · ${track.channels === 1 ? "mono" : `${track.channels}ch`}`;
+              }}
+              controls={
+                <div className="flex flex-col gap-4">
+                  {tracks.length > 0 ? (
+                    <dl className="grid grid-cols-2 gap-2">
+                      <Stat label="Files" value={String(ready.length)} hint={`${unreadable.length} cannot be decoded`} />
+                      <Stat label="Total length" value={formatDuration(totalDuration)} />
+                      <Stat label="Input size" value={formatBytes(totalBytes)} />
+                      <Stat
+                        label="Exact output size"
+                        value={formatBytes(estimate)}
+                        hint="frames x block align + header"
+                        tone="brand"
+                      />
+                    </dl>
+                  ) : null}
 
-              <Field label="Bit depth" hint="24-bit is the working standard in audio editors; 32-bit is archival.">
-                {({ id }) => (
-                  <Select id={id} value={String(bitDepth)} onChange={(event) => setBitDepth(Number(event.target.value) as WavBitDepth)}>
-                    {DEPTHS.map((depth) => (
-                      <option key={depth} value={depth}>
-                        {depth}-bit PCM
-                        {depth === 16 ? " (CD standard)" : depth === 24 ? " (editing standard)" : " (archival)"}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
+                  <Field label="Bit depth" hint="24-bit is the working standard in audio editors; 32-bit is archival.">
+                    {({ id }) => (
+                      <Select id={id} value={String(bitDepth)} onChange={(event) => setBitDepth(Number(event.target.value) as WavBitDepth)}>
+                        {DEPTHS.map((depth) => (
+                          <option key={depth} value={depth}>
+                            {depth}-bit PCM
+                            {depth === 16 ? " (CD standard)" : depth === 24 ? " (editing standard)" : " (archival)"}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
 
-              <Field label="Sample rate" hint={RATE_NOTES[sampleRate]} error={null}>
-                {({ id }) => (
-                  <Select id={id} value={String(sampleRate)} onChange={(event) => setSampleRate(Number(event.target.value))}>
-                    {SAMPLE_RATES.map((rate) => (
-                      <option key={rate} value={rate}>
-                        {rate.toLocaleString()} Hz
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
+                  <Field label="Sample rate" hint={RATE_NOTES[sampleRate]} error={null}>
+                    {({ id }) => (
+                      <Select id={id} value={String(sampleRate)} onChange={(event) => setSampleRate(Number(event.target.value))}>
+                        {SAMPLE_RATES.map((rate) => (
+                          <option key={rate} value={rate}>
+                            {rate.toLocaleString()} Hz
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
 
-              <Field label="Channels" hint="Surround is averaged down to stereo; mono sums the pair.">
-                {() => (
-                  <Segmented
-                    label="Channels"
-                    value={mono ? "mono" : "stereo"}
-                    onChange={(value) => setMono(value === "mono")}
-                    options={[
-                      { value: "stereo", label: "Stereo" },
-                      { value: "mono", label: "Mono" },
-                    ]}
-                  />
-                )}
-              </Field>
+                  <Field label="Channels" hint="Surround is averaged down to stereo; mono sums the pair.">
+                    {() => (
+                      <Segmented
+                        label="Channels"
+                        value={mono ? "mono" : "stereo"}
+                        onChange={(value) => setMono(value === "mono")}
+                        options={[
+                          { value: "stereo", label: "Stereo" },
+                          { value: "mono", label: "Mono" },
+                        ]}
+                      />
+                    )}
+                  </Field>
 
-              {unreadable.length > 0 ? (
-                <Notice tone="warning" icon={<Info className="size-4" />}>
-                  {unreadable.length} of your files could not be decoded by this browser and will fail the job.
-                </Notice>
-              ) : null}
+                  {unreadable.length > 0 ? (
+                    <Notice tone="warning" icon={<Info className="size-4" />}>
+                      {unreadable.length} of your files could not be decoded by this browser and will fail the job.
+                    </Notice>
+                  ) : null}
 
-              {estimate > totalBytes && totalBytes > 0 ? (
-                <Notice tone="info" icon={<Info className="size-4" />}>
-                  WAV is uncompressed, so the output is {formatBytes(estimate)} against {formatBytes(totalBytes)} of input.
-                  That is the honest arithmetic, not a bug.
-                </Notice>
-              ) : null}
-            </div>
-          }
-          action={
-            <ProcessButton
-              onClick={start}
-              disabled={files.length === 0 || ready.length === 0 || isRunning}
-              loading={isRunning}
-              label="Convert to WAV"
-              icon={<FileAudio className="size-4" aria-hidden="true" />}
-            />
-          }
-          secondary={<ResetButton onClick={handleReset} />}
-        />
-
-        {results.length > 0 ? (
-          <ResultsPanel title={results.length === 1 ? "WAV ready" : `${results.length} WAV files ready`}>
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Stat label="Files" value={String(results.length)} tone="brand" />
-              <Stat label="Output size" value={formatBytes(outputBytes)} />
-              <Stat label="Bit depth" value={`${bitDepth}-bit`} />
-              <Stat label="Sample rate" value={`${sampleRate.toLocaleString()} Hz`} hint="resampled where needed" />
-            </dl>
-
-            {results.length === 1 && primary && primaryUrl ? (
-              <div className="flex flex-col gap-2">
-                <AudioPreview file={primary.blob} src={primaryUrl} />
-                <div className="flex flex-wrap items-center gap-2">
-                  <DownloadButton blob={primary.blob} filename={primary.filename} label="Download WAV" />
-                  <OpenButton blob={primary.blob} filename={primary.filename} />
+                  {estimate > totalBytes && totalBytes > 0 ? (
+                    <Notice tone="info" icon={<Info className="size-4" />}>
+                      WAV is uncompressed, so the output is {formatBytes(estimate)} against {formatBytes(totalBytes)} of input.
+                      That is the honest arithmetic, not a bug.
+                    </Notice>
+                  ) : null}
                 </div>
-                <p className="text-xs text-[var(--text-muted)]">{primary.note}</p>
+              }
+              action={
+                <ProcessButton
+                  onClick={start}
+                  disabled={files.length === 0 || ready.length === 0 || isRunning}
+                  loading={isRunning}
+                  label="Convert to WAV"
+                  icon={<FileAudio className="size-4" aria-hidden="true" />}
+                />
+              }
+              secondary={<ResetButton onClick={handleReset} />}
+            />
+
+            <Notice tone="info" icon={<Info className="size-4" />}>
+              24- and 32-bit output include a fact chunk declaring the sample-frame count, which is what makes them formally
+              valid RIFF/WAVE. 16-bit is plain PCM and needs nothing extra. No float extensions are written.
+            </Notice>
+
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {results.length > 0 ? (
+              <ResultsPanel title={results.length === 1 ? "WAV ready" : `${results.length} WAV files ready`}>
+                <dl className="grid grid-cols-2 gap-2">
+                  <Stat label="Files" value={String(results.length)} tone="brand" />
+                  <Stat label="Output size" value={formatBytes(outputBytes)} />
+                  <Stat label="Bit depth" value={`${bitDepth}-bit`} />
+                  <Stat label="Sample rate" value={`${sampleRate.toLocaleString()} Hz`} hint="resampled where needed" />
+                </dl>
+
+                {results.length === 1 && primary && primaryUrl ? (
+                  <div className="flex flex-col gap-3">
+                    <div className="grid gap-3">
+                      {source && sourceUrl ? (
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                            Original
+                          </span>
+                          <AudioPreview file={source} src={sourceUrl} />
+                        </div>
+                      ) : null}
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                          WAV output
+                        </span>
+                        <AudioPreview file={primary.blob} src={primaryUrl} />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <DownloadButton blob={primary.blob} filename={primary.filename} label="Download WAV" />
+                      <OpenButton blob={primary.blob} filename={primary.filename} />
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)]">{primary.note}</p>
+                  </div>
+                ) : results.length > 1 ? (
+                  <DownloadGroup
+                    items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
+                    zipName="wav-converted.zip"
+                    originalTotalBytes={totalBytes}
+                  />
+                ) : null}
+              </ResultsPanel>
+            ) : source && sourceUrl ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Original
+                </span>
+                <AudioPreview file={source} src={sourceUrl} />
+                <p className="text-xs text-[var(--text-muted)]">
+                  Run Convert to WAV on the left to compare the original track against the WAV output here.
+                </p>
               </div>
-            ) : results.length > 1 ? (
-              <DownloadGroup
-                items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
-                zipName="wav-converted.zip"
-                originalTotalBytes={totalBytes}
+            ) : (
+              <ToolEmptyState
+                icon={<FileAudio className="size-5" />}
+                title="Original vs WAV output"
+                description="Drop audio files on the left to preview the source track and compare against the uncompressed WAV output."
               />
-            ) : null}
-          </ResultsPanel>
-        ) : null}
-
-        <Notice tone="info" icon={<Info className="size-4" />}>
-          24- and 32-bit output include a fact chunk declaring the sample-frame count, which is what makes them formally
-          valid RIFF/WAVE. 16-bit is plain PCM and needs nothing extra. No float extensions are written.
-        </Notice>
-
-        <PrivacyNote mode="local" detailed />
-      </div>
+            )}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

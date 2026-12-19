@@ -24,6 +24,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformFn,
   type TransformResult,
@@ -245,163 +247,179 @@ export default function ImageGrayscaleWorkspace() {
 
   return (
     <ToolShell>
-      <FileStage
-        files={files}
-        onAdd={add}
-        onRemove={remove}
-        onClear={clear}
-        category="image"
-        maxBytes={SITE.limits.image}
-        stage={stage}
-        percent={percent}
-        done={done}
-        total={total}
-        caption={caption}
-        error={error}
-        onRetry={start}
-        dropzoneLabel="Drop an image here to desaturate it"
-        dropzoneHint="One image at a time. Dimensions are unchanged — every pixel is blended toward its own grey value."
-        emptyTitle="Drop your files here to get started."
-        emptyDescription="Not just a black and white switch: a real 0–100% strength control, with a live preview."
-        controls={
-          <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-            <Field
-              label={`Grayscale strength — ${amount}%`}
-              hint="0% leaves the image untouched. 100% is fully monochrome. In between you get a desaturated look that keeps a hint of colour."
-            >
-              {({ id, describedBy }) => (
-                <Slider
-                  id={id}
-                  aria-describedby={describedBy}
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={amount}
-                  onChange={(event) => setAmount(Number(event.target.value))}
-                />
-              )}
-            </Field>
-
-            {type === "image/png" ? (
-              <Notice tone="info">
-                PNG output is lossless, so there is no quality setting — every pixel is written as it
-                is.
-              </Notice>
-            ) : (
-              <Field
-                label={`Output quality — ${quality}%`}
-                hint="Expect little size change: JPEG and WebP encoders do not save much by dropping chroma."
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={40}
-                    max={100}
-                    step={1}
-                    value={quality}
-                    onChange={(event) => setQuality(Number(event.target.value))}
-                  />
-                )}
-              </Field>
-            )}
-
-            {type === "image/jpeg" ? (
-              <Field
-                label="Background for transparent areas"
-                hint="JPEG has no alpha channel, so transparent pixels are filled with this colour."
-              >
-                {({ id, describedBy }) => (
-                  <div className="flex items-center gap-2">
-                    <input
+      <WorkspaceColumns
+        stickyRight={!result?.source}
+        left={
+          <FileStage
+            files={files}
+            onAdd={add}
+            onRemove={remove}
+            onClear={clear}
+            category="image"
+            maxBytes={SITE.limits.image}
+            stage={stage}
+            percent={percent}
+            done={done}
+            total={total}
+            caption={caption}
+            error={error}
+            onRetry={start}
+            dropzoneLabel="Drop an image here to desaturate it"
+            dropzoneHint="One image at a time. Dimensions are unchanged — every pixel is blended toward its own grey value."
+            emptyTitle="Drop your files here to get started."
+            emptyDescription="Not just a black and white switch: a real 0–100% strength control, with a live preview."
+            controls={
+              <div className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                <Field
+                  label={`Grayscale strength — ${amount}%`}
+                  hint="0% leaves the image untouched. 100% is fully monochrome. In between you get a desaturated look that keeps a hint of colour."
+                >
+                  {({ id, describedBy }) => (
+                    <Slider
                       id={id}
-                      type="color"
                       aria-describedby={describedBy}
-                      value={background}
-                      onChange={(event) => setBackground(event.target.value)}
-                      className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={amount}
+                      onChange={(event) => setAmount(Number(event.target.value))}
                     />
-                    <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
-                      {background}
-                    </span>
-                  </div>
+                  )}
+                </Field>
+
+                {type === "image/png" ? (
+                  <Notice tone="info">
+                    PNG output is lossless, so there is no quality setting — every pixel is written as it
+                    is.
+                  </Notice>
+                ) : (
+                  <Field
+                    label={`Output quality — ${quality}%`}
+                    hint="Expect little size change: JPEG and WebP encoders do not save much by dropping chroma."
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={40}
+                        max={100}
+                        step={1}
+                        value={quality}
+                        onChange={(event) => setQuality(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
                 )}
-              </Field>
-            ) : null}
 
-            <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
-              {filterSupported
-                ? "This browser implements canvas filters, so the conversion uses grayscale(N%) directly — fast and exact."
-                : "This browser has no canvas filter support, so each pixel is blended toward its Rec. 601 luma value instead. Same result, slower — which is why you are not getting a fake effect with a different look."}
-            </Notice>
+                {type === "image/jpeg" ? (
+                  <Field
+                    label="Background for transparent areas"
+                    hint="JPEG has no alpha channel, so transparent pixels are filled with this colour."
+                  >
+                    {({ id, describedBy }) => (
+                      <div className="flex items-center gap-2">
+                        <input
+                          id={id}
+                          type="color"
+                          aria-describedby={describedBy}
+                          value={background}
+                          onChange={(event) => setBackground(event.target.value)}
+                          className="h-10 w-16 cursor-pointer rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
+                        />
+                        <span className="font-mono text-xs uppercase text-[var(--text-muted)]">
+                          {background}
+                        </span>
+                      </div>
+                    )}
+                  </Field>
+                ) : null}
 
-            {previewError ? <Notice tone="warning">{previewError}</Notice> : null}
+                <Notice tone="info" icon={<Info className="size-4" aria-hidden="true" />}>
+                  {filterSupported
+                    ? "This browser implements canvas filters, so the conversion uses grayscale(N%) directly — fast and exact."
+                    : "This browser has no canvas filter support, so each pixel is blended toward its Rec. 601 luma value instead. Same result, slower — which is why you are not getting a fake effect with a different look."}
+                </Notice>
 
-            <p className="text-xs text-[var(--text-muted)]">
-              Output format: {outputName}
-              {reformat
-                ? ` — this browser cannot re-encode ${sourceLabel}, so the result is written as ${outputName}.`
-                : ", the same as the source."}
-            </p>
-          </div>
-        }
-        action={
-          <ProcessButton
-            label="Convert to grayscale"
-            icon={<Contrast className="size-4" aria-hidden="true" />}
-            onClick={start}
-            disabled={!file}
-            loading={isRunning}
+                {previewError ? <Notice tone="warning">{previewError}</Notice> : null}
+
+                <p className="text-xs text-[var(--text-muted)]">
+                  Output format: {outputName}
+                  {reformat
+                    ? ` — this browser cannot re-encode ${sourceLabel}, so the result is written as ${outputName}.`
+                    : ", the same as the source."}
+                </p>
+              </div>
+            }
+            action={
+              <ProcessButton
+                label="Convert to grayscale"
+                icon={<Contrast className="size-4" aria-hidden="true" />}
+                onClick={start}
+                disabled={!file}
+                loading={isRunning}
+              />
+            }
+            secondary={<ResetButton onClick={resetAll} />}
           />
         }
-        secondary={<ResetButton onClick={resetAll} />}
-      />
-
-      {file ? (
-        <figure className="mt-5 flex flex-col gap-2">
-          <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
-            <canvas
-              ref={canvasRef}
-              role="img"
-              aria-label={`Live preview of ${file.name} at ${amount} percent grayscale`}
-              className="max-h-72 max-w-full"
-            />
-          </div>
-          <figcaption className="text-xs text-[var(--text-muted)]">
-            Live preview at preview size. Grey value is 0.299·R + 0.587·G + 0.114·B, the same
-            weighting the CSS filter uses.
-          </figcaption>
-        </figure>
-      ) : null}
-
-      {result?.source ? (
-        <ResultsPanel title="Grayscale image" className="mt-6">
-          <div className="flex flex-col gap-4">
-            <BeforeAfter
-              beforeBlob={result.source}
-              afterBlob={result.blob}
-              beforeBytes={result.source.size}
-              afterBytes={result.blob.size}
-              afterWidth={result.width}
-              afterHeight={result.height}
-              beforeLabel="Original"
-              afterLabel={`${amount}% gray`}
-            />
-            {grew ? (
-              <Notice tone="warning">
-                The grayscale file is {formatBytes(result.blob.size - result.source.size)} larger
-                than the source. Dropping colour barely changes a lossy file&rsquo;s size — use the Image
-                Compressor if you need it smaller.
-              </Notice>
+        right={
+          <>
+            {file ? (
+              <figure className="flex flex-col gap-2">
+                <div className="checkerboard flex min-h-32 items-center justify-center overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3">
+                  <canvas
+                    ref={canvasRef}
+                    role="img"
+                    aria-label={`Live preview of ${file.name} at ${amount} percent grayscale`}
+                    className="max-h-72 max-w-full"
+                  />
+                </div>
+                <figcaption className="text-xs text-[var(--text-muted)]">
+                  Live preview at preview size. Grey value is 0.299·R + 0.587·G + 0.114·B, the same
+                  weighting the CSS filter uses.
+                </figcaption>
+              </figure>
             ) : null}
-            <DownloadButton
-              blob={result.blob}
-              filename={result.filename}
-              caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
-            />
-          </div>
-        </ResultsPanel>
-      ) : null}
+
+            {result?.source ? (
+              <ResultsPanel title="Grayscale image">
+                <div className="flex flex-col gap-4">
+                  <BeforeAfter
+                    beforeBlob={result.source}
+                    afterBlob={result.blob}
+                    beforeBytes={result.source.size}
+                    afterBytes={result.blob.size}
+                    afterWidth={result.width}
+                    afterHeight={result.height}
+                    beforeLabel="Original"
+                    afterLabel={`${amount}% gray`}
+                  />
+                  {grew ? (
+                    <Notice tone="warning">
+                      The grayscale file is {formatBytes(result.blob.size - result.source.size)} larger
+                      than the source. Dropping colour barely changes a lossy file&rsquo;s size — use the Image
+                      Compressor if you need it smaller.
+                    </Notice>
+                  ) : null}
+                  <DownloadButton
+                    blob={result.blob}
+                    filename={result.filename}
+                    caption={`${result.width} × ${result.height}px · ${formatBytes(result.blob.size)} · ${percentSaved(result.source.size, result.blob.size).toFixed(1)}% smaller`}
+                  />
+                </div>
+              </ResultsPanel>
+            ) : null}
+
+            {!file && !result?.source ? (
+              <ToolEmptyState
+                icon={<Contrast className="size-5" />}
+                title="Live monochrome preview"
+                description="Drop an image on the left to preview the grayscale strength in real time and compare before and after export."
+              />
+            ) : null}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

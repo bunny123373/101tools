@@ -8,6 +8,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -243,231 +245,259 @@ export default function VideoCompressorWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          category="video"
-          maxBytes={SITE.limits.video}
-          emptyTitle="Drop a video to compress it."
-          emptyDescription="MP4, WebM or MOV, up to 500 MB. The file never leaves your device."
-          dropzoneHint="One video at a time, up to 500 MB. Re-encoding happens in real time, so keep this tab visible while it runs."
-          error={error}
-          stage={stage}
-          percent={percent}
-          onRetry={start}
-          renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
-          controls={
-            <div className="flex flex-col gap-4">
-              {meta ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Stat label="Dimensions" value={`${meta.width} x ${meta.height}`} hint="decoded from the container" />
-                  <Stat label="Duration" value={formatDuration(meta.duration)} hint="read from the container" />
-                  <Stat label="File size" value={formatBytes(files[0]?.size ?? 0)} hint="as uploaded" />
-                  <Stat
-                    label="Output estimate"
-                    value={formatBytes(estimate)}
-                    hint={`${outWidth} x ${outHeight} at ${effectiveKbps} kbps`}
-                    tone={willGrow ? "default" : "success"}
-                  />
-                </dl>
-              ) : null}
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="video"
+              maxBytes={SITE.limits.video}
+              emptyTitle="Drop a video to compress it."
+              emptyDescription="MP4, WebM or MOV, up to 500 MB. The file never leaves your device."
+              dropzoneHint="One video at a time, up to 500 MB. Re-encoding happens in real time, so keep this tab visible while it runs."
+              error={error}
+              stage={stage}
+              percent={percent}
+              onRetry={start}
+              renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
+              controls={
+                <div className="flex flex-col gap-4">
+                  {meta ? (
+                    <dl className="grid grid-cols-2 gap-2">
+                      <Stat label="Dimensions" value={`${meta.width} x ${meta.height}`} hint="decoded from the container" />
+                      <Stat label="Duration" value={formatDuration(meta.duration)} hint="read from the container" />
+                      <Stat label="File size" value={formatBytes(files[0]?.size ?? 0)} hint="as uploaded" />
+                      <Stat
+                        label="Output estimate"
+                        value={formatBytes(estimate)}
+                        hint={`${outWidth} x ${outHeight} at ${effectiveKbps} kbps`}
+                        tone={willGrow ? "default" : "success"}
+                      />
+                    </dl>
+                  ) : null}
 
-              {willGrow ? (
-                <Notice tone="warning" icon={<TriangleAlert className="size-4" />} title="This will not shrink the file.">
-                  At {effectiveKbps} kbps the estimate is {formatBytes(estimate)}, which is larger than the{" "}
-                  {formatBytes(files[0]?.size ?? 0)} input. Drop the resolution or the bitrate if you want a smaller file.
-                </Notice>
-              ) : null}
+                  {willGrow ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" />} title="This will not shrink the file.">
+                      At {effectiveKbps} kbps the estimate is {formatBytes(estimate)}, which is larger than the{" "}
+                      {formatBytes(files[0]?.size ?? 0)} input. Drop the resolution or the bitrate if you want a smaller file.
+                    </Notice>
+                  ) : null}
 
-              <Field
-                label="Output format"
-                hint="Availability comes from this browser's MediaRecorder, checked when the page loaded."
-              >
-                {({ id, describedBy }) => (
-                  <div className="flex flex-col gap-2">
-                    <Select
-                      id={id}
-                      aria-describedby={describedBy}
-                      value={formatId}
-                      onChange={(event) => setFormatId(event.target.value)}
-                    >
-                      {VIDEO_FORMATS.map((format) => (
-                        <option key={format.id} value={format.id}>
-                          {format.label}
-                          {support ? (support[format.capability] ? "" : " - not available here") : ""}
-                        </option>
-                      ))}
-                    </Select>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {formatId === "mp4-h264"
-                        ? "MP4/H.264 needs Chrome 126+ or Edge. Firefox cannot record it."
-                        : formatId === "ogv-theora"
-                          ? "Ogg Theora plays in Firefox and most desktop players, but not on iOS."
-                          : "WebM is the most widely recordable format in Chrome and Firefox."}
-                    </p>
-                  </div>
-                )}
-              </Field>
-
-              {picked?.warning ? (
-                <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                  {picked.warning}
-                </Notice>
-              ) : null}
-
-              <Field
-                label={`Resolution - ${Math.round(scale * 100)}%`}
-                hint={`Output ${outWidth || "-"} x ${outHeight || "-"} px, rounded up to even numbers.`}
-              >
-                {({ id, describedBy }) => (
-                  <div className="flex flex-col gap-2">
-                    <Slider
-                      id={id}
-                      aria-describedby={describedBy}
-                      min={10}
-                      max={100}
-                      step={5}
-                      value={Math.round(scale * 100)}
-                      onChange={(event) => setScale(Number(event.target.value) / 100)}
-                    />
-                    <div className="flex flex-wrap gap-1.5">
-                      {SCALES.map((preset) => (
-                        <Button
-                          key={preset}
-                          size="sm"
-                          variant={Math.abs(scale - preset) < 0.001 ? "primary" : "secondary"}
-                          onClick={() => setScale(preset)}
-                          aria-pressed={Math.abs(scale - preset) < 0.001}
+                  <Field
+                    label="Output format"
+                    hint="Availability comes from this browser's MediaRecorder, checked when the page loaded."
+                  >
+                    {({ id, describedBy }) => (
+                      <div className="flex flex-col gap-2">
+                        <Select
+                          id={id}
+                          aria-describedby={describedBy}
+                          value={formatId}
+                          onChange={(event) => setFormatId(event.target.value)}
                         >
-                          {Math.round(preset * 100)}%
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </Field>
+                          {VIDEO_FORMATS.map((format) => (
+                            <option key={format.id} value={format.id}>
+                              {format.label}
+                              {support ? (support[format.capability] ? "" : " - not available here") : ""}
+                            </option>
+                          ))}
+                        </Select>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          {formatId === "mp4-h264"
+                            ? "MP4/H.264 needs Chrome 126+ or Edge. Firefox cannot record it."
+                            : formatId === "ogv-theora"
+                              ? "Ogg Theora plays in Firefox and most desktop players, but not on iOS."
+                              : "WebM is the most widely recordable format in Chrome and Firefox."}
+                        </p>
+                      </div>
+                    )}
+                  </Field>
 
-              <Field
-                label={`Target bitrate - ${effectiveKbps} kbps`}
-                hint="MediaRecorder treats this as a target, not a guarantee."
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={100}
-                    max={8000}
-                    step={100}
-                    value={effectiveKbps}
-                    onChange={(event) => setKbps(Number(event.target.value))}
+                  {picked?.warning ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                      {picked.warning}
+                    </Notice>
+                  ) : null}
+
+                  <Field
+                    label={`Resolution - ${Math.round(scale * 100)}%`}
+                    hint={`Output ${outWidth || "-"} x ${outHeight || "-"} px, rounded up to even numbers.`}
+                  >
+                    {({ id, describedBy }) => (
+                      <div className="flex flex-col gap-2">
+                        <Slider
+                          id={id}
+                          aria-describedby={describedBy}
+                          min={10}
+                          max={100}
+                          step={5}
+                          value={Math.round(scale * 100)}
+                          onChange={(event) => setScale(Number(event.target.value) / 100)}
+                        />
+                        <div className="flex flex-wrap gap-1.5">
+                          {SCALES.map((preset) => (
+                            <Button
+                              key={preset}
+                              size="sm"
+                              variant={Math.abs(scale - preset) < 0.001 ? "primary" : "secondary"}
+                              onClick={() => setScale(preset)}
+                              aria-pressed={Math.abs(scale - preset) < 0.001}
+                            >
+                              {Math.round(preset * 100)}%
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </Field>
+
+                  <Field
+                    label={`Target bitrate - ${effectiveKbps} kbps`}
+                    hint="MediaRecorder treats this as a target, not a guarantee."
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={100}
+                        max={8000}
+                        step={100}
+                        value={effectiveKbps}
+                        onChange={(event) => setKbps(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
+
+                  <Field label="Frame rate" hint="Lower frame rate is the cheapest way to shrink a file.">
+                    {() => (
+                      <Segmented
+                        label="Frame rate"
+                        size="sm"
+                        value={String(fps)}
+                        onChange={(value) => setFps(Number(value))}
+                        options={FPS_CHOICES.map((value) => ({ value: String(value), label: String(value) }))}
+                      />
+                    )}
+                  </Field>
+
+                  <Checkbox
+                    label="Keep the audio track"
+                    description="The source soundtrack is re-encoded alongside the video."
+                    checked={keepAudio}
+                    onChange={(event) => setKeepAudio(event.target.checked)}
                   />
-                )}
-              </Field>
+                </div>
+              }
+              action={
+                <ProcessButton
+                  onClick={start}
+                  disabled={!source || isRunning || !picked?.supported}
+                  loading={isRunning}
+                  label="Compress video"
+                  icon={<Clapperboard className="size-4" aria-hidden="true" />}
+                />
+              }
+              secondary={<ResetButton onClick={handleReset} />}
+            />
 
-              <Field label="Frame rate" hint="Lower frame rate is the cheapest way to shrink a file.">
-                {() => (
-                  <Segmented
-                    label="Frame rate"
-                    size="sm"
-                    value={String(fps)}
-                    onChange={(value) => setFps(Number(value))}
-                    options={FPS_CHOICES.map((value) => ({ value: String(value), label: String(value) }))}
-                  />
-                )}
-              </Field>
-
-              <Checkbox
-                label="Keep the audio track"
-                description="The source soundtrack is re-encoded alongside the video."
-                checked={keepAudio}
-                onChange={(event) => setKeepAudio(event.target.checked)}
+            {isRunning && tick ? (
+              <RecordingBar
+                elapsed={tick.mediaTime}
+                remaining={tick.remaining}
+                onCancel={() => {
+                  setCancelled(true);
+                  recorderRef.current?.cancel("Recording cancelled.");
+                }}
               />
-            </div>
-          }
-          action={
-            <ProcessButton
-              onClick={start}
-              disabled={!source || isRunning || !picked?.supported}
-              loading={isRunning}
-              label="Compress video"
-              icon={<Clapperboard className="size-4" aria-hidden="true" />}
-            />
-          }
-          secondary={<ResetButton onClick={handleReset} />}
-        />
+            ) : null}
 
-        {isRunning && tick ? (
-          <RecordingBar
-            elapsed={tick.mediaTime}
-            remaining={tick.remaining}
-            onCancel={() => {
-              setCancelled(true);
-              recorderRef.current?.cancel("Recording cancelled.");
-            }}
-          />
-        ) : null}
-
-        {cancelled && !isRunning ? (
-          <Notice tone="info" icon={<Info className="size-4" />}>
-            Recording cancelled, so nothing was exported. Adjust a setting and try again.
-          </Notice>
-        ) : null}
-
-        {metaError ? (
-          <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-            {metaError}
-          </Notice>
-        ) : null}
-
-        {result && source ? (
-          <ResultsPanel title="Compressed video">
-            <SizeComparisonStats
-              beforeBytes={source.size}
-              afterBytes={result.blob.size}
-              beforeWidth={meta?.width}
-              beforeHeight={meta?.height}
-              afterWidth={result.width}
-              afterHeight={result.height}
-            />
-            {noAudio ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                The browser did not release an audio track for this file, so the export is silent.
+            {cancelled && !isRunning ? (
+              <Notice tone="info" icon={<Info className="size-4" />}>
+                Recording cancelled, so nothing was exported. Adjust a setting and try again.
               </Notice>
             ) : null}
-            {result.blob.size > source.size ? (
+
+            {metaError ? (
               <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                The result is {percentSaved(source.size, result.blob.size).toFixed(1)}% larger than the input. Re-encoding an
-                already-compressed file often does this; try a lower bitrate or a smaller resolution.
+                {metaError}
               </Notice>
             ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <DownloadButton blob={result.blob} filename={result.filename} label="Download video" />
-              {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
-            </div>
-            {resultUrl ? (
-              <div className="flex flex-col gap-1.5">
-                <VideoPreview file={result.blob} src={resultUrl} controls />
-                <p className="truncate text-xs text-[var(--text-muted)]">
-                  {result.filename} &middot; {result.note}
-                </p>
+
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {result && source ? (
+              <ResultsPanel title="Compressed video">
+                <SizeComparisonStats
+                  className="lg:grid-cols-2"
+                  beforeBytes={source.size}
+                  afterBytes={result.blob.size}
+                  beforeWidth={meta?.width}
+                  beforeHeight={meta?.height}
+                  afterWidth={result.width}
+                  afterHeight={result.height}
+                />
+                {noAudio ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    The browser did not release an audio track for this file, so the export is silent.
+                  </Notice>
+                ) : null}
+                {result.blob.size > source.size ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    The result is {percentSaved(source.size, result.blob.size).toFixed(1)}% larger than the input. Re-encoding an
+                    already-compressed file often does this; try a lower bitrate or a smaller resolution.
+                  </Notice>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <DownloadButton blob={result.blob} filename={result.filename} label="Download video" />
+                  {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
+                </div>
+                <div className="grid gap-3">
+                  {sourceUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                        Original
+                      </span>
+                      <VideoPreview file={source} src={sourceUrl} controls />
+                    </div>
+                  ) : null}
+                  {resultUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                        Compressed output
+                      </span>
+                      <VideoPreview file={result.blob} src={resultUrl} controls />
+                      <p className="truncate text-xs text-[var(--text-muted)]">
+                        {result.filename} &middot; {result.note}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              </ResultsPanel>
+            ) : sourceUrl && source ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                  Original
+                </span>
+                <VideoPreview file={source} src={sourceUrl} controls />
+                <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
               </div>
-            ) : null}
-          </ResultsPanel>
-        ) : null}
-
-        {sourceUrl && !result ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-ink)]">Source</h3>
-            <VideoPreview file={source} src={sourceUrl} controls />
-            <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
-          </div>
-        ) : null}
-
-        <PrivacyNote mode="local" detailed />
-      </div>
+            ) : (
+              <ToolEmptyState
+                icon={<Clapperboard className="size-5" />}
+                title="Original vs compressed video"
+                description="Drop a video on the left to preview the source clip and compare file size and playback after compression."
+              />
+            )}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

@@ -8,6 +8,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -252,238 +254,264 @@ export default function VideoConverterWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={remove}
-          onClear={clear}
-          category="video"
-          maxBytes={SITE.limits.video}
-          emptyTitle="Drop a video to convert it."
-          emptyDescription="MP4, WebM or MOV, up to 500 MB. Nothing is uploaded."
-          dropzoneHint="One video at a time, up to 500 MB. Conversion records in real time, so keep this tab visible."
-          error={error}
-          stage={stage}
-          percent={percent}
-          onRetry={start}
-          renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
-          controls={
-            <div className="flex flex-col gap-4">
-              {meta ? (
-                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Stat label="Source" value={`${meta.width} x ${meta.height}`} />
-                  <Stat label="Output" value={outWidth ? `${outWidth} x ${outHeight}` : "-"} hint="even dimensions" />
-                  <Stat label="Duration" value={formatDuration(meta.duration)} />
-                  <Stat label="Size estimate" value={formatBytes(estimate)} hint={`${effectiveKbps} kbps video`} tone="brand" />
-                </dl>
-              ) : null}
+      <WorkspaceColumns
+        stickyRight={!result}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={remove}
+              onClear={clear}
+              category="video"
+              maxBytes={SITE.limits.video}
+              emptyTitle="Drop a video to convert it."
+              emptyDescription="MP4, WebM or MOV, up to 500 MB. Nothing is uploaded."
+              dropzoneHint="One video at a time, up to 500 MB. Conversion records in real time, so keep this tab visible."
+              error={error}
+              stage={stage}
+              percent={percent}
+              onRetry={start}
+              renderMeta={() => (meta ? `${meta.width} x ${meta.height} - ${formatDuration(meta.duration)}` : null)}
+              controls={
+                <div className="flex flex-col gap-4">
+                  {meta ? (
+                    <dl className="grid grid-cols-2 gap-2">
+                      <Stat label="Source" value={`${meta.width} x ${meta.height}`} />
+                      <Stat label="Output" value={outWidth ? `${outWidth} x ${outHeight}` : "-"} hint="even dimensions" />
+                      <Stat label="Duration" value={formatDuration(meta.duration)} />
+                      <Stat label="Size estimate" value={formatBytes(estimate)} hint={`${effectiveKbps} kbps video`} tone="brand" />
+                    </dl>
+                  ) : null}
 
-              <Field
-                label="Output format"
-                hint="Each row reflects a real MediaRecorder.isTypeSupported check from this browser."
-              >
-                {() => (
-                  <div role="radiogroup" aria-label="Output format" className="flex flex-col gap-2">
-                    {VIDEO_FORMATS.map((format) => {
-                      const available = support ? support[format.capability] : null;
-                      const active = formatId === format.id;
-                      return (
-                        <button
-                          key={format.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          disabled={available === false}
-                          onClick={() => setFormatId(format.id)}
-                          className={cn(
-                            "flex flex-col gap-1 rounded-[10px] border px-3.5 py-3 text-left transition-colors duration-150",
-                            active
-                              ? "border-brand-500 bg-brand-500/[0.08]"
-                              : "border-[var(--surface-line)] bg-[var(--surface-card-2)] hover:border-[var(--surface-line-strong)]",
-                            available === false && "cursor-not-allowed opacity-55 hover:border-[var(--surface-line)]",
-                          )}
-                        >
-                          <span className="flex flex-wrap items-center gap-2">
-                            <span className="text-[13px] font-medium text-[var(--text-ink)]">{format.label}</span>
-                            <span
+                  <Field
+                    label="Output format"
+                    hint="Each row reflects a real MediaRecorder.isTypeSupported check from this browser."
+                  >
+                    {() => (
+                      <div role="radiogroup" aria-label="Output format" className="flex flex-col gap-2">
+                        {VIDEO_FORMATS.map((format) => {
+                          const available = support ? support[format.capability] : null;
+                          const active = formatId === format.id;
+                          return (
+                            <button
+                              key={format.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              disabled={available === false}
+                              onClick={() => setFormatId(format.id)}
                               className={cn(
-                                "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium",
-                                available === true
-                                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
-                                  : available === false
-                                    ? "border-[var(--surface-line-strong)] bg-[var(--surface-card)] text-[var(--text-muted)]"
-                                    : "border-[var(--surface-line)] text-[var(--text-muted)]",
+                                "flex flex-col gap-1 rounded-[10px] border px-3.5 py-3 text-left transition-colors duration-150",
+                                active
+                                  ? "border-brand-500 bg-brand-500/[0.08]"
+                                  : "border-[var(--surface-line)] bg-[var(--surface-card-2)] hover:border-[var(--surface-line-strong)]",
+                                available === false && "cursor-not-allowed opacity-55 hover:border-[var(--surface-line)]",
                               )}
                             >
-                              {available === true ? (
-                                <CheckCircle2 className="size-3" aria-hidden="true" />
-                              ) : available === false ? (
-                                <XCircle className="size-3" aria-hidden="true" />
-                              ) : null}
-                              {available === null ? "checking..." : available ? "available" : "not available"}
-                            </span>
-                            {format.webFriendly ? (
-                              <span className="rounded-md border border-[var(--surface-line)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
-                                plays on iOS
+                              <span className="flex flex-wrap items-center gap-2">
+                                <span className="text-[13px] font-medium text-[var(--text-ink)]">{format.label}</span>
+                                <span
+                                  className={cn(
+                                    "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium",
+                                    available === true
+                                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500"
+                                      : available === false
+                                        ? "border-[var(--surface-line-strong)] bg-[var(--surface-card)] text-[var(--text-muted)]"
+                                        : "border-[var(--surface-line)] text-[var(--text-muted)]",
+                                  )}
+                                >
+                                  {available === true ? (
+                                    <CheckCircle2 className="size-3" aria-hidden="true" />
+                                  ) : available === false ? (
+                                    <XCircle className="size-3" aria-hidden="true" />
+                                  ) : null}
+                                  {available === null ? "checking..." : available ? "available" : "not available"}
+                                </span>
+                                {format.webFriendly ? (
+                                  <span className="rounded-md border border-[var(--surface-line)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                                    plays on iOS
+                                  </span>
+                                ) : null}
                               </span>
-                            ) : null}
-                          </span>
-                          <span className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                            {FORMAT_NOTES[format.id]}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </Field>
+                              <span className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                                {FORMAT_NOTES[format.id]}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </Field>
 
-              {picked?.warning ? (
-                <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                  {picked.warning}
-                </Notice>
-              ) : null}
+                  {picked?.warning ? (
+                    <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                      {picked.warning}
+                    </Notice>
+                  ) : null}
 
-              <Field
-                label={`Resolution - ${Math.round(scale * 100)}%`}
-                hint={`Output ${outWidth || "-"} x ${outHeight || "-"} px. Converting at the source size keeps the least detail.`}
-              >
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={25}
-                    max={100}
-                    step={5}
-                    value={Math.round(scale * 100)}
-                    onChange={(event) => setScale(Number(event.target.value) / 100)}
+                  <Field
+                    label={`Resolution - ${Math.round(scale * 100)}%`}
+                    hint={`Output ${outWidth || "-"} x ${outHeight || "-"} px. Converting at the source size keeps the least detail.`}
+                  >
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={25}
+                        max={100}
+                        step={5}
+                        value={Math.round(scale * 100)}
+                        onChange={(event) => setScale(Number(event.target.value) / 100)}
+                      />
+                    )}
+                  </Field>
+
+                  <Field label="Frame rate" hint="Converting never invents frames: the source frame rate is the ceiling.">
+                    {() => (
+                      <Segmented
+                        label="Frame rate"
+                        size="sm"
+                        value={String(fps)}
+                        onChange={(value) => setFps(Number(value))}
+                        options={FPS_CHOICES.map((value) => ({ value: String(value), label: String(value) }))}
+                      />
+                    )}
+                  </Field>
+
+                  <Field label={`Target bitrate - ${effectiveKbps} kbps`} hint="Higher means closer to the source quality.">
+                    {({ id, describedBy }) => (
+                      <Slider
+                        id={id}
+                        aria-describedby={describedBy}
+                        min={200}
+                        max={10000}
+                        step={100}
+                        value={effectiveKbps}
+                        onChange={(event) => setKbps(Number(event.target.value))}
+                      />
+                    )}
+                  </Field>
+
+                  <Checkbox
+                    label="Keep the audio track"
+                    description="Re-encoded by the browser into the target container's audio codec."
+                    checked={keepAudio}
+                    onChange={(event) => setKeepAudio(event.target.checked)}
                   />
-                )}
-              </Field>
+                </div>
+              }
+              action={
+                <ProcessButton
+                  onClick={start}
+                  disabled={!source || isRunning || !picked?.supported}
+                  loading={isRunning}
+                  label="Convert video"
+                  icon={<VideoIcon className="size-4" aria-hidden="true" />}
+                />
+              }
+              secondary={<ResetButton onClick={handleReset} />}
+            />
 
-              <Field label="Frame rate" hint="Converting never invents frames: the source frame rate is the ceiling.">
-                {() => (
-                  <Segmented
-                    label="Frame rate"
-                    size="sm"
-                    value={String(fps)}
-                    onChange={(value) => setFps(Number(value))}
-                    options={FPS_CHOICES.map((value) => ({ value: String(value), label: String(value) }))}
-                  />
-                )}
-              </Field>
-
-              <Field label={`Target bitrate - ${effectiveKbps} kbps`} hint="Higher means closer to the source quality.">
-                {({ id, describedBy }) => (
-                  <Slider
-                    id={id}
-                    aria-describedby={describedBy}
-                    min={200}
-                    max={10000}
-                    step={100}
-                    value={effectiveKbps}
-                    onChange={(event) => setKbps(Number(event.target.value))}
-                  />
-                )}
-              </Field>
-
-              <Checkbox
-                label="Keep the audio track"
-                description="Re-encoded by the browser into the target container's audio codec."
-                checked={keepAudio}
-                onChange={(event) => setKeepAudio(event.target.checked)}
+            {isRunning && tick ? (
+              <RecordingBar
+                elapsed={tick.mediaTime}
+                remaining={tick.remaining}
+                onCancel={() => {
+                  setCancelled(true);
+                  recorderRef.current?.cancel("Recording cancelled.");
+                }}
               />
-            </div>
-          }
-          action={
-            <ProcessButton
-              onClick={start}
-              disabled={!source || isRunning || !picked?.supported}
-              loading={isRunning}
-              label="Convert video"
-              icon={<VideoIcon className="size-4" aria-hidden="true" />}
-            />
-          }
-          secondary={<ResetButton onClick={handleReset} />}
-        />
+            ) : null}
 
-        {isRunning && tick ? (
-          <RecordingBar
-            elapsed={tick.mediaTime}
-            remaining={tick.remaining}
-            onCancel={() => {
-              setCancelled(true);
-              recorderRef.current?.cancel("Recording cancelled.");
-            }}
-          />
-        ) : null}
-
-        {cancelled && !isRunning ? (
-          <Notice tone="info" icon={<Info className="size-4" />}>
-            Recording cancelled, so nothing was exported.
-          </Notice>
-        ) : null}
-
-        {metaError ? (
-          <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-            {metaError}
-          </Notice>
-        ) : null}
-
-        {result && source ? (
-          <ResultsPanel title="Converted video">
-            <SizeComparisonStats
-              beforeBytes={source.size}
-              afterBytes={result.blob.size}
-              beforeWidth={meta?.width}
-              beforeHeight={meta?.height}
-              afterWidth={result.width}
-              afterHeight={result.height}
-            />
-            {noAudio ? (
-              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
-                The browser did not release an audio track, so the export is silent.
+            {cancelled && !isRunning ? (
+              <Notice tone="info" icon={<Info className="size-4" />}>
+                Recording cancelled, so nothing was exported.
               </Notice>
             ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <DownloadButton
-                blob={result.blob}
-                filename={result.filename}
-                label="Download video"
-                caption={`${picked?.label ?? "video"} · ${result.note ?? ""}`}
-              />
-              {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
-            </div>
-            {resultUrl ? (
-              <div className="flex flex-col gap-1.5">
-                <VideoPreview file={result.blob} src={resultUrl} controls />
-                <p className="truncate text-xs text-[var(--text-muted)]">
-                  {result.filename} &middot; {result.note}
-                </p>
-              </div>
+
+            {metaError ? (
+              <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                {metaError}
+              </Notice>
             ) : null}
-          </ResultsPanel>
-        ) : null}
 
-        {sourceUrl && !result ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-ink)]">
-              <SlidersHorizontal className="size-4" aria-hidden="true" />
-              Source
-            </h3>
-            <VideoPreview file={source} src={sourceUrl} controls />
-            <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
-          </div>
-        ) : null}
+            <Notice tone="info" icon={<Info className="size-4" />}>
+              Conversion re-encodes every frame, so the output is never bit-identical to the input. A little quality is the price
+              of changing container, and no browser-native path avoids it.
+            </Notice>
 
-        <Notice tone="info" icon={<Info className="size-4" />}>
-          Conversion re-encodes every frame, so the output is never bit-identical to the input. A little quality is the price
-          of changing container, and no browser-native path avoids it.
-        </Notice>
-
-        <PrivacyNote mode="local" detailed />
-      </div>
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {result && source ? (
+              <ResultsPanel title="Converted video">
+                <SizeComparisonStats
+                  className="lg:grid-cols-2"
+                  beforeBytes={source.size}
+                  afterBytes={result.blob.size}
+                  beforeWidth={meta?.width}
+                  beforeHeight={meta?.height}
+                  afterWidth={result.width}
+                  afterHeight={result.height}
+                />
+                {noAudio ? (
+                  <Notice tone="warning" icon={<TriangleAlert className="size-4" />}>
+                    The browser did not release an audio track, so the export is silent.
+                  </Notice>
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <DownloadButton
+                    blob={result.blob}
+                    filename={result.filename}
+                    label="Download video"
+                    caption={`${picked?.label ?? "video"} · ${result.note ?? ""}`}
+                  />
+                  {resultUrl ? <OpenButton blob={result.blob} filename={result.filename} /> : null}
+                </div>
+                <div className="grid gap-3">
+                  {sourceUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                        Original
+                      </span>
+                      <VideoPreview file={source} src={sourceUrl} controls />
+                    </div>
+                  ) : null}
+                  {resultUrl ? (
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                        Converted output
+                      </span>
+                      <VideoPreview file={result.blob} src={resultUrl} controls />
+                      <p className="truncate text-xs text-[var(--text-muted)]">
+                        {result.filename} &middot; {result.note}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              </ResultsPanel>
+            ) : sourceUrl && source ? (
+              <div className="flex flex-col gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-ink)]">
+                  <SlidersHorizontal className="size-4" aria-hidden="true" />
+                  Original
+                </h3>
+                <VideoPreview file={source} src={sourceUrl} controls />
+                <p className="truncate text-xs text-[var(--text-muted)]">{source.name}</p>
+              </div>
+            ) : (
+              <ToolEmptyState
+                icon={<VideoIcon className="size-5" />}
+                title="Original vs converted video"
+                description="Drop a video on the left to inspect supported codecs and compare the converted output side by side."
+              />
+            )}
+          </>
+        }
+      />
     </ToolShell>
   );
 }

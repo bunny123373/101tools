@@ -8,6 +8,8 @@ import {
   ProcessButton,
   ResetButton,
   ResultsPanel,
+  ToolEmptyState,
+  WorkspaceColumns,
   useTransform,
   type TransformProgress,
   type TransformResult,
@@ -298,36 +300,219 @@ export default function AudioTrimmerWorkspace() {
 
   return (
     <ToolShell>
-      <div className="flex flex-col gap-5">
-        <FileStage
-          files={files}
-          onAdd={add}
-          onRemove={handleRemove}
-          onClear={clear}
-          onReorder={move}
-          category="audio"
-          multiple
-          maxFiles={MAX_FILES}
-          maxBytes={SITE.limits.audio}
-          reorderable
-          emptyTitle="Drop audio to trim it."
-          emptyDescription="Cut on a real waveform, preview the selection, and export with fades that prevent clicks."
-          dropzoneHint={`Up to ${MAX_FILES} files, ${Math.round(SITE.limits.audio / 1024 / 1024)} MB each.`}
-          error={error}
-          stage={stage}
-          percent={percent}
-          done={done}
-          total={total}
-          onRetry={startExport}
-          renderMeta={(file) => {
-            const track = tracks.find((item) => item.name === file.name);
-            if (!track) return null;
-            if (!track.ok) return <span className="text-brand-500">cannot decode</span>;
-            return `${formatDuration(track.duration)} · ${track.sampleRate} Hz · ${track.channels === 1 ? "mono" : `${track.channels}ch`}`;
-          }}
-          controls={
-            <div className="flex flex-col gap-4">
-              {single && duration > 0 ? (
+      <WorkspaceColumns
+        stickyRight={results.length === 0}
+        left={
+          <>
+            <FileStage
+              files={files}
+              onAdd={add}
+              onRemove={handleRemove}
+              onClear={clear}
+              onReorder={move}
+              category="audio"
+              multiple
+              maxFiles={MAX_FILES}
+              maxBytes={SITE.limits.audio}
+              reorderable
+              emptyTitle="Drop audio to trim it."
+              emptyDescription="Cut on a real waveform, preview the selection, and export with fades that prevent clicks."
+              dropzoneHint={`Up to ${MAX_FILES} files, ${Math.round(SITE.limits.audio / 1024 / 1024)} MB each.`}
+              error={error}
+              stage={stage}
+              percent={percent}
+              done={done}
+              total={total}
+              onRetry={startExport}
+              renderMeta={(file) => {
+                const track = tracks.find((item) => item.name === file.name);
+                if (!track) return null;
+                if (!track.ok) return <span className="text-brand-500">cannot decode</span>;
+                return `${formatDuration(track.duration)} · ${track.sampleRate} Hz · ${track.channels === 1 ? "mono" : `${track.channels}ch`}`;
+              }}
+              controls={
+                <div className="flex flex-col gap-4">
+                  {single && duration > 0 ? (
+                    <>
+                      <dl className="grid grid-cols-2 gap-2">
+                        <Stat label="Selection" value={formatDuration(span)} tone="brand" />
+                        <Stat
+                          label="Removed"
+                          value={formatDuration(duration - span)}
+                          hint={`${((span / duration) * 100).toFixed(0)}% kept`}
+                        />
+                        <Stat label="Source" value={formatDuration(duration)} />
+                        <Stat
+                          label="Output size"
+                          value={formatBytes(estimate)}
+                          hint={format === "mp3" ? `${kbps} kbps` : `${bitDepth}-bit PCM`}
+                        />
+                      </dl>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="In point" hint="Seconds from the start of the file.">
+                          {({ id }) => (
+                            <Input
+                              id={id}
+                              type="number"
+                              min={0}
+                              max={Number(duration.toFixed(3))}
+                              step={0.01}
+                              value={Number(start.toFixed(3))}
+                              disabled={isRunning}
+                              onChange={(event) => {
+                                const value = Number(event.target.value);
+                                if (Number.isFinite(value)) clampRange(value, end);
+                              }}
+                              suffix={<>s</>}
+                            />
+                          )}
+                        </Field>
+                        <Field label="Out point" hint="The selection runs up to here.">
+                          {({ id }) => (
+                            <Input
+                              id={id}
+                              type="number"
+                              min={0}
+                              max={Number(duration.toFixed(3))}
+                              step={0.01}
+                              value={Number(end.toFixed(3))}
+                              disabled={isRunning}
+                              onChange={(event) => {
+                                const value = Number(event.target.value);
+                                if (Number.isFinite(value)) clampRange(start, value);
+                              }}
+                              suffix={<>s</>}
+                            />
+                          )}
+                        </Field>
+                      </div>
+                    </>
+                  ) : null}
+
+                  {!single && files.length > 1 ? (
+                    <div className="flex flex-col gap-2">
+                      <p className="text-[13px] font-medium text-[var(--text-ink)]">Pick the file to inspect</p>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        The same in, out and fades are applied to every file in the list.
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {tracks.map((track, index) => (
+                          <Button
+                            key={track.name}
+                            size="sm"
+                            variant={index === active ? "primary" : "secondary"}
+                            onClick={() => setActive(index)}
+                            disabled={isRunning}
+                          >
+                            {track.name.slice(0, 18)}
+                          </Button>
+                        ))}
+                      </div>
+                      {current?.ok ? (
+                        <p className="text-xs text-[var(--text-muted)]">
+                          {current.name} is {formatDuration(current.duration)}. Use the trimmer with a single file for the
+                          waveform and per-cut handles.
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label={`Fade in - ${Math.round(fadeIn * 1000)} ms`} hint="A short ramp prevents a click at the cut.">
+                      {({ id, describedBy }) => (
+                        <Slider
+                          id={id}
+                          aria-describedby={describedBy}
+                          min={0}
+                          max={2000}
+                          step={5}
+                          value={Math.round(fadeIn * 1000)}
+                          onChange={(event) => setFadeIn(Number(event.target.value) / 1000)}
+                        />
+                      )}
+                    </Field>
+                    <Field label={`Fade out - ${Math.round(fadeOut * 1000)} ms`} hint="Equal-power ramps, so a longer fade sounds natural.">
+                      {({ id, describedBy }) => (
+                        <Slider
+                          id={id}
+                          aria-describedby={describedBy}
+                          min={0}
+                          max={2000}
+                          step={5}
+                          value={Math.round(fadeOut * 1000)}
+                          onChange={(event) => setFadeOut(Number(event.target.value) / 1000)}
+                        />
+                      )}
+                    </Field>
+                  </div>
+
+                  <Field label="Output format" hint="WAV is uncompressed and exact; MP3 is much smaller and lossy.">
+                    {() => (
+                      <Segmented
+                        label="Output format"
+                        value={format}
+                        onChange={(value) => setFormat(value as OutputFormat)}
+                        options={[
+                          { value: "wav", label: "WAV" },
+                          { value: "mp3", label: "MP3" },
+                        ]}
+                      />
+                    )}
+                  </Field>
+
+                  {format === "mp3" ? (
+                    <Field label="MP3 bitrate" hint="MP3 only supports 44.1 and 48 kHz; anything else is resampled.">
+                      {() => (
+                        <Segmented
+                          label="MP3 bitrate"
+                          size="sm"
+                          value={String(kbps)}
+                          onChange={(value) => setKbps(Number(value) as Mp3Bitrate)}
+                          options={BITRATES.map((rate) => ({ value: String(rate), label: `${rate}` }))}
+                        />
+                      )}
+                    </Field>
+                  ) : (
+                    <Field label="WAV bit depth" hint="16-bit matches CD; 24-bit leaves headroom for further processing.">
+                      {() => (
+                        <Segmented
+                          label="WAV bit depth"
+                          size="sm"
+                          value={String(bitDepth)}
+                          onChange={(value) => setBitDepth(Number(value) as WavBitDepth)}
+                          options={WAV_DEPTHS.map((depth) => ({ value: String(depth), label: `${depth}-bit` }))}
+                        />
+                      )}
+                    </Field>
+                  )}
+                </div>
+              }
+              action={
+                <ProcessButton
+                  onClick={startExport}
+                  disabled={files.length === 0 || span < 0.05 || isRunning}
+                  loading={isRunning}
+                  label="Export selection"
+                  icon={<Scissors className="size-4" aria-hidden="true" />}
+                />
+              }
+              secondary={<ResetButton onClick={handleReset} />}
+            />
+
+            <Notice tone="info" icon={<Info className="size-4" />}>
+              The cut is sample-accurate: the range is copied by sample index, not re-rendered through a time window. Fades are
+              the only thing added on top.
+            </Notice>
+
+            <PrivacyNote mode="local" detailed />
+          </>
+        }
+        right={
+          <>
+            {single && duration > 0 ? (
+              <div className="flex flex-col gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+                <h3 className="text-sm font-semibold text-[var(--text-ink)]">Waveform & selection</h3>
                 <SelectionPanel
                   src={sourceUrl}
                   fileName={source?.name ?? "audio"}
@@ -337,243 +522,92 @@ export default function AudioTrimmerWorkspace() {
                   disabled={isRunning}
                   onChange={clampRange}
                 />
-              ) : null}
-
-              {single && duration > 0 ? (
-                <>
-                  <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <Stat label="Selection" value={formatDuration(span)} tone="brand" />
-                    <Stat
-                      label="Removed"
-                      value={formatDuration(duration - span)}
-                      hint={`${((span / duration) * 100).toFixed(0)}% kept`}
+                {sourceUrl ? (
+                  <div className="flex flex-col gap-2 pt-1">
+                    <audio
+                      ref={playerRef}
+                      src={sourceUrl}
+                      preload="auto"
+                      onTimeUpdate={onTimeUpdate}
+                      onPlay={() => setPlaying(true)}
+                      onPause={() => setPlaying(false)}
+                      className="hidden"
                     />
-                    <Stat label="Source" value={formatDuration(duration)} />
-                    <Stat
-                      label="Output size"
-                      value={formatBytes(estimate)}
-                      hint={format === "mp3" ? `${kbps} kbps` : `${bitDepth}-bit PCM`}
-                    />
-                  </dl>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="In point" hint="Seconds from the start of the file.">
-                      {({ id }) => (
-                        <Input
-                          id={id}
-                          type="number"
-                          min={0}
-                          max={Number(duration.toFixed(3))}
-                          step={0.01}
-                          value={Number(start.toFixed(3))}
-                          disabled={isRunning}
-                          onChange={(event) => {
-                            const value = Number(event.target.value);
-                            if (Number.isFinite(value)) clampRange(value, end);
-                          }}
-                          suffix={<>s</>}
-                        />
-                      )}
-                    </Field>
-                    <Field label="Out point" hint="The selection runs up to here.">
-                      {({ id }) => (
-                        <Input
-                          id={id}
-                          type="number"
-                          min={0}
-                          max={Number(duration.toFixed(3))}
-                          step={0.01}
-                          value={Number(end.toFixed(3))}
-                          disabled={isRunning}
-                          onChange={(event) => {
-                            const value = Number(event.target.value);
-                            if (Number.isFinite(value)) clampRange(start, value);
-                          }}
-                          suffix={<>s</>}
-                        />
-                      )}
-                    </Field>
-                  </div>
-                </>
-              ) : null}
-
-              {!single && files.length > 1 ? (
-                <div className="flex flex-col gap-2">
-                  <p className="text-[13px] font-medium text-[var(--text-ink)]">Pick the file to inspect</p>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    The same in, out and fades are applied to every file in the list.
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {tracks.map((track, index) => (
-                      <Button
-                        key={track.name}
-                        size="sm"
-                        variant={index === active ? "primary" : "secondary"}
-                        onClick={() => setActive(index)}
-                        disabled={isRunning}
-                      >
-                        {track.name.slice(0, 18)}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button size="sm" variant="secondary" onClick={togglePreview}>
+                        {playing ? (
+                          <Square className="size-3.5" aria-hidden="true" />
+                        ) : (
+                          <Play className="size-3.5" aria-hidden="true" />
+                        )}
+                        {playing ? "Pause" : `Play ${formatDuration(span)} selection`}
                       </Button>
-                    ))}
+                      <span className="text-xs text-[var(--text-muted)]">
+                        Loops the selection only. {formatDuration(start)} to {formatDuration(end)}.
+                      </span>
+                    </div>
                   </div>
-                  {current?.ok ? (
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {current.name} is {formatDuration(current.duration)}. Use the trimmer with a single file for the
-                      waveform and per-cut handles.
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={`Fade in - ${Math.round(fadeIn * 1000)} ms`} hint="A short ramp prevents a click at the cut.">
-                  {({ id, describedBy }) => (
-                    <Slider
-                      id={id}
-                      aria-describedby={describedBy}
-                      min={0}
-                      max={2000}
-                      step={5}
-                      value={Math.round(fadeIn * 1000)}
-                      onChange={(event) => setFadeIn(Number(event.target.value) / 1000)}
-                    />
-                  )}
-                </Field>
-                <Field label={`Fade out - ${Math.round(fadeOut * 1000)} ms`} hint="Equal-power ramps, so a longer fade sounds natural.">
-                  {({ id, describedBy }) => (
-                    <Slider
-                      id={id}
-                      aria-describedby={describedBy}
-                      min={0}
-                      max={2000}
-                      step={5}
-                      value={Math.round(fadeOut * 1000)}
-                      onChange={(event) => setFadeOut(Number(event.target.value) / 1000)}
-                    />
-                  )}
-                </Field>
+                ) : null}
               </div>
+            ) : null}
 
-              <Field label="Output format" hint="WAV is uncompressed and exact; MP3 is much smaller and lossy.">
-                {() => (
-                  <Segmented
-                    label="Output format"
-                    value={format}
-                    onChange={(value) => setFormat(value as OutputFormat)}
-                    options={[
-                      { value: "wav", label: "WAV" },
-                      { value: "mp3", label: "MP3" },
-                    ]}
+            {results.length > 0 ? (
+              <ResultsPanel title={results.length === 1 ? "Trimmed audio ready" : `${results.length} trimmed files ready`}>
+                <dl className="grid grid-cols-2 gap-2">
+                  <Stat label="Files" value={String(results.length)} tone="brand" />
+                  <Stat label="Output size" value={formatBytes(outputBytes)} />
+                  <Stat label="Source size" value={formatBytes(totalBytes)} hint="never modified" />
+                  <Stat
+                    label="Fades"
+                    value={`${Math.round(fadeIn * 1000)} / ${Math.round(fadeOut * 1000)} ms`}
+                    hint="in / out"
                   />
-                )}
-              </Field>
+                </dl>
 
-              {format === "mp3" ? (
-                <Field label="MP3 bitrate" hint="MP3 only supports 44.1 and 48 kHz; anything else is resampled.">
-                  {() => (
-                    <Segmented
-                      label="MP3 bitrate"
-                      size="sm"
-                      value={String(kbps)}
-                      onChange={(value) => setKbps(Number(value) as Mp3Bitrate)}
-                      options={BITRATES.map((rate) => ({ value: String(rate), label: `${rate}` }))}
-                    />
-                  )}
-                </Field>
-              ) : (
-                <Field label="WAV bit depth" hint="16-bit matches CD; 24-bit leaves headroom for further processing.">
-                  {() => (
-                    <Segmented
-                      label="WAV bit depth"
-                      size="sm"
-                      value={String(bitDepth)}
-                      onChange={(value) => setBitDepth(Number(value) as WavBitDepth)}
-                      options={WAV_DEPTHS.map((depth) => ({ value: String(depth), label: `${depth}-bit` }))}
-                    />
-                  )}
-                </Field>
-              )}
-            </div>
-          }
-          action={
-            <ProcessButton
-              onClick={startExport}
-              disabled={files.length === 0 || span < 0.05 || isRunning}
-              loading={isRunning}
-              label="Export selection"
-              icon={<Scissors className="size-4" aria-hidden="true" />}
-            />
-          }
-          secondary={<ResetButton onClick={handleReset} />}
-        />
+                {results.length === 1 && primary && primaryUrl ? (
+                  <div className="flex flex-col gap-3">
+                    <div className="grid gap-3">
+                      {source && sourceUrl ? (
+                        <div className="flex flex-col gap-1.5">
+                          <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
+                            Original
+                          </span>
+                          <AudioPreview file={source} src={sourceUrl} />
+                        </div>
+                      ) : null}
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-[11px] font-medium uppercase tracking-[0.07em] text-brand-500">
+                          Trimmed output
+                        </span>
+                        <AudioPreview file={primary.blob} src={primaryUrl} />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <DownloadButton blob={primary.blob} filename={primary.filename} label="Download" />
+                      <OpenButton blob={primary.blob} filename={primary.filename} />
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)]">{primary.note}</p>
+                  </div>
+                ) : results.length > 1 ? (
+                  <DownloadGroup
+                    items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
+                    zipName="trimmed-audio.zip"
+                    originalTotalBytes={totalBytes}
+                  />
+                ) : null}
+              </ResultsPanel>
+            ) : null}
 
-        {single && sourceUrl && duration > 0 ? (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-[var(--text-ink)]">Preview the selection</h3>
-            <audio
-              ref={playerRef}
-              src={sourceUrl}
-              preload="auto"
-              onTimeUpdate={onTimeUpdate}
-              onPlay={() => setPlaying(true)}
-              onPause={() => setPlaying(false)}
-              className="hidden"
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="secondary" onClick={togglePreview}>
-                {playing ? (
-                  <Square className="size-3.5" aria-hidden="true" />
-                ) : (
-                  <Play className="size-3.5" aria-hidden="true" />
-                )}
-                {playing ? "Pause" : `Play ${formatDuration(span)} selection`}
-              </Button>
-              <span className="text-xs text-[var(--text-muted)]">
-                Loops the selection only. {formatDuration(start)} to {formatDuration(end)}.
-              </span>
-            </div>
-          </div>
-        ) : null}
-
-        {results.length > 0 ? (
-          <ResultsPanel title={results.length === 1 ? "Trimmed audio ready" : `${results.length} trimmed files ready`}>
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Stat label="Files" value={String(results.length)} tone="brand" />
-              <Stat label="Output size" value={formatBytes(outputBytes)} />
-              <Stat label="Source size" value={formatBytes(totalBytes)} hint="never modified" />
-              <Stat
-                label="Fades"
-                value={`${Math.round(fadeIn * 1000)} / ${Math.round(fadeOut * 1000)} ms`}
-                hint="in / out"
-              />
-            </dl>
-
-            {results.length === 1 && primary && primaryUrl ? (
-              <div className="flex flex-col gap-2">
-                <AudioPreview file={primary.blob} src={primaryUrl} />
-                <div className="flex flex-wrap items-center gap-2">
-                  <DownloadButton blob={primary.blob} filename={primary.filename} label="Download" />
-                  <OpenButton blob={primary.blob} filename={primary.filename} />
-                </div>
-                <p className="text-xs text-[var(--text-muted)]">{primary.note}</p>
-              </div>
-            ) : results.length > 1 ? (
-              <DownloadGroup
-                items={results.map((item) => ({ name: item.filename, blob: item.blob }))}
-                zipName="trimmed-audio.zip"
-                originalTotalBytes={totalBytes}
+            {files.length === 0 && results.length === 0 ? (
+              <ToolEmptyState
+                icon={<Scissors className="size-5" />}
+                title="Waveform & cut comparison"
+                description="Drop an audio file on the left to drag start and end handles across the waveform, audition the loop, and compare the cut clip."
               />
             ) : null}
-          </ResultsPanel>
-        ) : null}
-
-        <Notice tone="info" icon={<Info className="size-4" />}>
-          The cut is sample-accurate: the range is copied by sample index, not re-rendered through a time window. Fades are
-          the only thing added on top.
-        </Notice>
-
-        <PrivacyNote mode="local" detailed />
-      </div>
+          </>
+        }
+      />
     </ToolShell>
   );
 }

@@ -39,6 +39,22 @@ function getGeminiV1BetaClient(): GoogleGenAI {
   });
 }
 
+function getGeminiImageClient(apiVersion?: "v1beta"): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    ...(apiVersion ? { apiVersion } : {}),
+    httpOptions: {
+      timeout: 120_000,
+      // Fail fast on permanent quota/billing/free-tier blocks instead of spending
+      // ~33s per model in SDK exponential backoff loops.
+      retryOptions: { attempts: 1 },
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+}
+
 function extractStatus(error: unknown): number | null {
   if (typeof error === "object" && error !== null && "status" in error) {
     const status = (error as { status?: unknown }).status;
@@ -597,6 +613,66 @@ export interface GeminiImageStage {
   elapsedMs?: number;
 }
 
+function extractGeminiImageOutput(interaction: {
+  output_image?: { data?: string; uri?: string; mime_type?: string };
+  output_text?: string;
+  steps?: ReadonlyArray<{
+    type?: string;
+    content?: ReadonlyArray<{
+      type?: string;
+      data?: string;
+      uri?: string;
+      mime_type?: string;
+      text?: string;
+    }>;
+  }>;
+}): {
+  data?: string;
+  uri?: string;
+  mimeType?: string;
+  text?: string;
+} {
+  if (interaction.output_image?.data || interaction.output_image?.uri) {
+    return {
+      data: interaction.output_image.data,
+      uri: interaction.output_image.uri,
+      mimeType: interaction.output_image.mime_type,
+      text: interaction.output_text?.trim() || undefined,
+    };
+  }
+
+  let fallbackText = interaction.output_text?.trim() || "";
+  for (const step of interaction.steps ?? []) {
+    if (step?.type !== "model_output") continue;
+    for (const block of step.content ?? []) {
+      if (block?.type === "image" && (block.data || block.uri)) {
+        return {
+          data: block.data,
+          uri: block.uri,
+          mimeType: block.mime_type,
+          text: fallbackText || undefined,
+        };
+      }
+      if (block?.type === "text" && block.text && !fallbackText) {
+        fallbackText = block.text.trim();
+      }
+    }
+  }
+
+  return { text: fallbackText || undefined };
+}
+
+function isBillingOrFreeTierBlocked(status: number | null, lowerMessage: string): boolean {
+  return (
+    status === 402 ||
+    lowerMessage.includes("limit: 0") ||
+    lowerMessage.includes("free tier") ||
+    lowerMessage.includes("paid") ||
+    lowerMessage.includes("billing") ||
+    lowerMessage.includes("upgrade your tier")
+  );
+}
+
 /**
  * Generates or edits an image using Gemini's Interactions API
  * (`gemini-3.1-flash-lite-image` default, `gemini-nano-banana-3` for upscaling
@@ -611,7 +687,7 @@ export async function runGeminiImage(params: {
   backgroundHandling?: string;
   onStage?: (stage: GeminiImageStage) => void;
 }): Promise<{ mime: string; base64: string; model: string; revisedPrompt?: string }> {
-  const ai = getGeminiClient();
+  const ai = getGeminiImageClient();
   const aspectRatio = mapSizeToAspectRatio(params.size);
   const preferPro =
     params.task === "image-upscaler" ||
@@ -660,31 +736,61 @@ export async function runGeminiImage(params: {
         elapsedMs: Date.now() - startedAt,
       });
 
-      const out = interaction.output_image;
-      if (out?.data) {
+      const extracted = extractGeminiImageOutput(interaction as Parameters<typeof extractGeminiImageOutput>[0]);
+      if (extracted.data) {
         return {
-          mime: out.mime_type || "image/png",
-          base64: out.data,
+          mime: extracted.mimeType || "image/png",
+          base64: extracted.data,
           model,
-          ...(interaction.output_text?.trim()
-            ? { revisedPrompt: interaction.output_text.trim().slice(0, 1800) }
-            : {}),
+          ...(extracted.text ? { revisedPrompt: extracted.text.slice(0, 1800) } : {}),
         };
       }
 
-      if (out?.uri) {
-        const fetched = await fetch(out.uri);
+      if (extracted.uri) {
+        let parsedUri: URL;
+        try {
+          parsedUri = new URL(extracted.uri);
+        } catch {
+          throw new AiError("upstream", { detail: "Gemini returned an invalid image URI" });
+        }
+        if (
+          parsedUri.protocol !== "https:" ||
+          (parsedUri.hostname !== "generativelanguage.googleapis.com" &&
+            !parsedUri.hostname.endsWith(".googleapis.com"))
+        ) {
+          throw new AiError("upstream", {
+            detail: `Unexpected image output host: ${parsedUri.origin}`,
+          });
+        }
+        const fetched = await fetch(parsedUri, {
+          headers: {
+            "x-goog-api-key": process.env.GEMINI_API_KEY ?? "",
+            "User-Agent": "aistudio-build",
+          },
+          redirect: "error",
+          signal: AbortSignal.timeout(30_000),
+        });
         if (fetched.ok) {
           const buf = Buffer.from(await fetched.arrayBuffer());
-          return {
-            mime: out.mime_type || fetched.headers.get("content-type") || "image/png",
-            base64: buf.toString("base64"),
-            model,
-          };
+          if (buf.byteLength > 0) {
+            return {
+              mime:
+                extracted.mimeType ||
+                fetched.headers.get("content-type")?.split(";")[0]?.trim() ||
+                "image/png",
+              base64: buf.toString("base64"),
+              model,
+              ...(extracted.text ? { revisedPrompt: extracted.text.slice(0, 1800) } : {}),
+            };
+          }
         }
       }
 
-      throw new AiError("upstream", { detail: "Gemini did not return image bytes" });
+      throw new AiError("upstream", {
+        detail: extracted.text
+          ? `Gemini returned text instead of an image: ${extracted.text.slice(0, 160)}`
+          : `Gemini did not return image bytes (status: ${interaction.status ?? "unknown"})`,
+      });
     } catch (error) {
       lastError = error;
       if (error instanceof AiError) {
@@ -696,14 +802,14 @@ export async function runGeminiImage(params: {
       const raw = error instanceof Error ? error.message : String(error ?? "");
       const lower = raw.toLowerCase();
 
-      // Paid-tier / billing gating on image models deserves an explicit billing message.
-      if (
-        lower.includes("paid") ||
-        lower.includes("billing") ||
-        lower.includes("tier") ||
-        status === 402
-      ) {
-        if (attempt < modelAttempts.length - 1) continue;
+      // Paid-tier / billing / 0-quota gating applies to all Gemini image models — fail fast
+      // instead of burning another 30s on the secondary paid image model.
+      if (isBillingOrFreeTierBlocked(status, lower)) {
+        console.error(
+          "[gemini-image]",
+          status ?? "billing",
+          redactCredentials(raw).slice(0, 240),
+        );
         throw new AiError("billing", {
           detail:
             "Gemini image generation requires an API key linked to a billing-enabled Google AI project.",
@@ -711,9 +817,25 @@ export async function runGeminiImage(params: {
         });
       }
 
+      if (
+        lower.includes("prohibited") ||
+        lower.includes("safety") ||
+        lower.includes("content_policy") ||
+        lower.includes("moderation") ||
+        lower.includes("blocked")
+      ) {
+        throw new AiError("content_filtered", {
+          detail: "Gemini safety filters blocked this image request.",
+          cause: error,
+        });
+      }
+
       const classified = classifyGeminiError(error);
-      if (attempt < modelAttempts.length - 1 && (classified.retryable || status === 404 || status === 400)) {
-        await sleep(200);
+      if (
+        attempt < modelAttempts.length - 1 &&
+        (classified.retryable || status === 404 || status === 400)
+      ) {
+        await sleep(250);
         continue;
       }
 
