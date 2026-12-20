@@ -75,6 +75,7 @@ export function getEnvRequirements(): readonly EnvRequirement[] {
     { name: "AI_TIMEOUT_MS", required: false, purpose: "Upstream request timeout (default 60000)" },
     { name: "PDF_ENCRYPTION_API_KEY", required: false, purpose: "Enables PDF password protect / remove" },
     { name: "TRANSCRIPTION_API_KEY", required: false, purpose: "Optional override transcription provider key" },
+    { name: "PAGESPEED_API_KEY", required: false, purpose: "Optional Google PageSpeed Insights API key for website speed checks and quota management" },
     { name: "DATABASE_URL", required: false, purpose: "Persists favourites, history, usage and tool requests for signed-in users" },
     { name: "AUTH_SECRET", required: false, purpose: "Session signing secret for authentication" },
     { name: "ADMIN_SECRET", required: false, purpose: "Unlocks /admin when no auth provider is configured" },
