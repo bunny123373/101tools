@@ -610,4 +610,113 @@ export const VIDEO_TOOLS: readonly Tool[] = [
     ],
     related: ["video-watermark", "video-frames", "video-compressor", "video-trimmer"],
   },
+  {
+    id: "ai-video-upscaler",
+    name: "AI Video Upscaler",
+    slug: "ai-video-upscaler",
+    category: "video",
+    description:
+      "Upscale and sharpen short videos in your browser to 720p, 1080p, or 2× dimensions with adjustable crispness and contrast enhancement.",
+    intro:
+      "Boost resolution and micro-contrast on short clips directly inside your browser using high-quality canvas resampling, unsharp masking, and WebM recording.",
+    icon: "Maximize2",
+    keywords: ["video upscaler", "enhance video", "upscale to 1080p", "sharpen video", "hd video"],
+    route: "/tools/video/ai-video-upscaler",
+    processing: "local",
+    status: "beta",
+    addedOn: "2026-12-19",
+    actionLabel: "Upscale video",
+    features: [
+      "Target presets for 720p HD, 1080p Full HD, or exact 2× scaling",
+      "Adjustable sharpen filter, contrast lift, and brightness tuning",
+      "Live progress bar with real frame count and downloadable WebM export",
+      "Runs locally without uploading videos to a server",
+    ],
+    howItWorks: [
+      "Upload a short video clip (MP4, WebM, MOV).",
+      "Select target scale, sharpen amount, and optional contrast enhancement.",
+      "Render locally and download the upscaled WebM file.",
+    ],
+    faq: [
+      {
+        question: "How long does upscaling take?",
+        answer:
+          "Because the browser encodes frames in real time via MediaRecorder, a 10-second clip takes about 10 seconds to render.",
+      },
+    ],
+    related: ["video-resizer", "video-stabilizer", "video-compressor"],
+  },
+  {
+    id: "video-stabilizer",
+    name: "Video Stabilizer",
+    slug: "video-stabilizer",
+    category: "video",
+    description:
+      "Smooth out handheld camera shake locally in your browser using frame-to-frame motion tracking, trajectory smoothing, and automatic edge crop.",
+    intro:
+      "Reduce jitter on handheld clips by measuring frame shifts, smoothing the camera path, and re-rendering a steadier video right in your tab.",
+    icon: "SlidersHorizontal",
+    keywords: ["video stabilizer", "deshake", "fix shaky video", "smooth handheld video"],
+    route: "/tools/video/video-stabilizer",
+    processing: "local",
+    status: "beta",
+    addedOn: "2026-12-19",
+    actionLabel: "Stabilize video",
+    features: [
+      "Measures frame-to-frame translation shift across consecutive frames",
+      "Adjustable smoothing strength and edge zoom crop to hide moving borders",
+      "Compares original and stabilized playback side by side",
+      "Exports a playable WebM file locally with zero server upload",
+    ],
+    howItWorks: [
+      "Upload a short shaky video clip.",
+      "Pick smoothing strength and crop zoom factor.",
+      "Run stabilization to analyze motion and render a smoother WebM output.",
+    ],
+    faq: [
+      {
+        question: "Why is zoom crop needed?",
+        answer:
+          "Shifting a frame to cancel shake exposes thin empty edges; a slight zoom (5–15%) keeps the frame clean and full-bleed.",
+      },
+    ],
+    related: ["ai-video-upscaler", "video-cropper", "video-compressor"],
+  },
+  {
+    id: "video-subtitle-translator",
+    name: "Video Subtitle Translator",
+    slug: "video-subtitle-translator",
+    category: "video",
+    description:
+      "Translate .SRT and .VTT subtitle files into 16+ languages with AI while strictly preserving every cue number and exact timestamp.",
+    intro:
+      "Upload an SRT or VTT subtitle file (or paste captions directly), pick your target language, inspect side-by-side cues, and download a valid translated file.",
+    icon: "Languages",
+    keywords: ["subtitle translator", "translate srt", "translate vtt", "video captions translator"],
+    route: "/tools/video/video-subtitle-translator",
+    processing: "ai",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Translate subtitles",
+    features: [
+      "Supports both .SRT and .VTT subtitle formats",
+      "Preserves cue numbers and exact HH:MM:SS timestamps automatically",
+      "16+ target languages with natural subtitle phrasing",
+      "Side-by-side Original vs Translated preview with Copy and Download",
+    ],
+    howItWorks: [
+      "Upload a .SRT or .VTT file or paste subtitle text.",
+      "Choose your target language and click Translate subtitles.",
+      "Review the aligned cue table and download the translated subtitle file.",
+    ],
+    faq: [
+      {
+        question: "Will the timing stay in sync with my video?",
+        answer:
+          "Yes — only the spoken text lines are translated; every timestamp is re-assembled verbatim from your original file.",
+      },
+    ],
+    related: ["speech-to-text", "ai-translator", "video-to-gif"],
+  },
 ];

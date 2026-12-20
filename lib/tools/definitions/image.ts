@@ -1082,4 +1082,120 @@ export const IMAGE_TOOLS: readonly Tool[] = [
     ],
     related: ["image-watermark", "image-compressor", "image-metadata", "image-blur"],
   },
+  {
+    id: "passport-photo-maker",
+    name: "Passport Photo Maker",
+    slug: "passport-photo-maker",
+    category: "image",
+    description:
+      "Crop, position, and tint ID and passport photos to official US, UK, EU, India, Canada, Japan, and Australia sizes. Export single photos or a printable 4×6 sheet.",
+    intro:
+      "Pick a country preset, align your face inside the head-height guide, adjust background colour, and download either a single ID photo or a ready-to-print 4×6 inch sheet.",
+    icon: "User",
+    keywords: ["passport photo", "visa photo", "id photo", "2x2 photo", "35x45mm", "printable sheet"],
+    route: "/tools/image/passport-photo-maker",
+    processing: "local",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Export photo",
+    features: [
+      "Official presets for US (2×2 in), UK/EU/India (35×45 mm), Canada (50×70 mm), Australia, Japan, and Square",
+      "Drag, zoom, and rotate controls with a crisp head-height framing guide",
+      "Background tint options (white, off-white, light blue, light gray)",
+      "Exports a high-resolution single image or a 4×6 inch (300 DPI) printable multi-photo sheet",
+      "100% local in your browser — photos never leave your device",
+    ],
+    howItWorks: [
+      "Upload a clear, front-facing portrait photo.",
+      "Choose your target country preset and align your face inside the guide.",
+      "Download a single photo or a tiled 4×6 sheet ready for printing.",
+    ],
+    faq: [
+      {
+        question: "Are my passport photos uploaded to any server?",
+        answer:
+          "No. Everything runs locally on an HTML5 canvas inside your browser tab.",
+      },
+      {
+        question: "Does it export printable sheets?",
+        answer:
+          "Yes — click Export 4×6 Sheet to generate a 1200×1800 px print layout tiled with cut lines.",
+      },
+    ],
+    related: ["image-cropper", "image-resizer", "image-compressor", "ai-background-remover"],
+  },
+  {
+    id: "photo-colorizer",
+    name: "Photo Colorizer",
+    slug: "photo-colorizer",
+    category: "image",
+    description:
+      "Restore realistic colour to black-and-white and sepia photographs using AI while preserving original faces, grain, and detail.",
+    intro:
+      "Upload a vintage black-and-white or sepia photo, choose a colour mood, and compare the colorized output side by side.",
+    icon: "Palette",
+    keywords: ["colorize photo", "black and white to color", "old photo restore", "sepia", "ai colorizer"],
+    route: "/tools/image/photo-colorizer",
+    processing: "ai",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Colorize",
+    features: [
+      "Turns black-and-white and sepia photos into natural colour images",
+      "Side-by-side Original vs Colorized comparison",
+      "Style presets from Natural and Warm Vintage to Vivid Modern",
+      "Automatically saved to your AI Image Gallery for remixing",
+    ],
+    howItWorks: [
+      "Upload a black-and-white or sepia photograph.",
+      "Choose a colour mood or add optional notes about specific clothing or scenery colours.",
+      "Download the colorized result or save it directly to Google Drive.",
+    ],
+    faq: [
+      {
+        question: "Are the restored colours historically exact?",
+        answer:
+          "The model predicts plausible natural colours based on lighting, clothing, and context. Add optional colour hints if you know specific details.",
+      },
+    ],
+    related: ["ai-image-enhancer", "ai-image-upscaler", "ai-background-remover"],
+  },
+  {
+    id: "image-to-3d-converter",
+    name: "Image to 3D Converter",
+    slug: "image-to-3d-converter",
+    category: "image",
+    description:
+      "Turn any photo, logo, or heightmap into an interactive rotatable 3D relief mesh and export print-ready STL or OBJ files right in your browser.",
+    intro:
+      "Convert brightness values into a real 3D heightmap mesh. Orbit to inspect the geometry, tune depth and resolution, and download STL or OBJ.",
+    icon: "Layers",
+    keywords: ["image to 3d", "lithophane", "heightmap", "stl exporter", "obj converter", "3d relief"],
+    route: "/tools/image/image-to-3d-converter",
+    processing: "local",
+    status: "stable",
+    addedOn: "2026-12-19",
+    actionLabel: "Export 3D",
+    features: [
+      "Real-time interactive 3D shaded mesh preview with drag-to-orbit and zoom",
+      "Adjustable relief depth, base thickness, mesh resolution, smoothing, and invert depth",
+      "Exports watertight binary STL for 3D printing and clean Wavefront OBJ files",
+      "Runs entirely in your browser with no file uploads",
+    ],
+    howItWorks: [
+      "Upload an image, logo, or texture.",
+      "Tune depth, base thickness, smoothing, and resolution while orbiting the 3D preview.",
+      "Export as .STL for slicers or .OBJ for 3D editors.",
+    ],
+    faq: [
+      {
+        question: "Can I 3D print the exported STL?",
+        answer:
+          "Yes — the STL exporter builds a solid flat-backed relief plate with side walls and your chosen base thickness.",
+      },
+    ],
+    related: ["image-converter", "image-resizer", "image-compressor"],
+  },
 ];

@@ -586,4 +586,151 @@ export const AUDIO_TOOLS: readonly Tool[] = [
     ],
     related: ["audio-trimmer", "mp3-converter", "wav-converter"],
   },
+  {
+    id: "ai-vocal-remover",
+    name: "AI Vocal Remover",
+    slug: "ai-vocal-remover",
+    category: "audio",
+    description:
+      "Remove center-panned vocals for karaoke tracks or isolate vocal bands locally in your browser, with bass preservation, live A/B preview, and WAV export.",
+    intro:
+      "Separate lead vocals from stereo tracks right in your browser using mid/side phase cancellation, bass retention, and bandpass filtering — no upload required.",
+    icon: "VolumeX",
+    keywords: ["vocal remover", "karaoke maker", "acapella", "remove voice", "instrumental", "stem splitter"],
+    route: "/tools/audio/ai-vocal-remover",
+    processing: "local",
+    status: "beta",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Process audio",
+    features: [
+      "Karaoke (remove center vocals) and Vocal Isolate (focus mid band) modes",
+      "Bass retention cutoff so kick drums and sub-bass remain solid in mono",
+      "Instant Original vs Processed A/B playback toggle",
+      "Exports uncompressed 16-bit WAV audio straight from your browser",
+    ],
+    howItWorks: [
+      "Upload a stereo music track (MP3, WAV, M4A, OGG).",
+      "Choose Remove Vocals or Isolate Vocals and tune strength and bass cutoff.",
+      "Compare Original and Processed live, then download the WAV file.",
+    ],
+    faq: [
+      {
+        question: "Why does it work best on stereo songs?",
+        answer:
+          "Phase cancellation removes sounds identical in left and right channels — typically lead vocals — while preserving panned instruments. Mono tracks cannot be phase-cancelled.",
+      },
+    ],
+    related: ["audio-normalizer", "audio-noise-reduction", "wav-converter"],
+  },
+  {
+    id: "audio-to-midi-converter",
+    name: "Audio to MIDI Converter",
+    slug: "audio-to-midi-converter",
+    category: "audio",
+    description:
+      "Detect pitch contours from monophonic audio recordings, preview them on an interactive piano roll, and export standard .MID files locally.",
+    intro:
+      "Upload a vocal hum, flute line, or single-note melody to extract MIDI notes in the browser with autocorrelation pitch tracking, visual piano roll, and synth preview.",
+    icon: "Music",
+    keywords: ["audio to midi", "wav to midi", "mp3 to midi", "pitch detection", "melody extractor"],
+    route: "/tools/audio/audio-to-midi-converter",
+    processing: "local",
+    status: "beta",
+    addedOn: "2026-12-19",
+    actionLabel: "Detect MIDI",
+    features: [
+      "Autocorrelation pitch detection tuned for monophonic voice and instruments",
+      "Interactive piano roll visualization with detected note list",
+      "Built-in browser synth preview of the extracted MIDI notes",
+      "Exports standard Type 0 .MID files compatible with any DAW",
+    ],
+    howItWorks: [
+      "Upload a clean single-note recording (voice, guitar line, synth, or piano melody).",
+      "Adjust sensitivity and minimum note duration to remove spurious glitches.",
+      "Preview the detected notes on the piano roll and download the .MID file.",
+    ],
+    faq: [
+      {
+        question: "Does it support full polyphonic chords?",
+        answer:
+          "It focuses on the dominant pitch per frame, so single-note melodies and vocals produce the cleanest MIDI output.",
+      },
+    ],
+    related: ["audio-trimmer", "ai-music-generator", "wav-converter"],
+  },
+  {
+    id: "speech-to-text",
+    name: "Speech to Text",
+    slug: "speech-to-text",
+    category: "audio",
+    description:
+      "Transcribe uploaded audio files with AI or dictate live from your microphone. Export clean transcripts as TXT or timestamped SRT subtitles.",
+    intro:
+      "Upload MP3, WAV, M4A, or WebM recordings for accurate AI transcription with timestamps, or switch to live Microphone Dictation for instant browser capture.",
+    icon: "Mic",
+    keywords: ["speech to text", "voice to text", "dictation", "transcribe audio", "srt generator"],
+    route: "/tools/audio/speech-to-text",
+    processing: "ai",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Transcribe",
+    features: [
+      "File transcription powered by Gemini 3.5 Transcribe with optional language hint",
+      "Real-time live microphone dictation directly in supported browsers",
+      "Returns clean text plus timestamped segments when available",
+      "Copy to clipboard or download as .TXT or .SRT subtitles",
+    ],
+    howItWorks: [
+      "Pick File Upload for recordings (up to 18 MB) or Live Mic for real-time dictation.",
+      "Run transcription to get editable text and segment timestamps.",
+      "Copy or export your transcript as plain text or an SRT caption file.",
+    ],
+    faq: [
+      {
+        question: "Which browsers support live dictation?",
+        answer:
+          "Chrome, Edge, and Safari support the Web Speech API for live mic input. File upload transcription works in every browser.",
+      },
+    ],
+    related: ["video-subtitle-translator", "audio-noise-reduction", "ai-summarizer"],
+  },
+  {
+    id: "audio-noise-reduction",
+    name: "Audio Noise Reduction",
+    slug: "audio-noise-reduction",
+    category: "audio",
+    description:
+      "Clean up background hiss, fan noise, and low-end rumble in your browser with adaptive noise-floor gating and HP/LP filters. Export clean WAV audio.",
+    intro:
+      "Upload noisy voice notes, podcasts, or recordings to attenuate hum and hiss locally with real-time Original vs Denoised comparison.",
+    icon: "AudioWaveform",
+    keywords: ["noise reduction", "denoise audio", "remove background noise", "clean mic", "remove hiss"],
+    route: "/tools/audio/audio-noise-reduction",
+    processing: "local",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Reduce noise",
+    features: [
+      "Automatic noise-floor profiling from the quietest frames",
+      "Adjustable reduction strength, rumble high-pass filter, and hiss low-pass filter",
+      "Instant A/B audio preview comparing Original vs Denoised",
+      "100% browser-based processing with 16-bit WAV download",
+    ],
+    howItWorks: [
+      "Upload an audio file with steady background hiss, hum, or room noise.",
+      "Adjust reduction strength and cutoff filters to keep speech natural.",
+      "Compare before/after and export your cleaned WAV file.",
+    ],
+    faq: [
+      {
+        question: "Does my recording leave my device?",
+        answer:
+          "No. Filtering and noise gating run entirely via Web Audio API inside your browser tab.",
+      },
+    ],
+    related: ["ai-vocal-remover", "remove-silence", "audio-normalizer"],
+  },
 ];

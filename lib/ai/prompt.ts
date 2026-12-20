@@ -322,6 +322,14 @@ export const IMAGE_TASK_DIRECTIVES: Readonly<Record<string, string[]>> = {
   "background-generator": [
     "Produce a background plate only. It must have room for a subject to sit in front of it and must not contain people, text or objects.",
   ],
+  "photo-colorizer": [
+    "Colorize this black-and-white or sepia photograph with realistic, natural, historically plausible hues.",
+    "Preserve the exact faces, clothing details, textures, grain, framing, and lighting of the original image. Do not redraw or distort subjects.",
+  ],
+  "logo-maker": [
+    "Design a clean, professional, high-contrast brand logo mark on a solid uncluttered background with balanced symmetry and crisp edges.",
+    "Avoid photographic clutter, watermarks, or tiny unreadable details. Keep shapes scalable from favicon to billboard size.",
+  ],
   "image-analyzer": [
     "If you cannot read something, say 'not legible' rather than guessing.",
   ],

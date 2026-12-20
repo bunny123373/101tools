@@ -39,6 +39,8 @@ export const AI_IMAGE_TASKS = [
   "image-upscaler",
   "background-remover",
   "background-generator",
+  "photo-colorizer",
+  "logo-maker",
 ] as const;
 export type AiImageTask = (typeof AI_IMAGE_TASKS)[number];
 
@@ -53,6 +55,7 @@ export const AI_IMAGE_EDIT_TASKS = [
   "image-enhancer",
   "image-upscaler",
   "background-remover",
+  "photo-colorizer",
 ] as const;
 export type AiImageEditTask = (typeof AI_IMAGE_EDIT_TASKS)[number];
 
@@ -236,6 +239,8 @@ export const AI_TASK_OPTION_KEYS = {
   "image-enhancer": ["strength", "instructions"],
   "image-upscaler": ["size", "strength", "instructions"],
   "background-remover": ["backgroundHandling", "detail", "instructions"],
+  "photo-colorizer": ["style", "detail", "creativity", "instructions"],
+  "logo-maker": ["size", "style", "creativity", "instructions"],
   "background-generator": ["size", "detail", "style", "creativity"],
   "image-analyzer": ["readout", "detail", "audience"],
 } as const satisfies Record<AiTask, readonly AiOptionKey[]>;

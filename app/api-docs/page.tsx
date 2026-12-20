@@ -7,6 +7,7 @@ import { getEnvRequirements } from "@/lib/tools/runtime";
 import { getAiPublicStatus } from "@/lib/ai/config";
 import { clampDescription } from "@/lib/seo";
 import { JsonLd } from "@/components/layout/JsonLd";
+import { ApiExplorer } from "@/components/api/ApiExplorer";
 
 export const metadata: Metadata = {
   title: "API documentation",
@@ -27,9 +28,51 @@ const ENDPOINTS = [
   },
   {
     method: "GET",
+    path: "/api/stats",
+    auth: "None",
+    summary: "Live catalogue totals, local/server/AI breakdown, newest tools, AI provider status, and opt-in anonymous open counts.",
+  },
+  {
+    method: "GET",
+    path: "/api/categories",
+    auth: "None",
+    summary: "All categories with tool counts, ready counts, processing breakdowns, and featured tools.",
+  },
+  {
+    method: "GET",
     path: "/api/tools",
     auth: "None",
     summary: `The full tool catalogue as JSON — the same registry that renders this site. Filter with ?category=, ?q= and ?status=, cap with ?limit= (max 200).`,
+  },
+  {
+    method: "GET",
+    path: "/api/tools/{id}",
+    auth: "None",
+    summary: "Full metadata for a single tool by ID or slug, including its category info and related tools.",
+  },
+  {
+    method: "GET",
+    path: "/api/openapi.json",
+    auth: "None",
+    summary: "Machine-readable OpenAPI 3.1.0 specification for importing into Postman, Insomnia, or SDK generators.",
+  },
+  {
+    method: "POST",
+    path: "/api/analytics/ping",
+    auth: "None",
+    summary: "Opt-in anonymous open counter used only when enabled in Settings. Accepts a known registry toolId only — zero PII or file data.",
+  },
+  {
+    method: "GET",
+    path: "/api/tools/builder",
+    auth: "None",
+    summary: "List buildable experimental tool templates.",
+  },
+  {
+    method: "POST",
+    path: "/api/tools/builder",
+    auth: "None",
+    summary: "Experimental. Map a plain-language description onto an existing tool template. Returns a template id, never code.",
   },
   {
     method: "POST",
@@ -60,12 +103,6 @@ const ENDPOINTS = [
     path: "/api/contact",
     auth: "None",
     summary: "Deliver a contact message. Rate limited to 5/min. The response reports where the message was actually delivered.",
-  },
-  {
-    method: "POST",
-    path: "/api/tools/builder",
-    auth: "None",
-    summary: "Experimental. Map a plain-language description onto an existing tool template. Returns a template id, never code.",
   },
 ] as const;
 
@@ -119,6 +156,10 @@ export default function ApiDocsPage() {
         <pre className="mt-3 overflow-x-auto rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-4 font-mono text-[13px] text-[var(--text-ink)]">
           {SITE.url}
         </pre>
+      </section>
+
+      <section className="mt-8">
+        <ApiExplorer />
       </section>
 
       <section className="mt-8">

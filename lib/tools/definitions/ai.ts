@@ -753,4 +753,152 @@ export const AI_TOOLS: readonly Tool[] = [
     ],
     related: ["ai-pdf-chat", "ai-text-generator", "ai-prompt-generator", "ai-rewriter"],
   },
+  {
+    id: "ai-music-generator",
+    name: "AI Music Generator",
+    slug: "ai-music-generator",
+    category: "ai",
+    description:
+      "Compose multi-track chord progressions, melodies, basslines, and beats from a text prompt. Play live with a built-in synth and export WAV or MIDI.",
+    intro:
+      "Describe a mood or pick a genre, set key and BPM, and generate a playable multi-track composition you can audition live and export as real WAV audio or MIDI.",
+    icon: "Music",
+    keywords: ["ai music generator", "beat maker", "chord progression", "midi generator", "synth"],
+    route: "/tools/ai/ai-music-generator",
+    processing: "ai",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Compose track",
+    features: [
+      "Genre presets: Lo-Fi Chill, Synthwave, Cinematic Ambient, Acoustic Pop, and Upbeat Beat",
+      "Custom key, BPM, and bar length controls with real AI composition + instant fallback",
+      "Interactive multi-track step timeline with live Web Audio synthesizer playback",
+      "Exports real downloadable .WAV audio and standard .MID files",
+    ],
+    howItWorks: [
+      "Describe the mood or select a genre preset, key, and tempo.",
+      "Generate a structured chord, bass, melody, and drum pattern.",
+      "Play it live in your browser and download WAV or MIDI.",
+    ],
+    faq: [
+      {
+        question: "Can I use the exported MIDI in my DAW?",
+        answer:
+          "Yes — the exported .MID file loads cleanly in Ableton, FL Studio, Logic Pro, GarageBand, and any other DAW.",
+      },
+    ],
+    related: ["audio-to-midi-converter", "ai-vocal-remover", "ai-prompt-generator"],
+  },
+  {
+    id: "ai-logo-maker",
+    name: "AI Logo Maker",
+    slug: "ai-logo-maker",
+    category: "ai",
+    description:
+      "Generate crisp brand marks, monograms, emblems, and app icons with AI. Preview instantly on dark and light backgrounds and download PNG.",
+    intro:
+      "Enter your brand name, industry, and visual direction to generate scalable logo concepts with instant light and dark surface mockups.",
+    icon: "Sparkles",
+    keywords: ["ai logo maker", "logo generator", "brand icon", "monogram maker", "app icon"],
+    route: "/tools/ai/ai-logo-maker",
+    processing: "ai",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Generate logo",
+    features: [
+      "Logo presets: Minimalist Mark, Geometric Monogram, Vintage Emblem, Mascot, Gradient Icon",
+      "Live dark and light surface preview cards to test contrast",
+      "Saved automatically to your AI Image Gallery for easy remixing",
+      "Download full image or save directly to Google Drive",
+    ],
+    howItWorks: [
+      "Enter your brand name, industry, and optional icon or colour notes.",
+      "Choose a logo style and framing ratio, then generate.",
+      "Preview on dark and light backgrounds and download your favorite concept.",
+    ],
+    faq: [
+      {
+        question: "Can I save logos to compare later?",
+        answer:
+          "Yes — every logo generated is added to your saved gallery where you can preview, download, or remix its settings.",
+      },
+    ],
+    related: ["ai-image-generator", "ai-background-remover", "image-to-3d-converter"],
+  },
+  {
+    id: "ai-presentation-maker",
+    name: "AI Presentation Maker",
+    slug: "ai-presentation-maker",
+    category: "ai",
+    description:
+      "Turn any topic or outline into a complete slide deck with titles, key bullets, metrics, and speaker notes. Present live or export HTML and Markdown.",
+    intro:
+      "Give a brief, pick a slide count and theme, and get a polished interactive deck you can edit, present fullscreen, or download as a standalone HTML slideshow.",
+    icon: "PanelTop",
+    keywords: ["ai presentation maker", "slide deck generator", "pitch deck", "powerpoint outline"],
+    route: "/tools/ai/ai-presentation-maker",
+    processing: "ai",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Create deck",
+    features: [
+      "Generates 5 to 12 structured slides with bullets, highlights, and speaker notes",
+      "Five visual themes: Midnight, Clean White, Crimson Studio, Emerald Executive, Cobalt Deck",
+      "Interactive slide viewer with keyboard navigation and inline editing",
+      "Exports a standalone .HTML slideshow (arrow-key navigation) or .MD outline",
+    ],
+    howItWorks: [
+      "Enter your presentation topic, audience, slide count, and theme.",
+      "Edit any generated slide title, bullets, or speaker notes inline.",
+      "Present directly or export as a standalone HTML deck or Markdown file.",
+    ],
+    faq: [
+      {
+        question: "Does the exported HTML presentation work offline?",
+        answer:
+          "Yes — it downloads as a single self-contained HTML file you can open in any browser and present with arrow keys.",
+      },
+    ],
+    related: ["ai-chat", "ai-text-generator", "ai-summarizer"],
+  },
+  {
+    id: "ai-image-to-video",
+    name: "AI Image to Video",
+    slug: "ai-image-to-video",
+    category: "ai",
+    description:
+      "Animate any still photo or generated image into a smooth cinematic video clip with Ken Burns zoom, pan, drift, title overlays, and WebM export.",
+    intro:
+      "Pick a photo from your device or your saved AI Image Gallery, choose a camera motion preset and aspect ratio, preview live, and export a real playable WebM video.",
+    icon: "Clapperboard",
+    keywords: ["image to video", "animate photo", "ken burns", "photo slideshow video", "reel maker"],
+    route: "/tools/ai/ai-image-to-video",
+    processing: "local",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Render video",
+    features: [
+      "Motion presets: Zoom In, Zoom Out, Pan Left/Right, Diagonal Drift, Breathe Pulse, and Parallax Tilt",
+      "Supports 16:9, 9:16 (Reels/Shorts), 1:1, and 4:5 output frames",
+      "Optional title/subtitle overlay, vignette, and smooth fade-in/out",
+      "Works with uploaded photos or one-tap picks from your saved AI Image Gallery",
+    ],
+    howItWorks: [
+      "Upload an image or select one from your saved gallery.",
+      "Choose motion preset, duration (3–10 s), aspect ratio, and optional caption.",
+      "Preview live and click Export WebM Video to render and download locally.",
+    ],
+    faq: [
+      {
+        question: "Does this upload my photo to render the video?",
+        answer:
+          "No. Animation and WebM encoding run completely inside your browser via Canvas and MediaRecorder.",
+      },
+    ],
+    related: ["video-to-gif", "ai-image-generator", "ai-video-upscaler"],
+  },
 ];

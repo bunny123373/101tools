@@ -1266,4 +1266,150 @@ export const DEVELOPER_TOOLS: readonly Tool[] = [
     ],
     related: ["password-generator", "hash-generator", "base64-encoder", "json-formatter"],
   },
+  {
+    id: "website-speed-checker",
+    name: "Website Speed Checker",
+    slug: "website-speed-checker",
+    category: "developer",
+    description:
+      "Measure real TTFB, total response time, HTML size, compression, security headers, script/image counts, and SEO basics for any public website URL.",
+    intro:
+      "Enter a public URL to run a live server timing and header audit showing real TTFB, payload weight, compression status, asset counts, and actionable recommendations.",
+    icon: "Gauge",
+    keywords: ["website speed checker", "ttfb test", "page speed", "site audit", "performance test"],
+    route: "/tools/developer/website-speed-checker",
+    processing: "server",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Check speed",
+    features: [
+      "Real TTFB, total transfer time, HTTP status, and HTML payload bytes",
+      "Checks gzip/Brotli compression, Cache-Control, HSTS, CSP, and X-Content-Type-Options",
+      "Counts external scripts, stylesheets, images, and basic SEO tags",
+      "Actionable performance recommendations with SSRF-protected server fetching",
+    ],
+    howItWorks: [
+      "Enter any public https:// or http:// URL.",
+      "Our server fetches the page headers and HTML safely with a 10-second timeout.",
+      "Inspect timings, headers, asset counts, and prioritized improvement tips.",
+    ],
+    faq: [
+      {
+        question: "Why can local or internal URLs not be checked?",
+        answer:
+          "For safety, the checker only fetches publicly routable HTTP/HTTPS domains and blocks localhost and private IP ranges.",
+      },
+    ],
+    related: ["meta-tags-generator", "sitemap-generator", "robots-txt-generator"],
+  },
+  {
+    id: "meta-tags-generator",
+    name: "Meta Tags Generator",
+    slug: "meta-tags-generator",
+    category: "developer",
+    description:
+      "Generate SEO meta tags, OpenGraph tags, and Twitter Card tags with live Google Search and social share card previews.",
+    intro:
+      "Fill in your page details, watch character counters and live search/social previews update in real time, then copy or download clean HTML head tags.",
+    icon: "Tags",
+    keywords: ["meta tags generator", "seo tags", "open graph", "twitter card", "og tags"],
+    route: "/tools/developer/meta-tags-generator",
+    processing: "local",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-19",
+    actionLabel: "Copy HTML",
+    features: [
+      "Title & description character gauges aligned with search snippet limits",
+      "Live Google search result preview and social link card preview",
+      "Supports canonical URL, OpenGraph, Twitter Card, robots, author, locale, and theme-color",
+      "One-click copy or download as meta-tags.html",
+    ],
+    howItWorks: [
+      "Enter your page title, description, URL, and optional share image.",
+      "Adjust robots directives, card type, and theme colour.",
+      "Copy the generated <head> HTML snippet directly into your site.",
+    ],
+    faq: [
+      {
+        question: "What is the recommended length for title and description?",
+        answer:
+          "Aim for 50–60 characters for page titles and 140–160 characters for meta descriptions so snippets avoid truncation.",
+      },
+    ],
+    related: ["sitemap-generator", "robots-txt-generator", "website-speed-checker"],
+  },
+  {
+    id: "sitemap-generator",
+    name: "Sitemap Generator",
+    slug: "sitemap-generator",
+    category: "developer",
+    description:
+      "Build valid XML sitemaps (sitemap.xml) from a list of URLs or paths with changefreq, priority, and lastmod dates. Copy or download instantly.",
+    intro:
+      "Paste your base domain and page paths, customize crawl priority or update frequency per row, and export a clean standards-compliant sitemap.xml file.",
+    icon: "ScrollText",
+    keywords: ["sitemap generator", "sitemap.xml", "xml sitemap", "seo sitemap"],
+    route: "/tools/developer/sitemap-generator",
+    processing: "local",
+    status: "stable",
+    addedOn: "2026-12-19",
+    actionLabel: "Download XML",
+    features: [
+      "Bulk paste paths or full URLs (one per line) and auto-normalize with your base domain",
+      "Per-page or global lastmod, changefreq, and priority (0.0–1.0)",
+      "Properly XML-escapes special characters and deduplicates entries",
+      "Copy XML or download ready-to-deploy sitemap.xml",
+    ],
+    howItWorks: [
+      "Set your site's base URL (e.g. https://example.com).",
+      "Paste page paths or add rows with custom priority and frequency.",
+      "Copy or download your validated sitemap.xml file.",
+    ],
+    faq: [
+      {
+        question: "Where should I place sitemap.xml?",
+        answer:
+          "Host it at your site root (https://yourdomain.com/sitemap.xml) and reference it in your robots.txt file.",
+      },
+    ],
+    related: ["robots-txt-generator", "meta-tags-generator", "website-speed-checker"],
+  },
+  {
+    id: "robots-txt-generator",
+    name: "Robots.txt Generator",
+    slug: "robots-txt-generator",
+    category: "developer",
+    description:
+      "Create clean robots.txt files with one-click presets (allow all, block AI crawlers, staging), custom Allow/Disallow rules, crawl-delay, and sitemap links.",
+    intro:
+      "Pick a starting preset or compose custom User-agent rules, add your sitemap URL, and export a ready-to-upload robots.txt file.",
+    icon: "Shield",
+    keywords: ["robots.txt generator", "crawler rules", "block ai bots", "seo robots"],
+    route: "/tools/developer/robots-txt-generator",
+    processing: "local",
+    status: "stable",
+    addedOn: "2026-12-19",
+    actionLabel: "Download robots.txt",
+    features: [
+      "One-click presets: Allow All, Block AI Crawlers, E-commerce, and Staging (Disallow All)",
+      "Add multiple User-agent blocks with custom Allow, Disallow, and Crawl-delay rules",
+      "Optional sitemap URL lines automatically appended",
+      "Live preview with Copy and Download robots.txt",
+    ],
+    howItWorks: [
+      "Choose a preset or configure custom User-agent rules.",
+      "Add your sitemap.xml URL if available.",
+      "Copy or download robots.txt and place it at the root of your website.",
+    ],
+    faq: [
+      {
+        question: "Does robots.txt block unauthorized access?",
+        answer:
+          "No — robots.txt instructs well-behaved crawlers which paths to skip. Always protect private pages with authentication.",
+      },
+    ],
+    related: ["sitemap-generator", "meta-tags-generator", "website-speed-checker"],
+  },
 ] as const;

@@ -57,6 +57,7 @@ const ID_ALIASES = {
   "reading-time-calculator": "reading-time",
   "lorem-ipsum-generator": "lorem-ipsum",
   "text-diff-checker": "text-diff",
+  "image-to3d-converter": "image-to-3d-converter",
 };
 
 /** `ImageCompressorWorkspace` → `image-compressor` */
