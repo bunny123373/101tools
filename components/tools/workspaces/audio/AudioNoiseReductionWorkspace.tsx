@@ -179,11 +179,11 @@ export default function AudioNoiseReductionWorkspace() {
             hint="Automatically profiles the noise floor and applies rumble/hiss filters plus a smooth soft gate in your browser."
           />
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-            <section className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-[var(--text-ink)]">{file.name}</h2>
+                <div className="min-w-0">
+                  <h2 className="break-all text-sm font-semibold text-[var(--text-ink)]">{file.name}</h2>
                   <p className="mt-0.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                     {buffer ? `${buffer.duration.toFixed(1)}s · ${buffer.sampleRate} Hz` : "Decoding…"}
                     {floorDb !== null ? ` · estimated floor ${floorDb} dBFS` : ""}

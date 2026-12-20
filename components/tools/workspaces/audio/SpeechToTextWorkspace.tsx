@@ -190,7 +190,7 @@ export default function SpeechToTextWorkspace() {
         </div>
 
         {tab === "upload" ? (
-          <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
             <FileDropzone
               category="audio"
               maxBytes={18 * 1024 * 1024}

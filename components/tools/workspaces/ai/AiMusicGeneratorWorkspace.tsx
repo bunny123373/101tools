@@ -6,7 +6,10 @@ import {
   ChevronDown,
   Disc3,
   Download,
+  ExternalLink,
   FileText,
+  Gift,
+  Library,
   Mic,
   Music,
   Pause,
@@ -15,8 +18,10 @@ import {
   RotateCcw,
   RotateCw,
   Scissors,
+  Search,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Upload,
   Volume2,
   VolumeX,
@@ -764,6 +769,10 @@ interface FreeMusicSong {
   duration: number | null;
   lyrics: string | null;
   style: string | null;
+  /** Optional local history metadata added when saved in My Music. */
+  createdAt?: string;
+  model?: string;
+  instrumental?: boolean;
 }
 
 interface FreeMusicTask {
@@ -815,10 +824,96 @@ type EditMode = null | "extend" | "remix" | "replace";
 
 const FREEMUSIC_STORAGE_KEY = "balu_freemusic_songs_v1";
 const FREEMUSIC_PENDING_KEY = "balu_freemusic_pending_task_v1";
-const FREEMUSIC_MAX_SAVED = 20;
+const FREEMUSIC_DAILY_CLAIM_KEY = "balu_freemusic_daily_claim_v1";
+const FREEMUSIC_MAX_SAVED = 50;
+
+function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getTimeUntilTomorrowLabel(): string {
+  const now = new Date();
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+  const mins = Math.max(1, Math.ceil((tomorrow.getTime() - now.getTime()) / 60_000));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+function loadDailyClaimDate(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(FREEMUSIC_DAILY_CLAIM_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveDailyClaimDate(dateKey: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (dateKey) {
+      window.localStorage.setItem(FREEMUSIC_DAILY_CLAIM_KEY, dateKey);
+    } else {
+      window.localStorage.removeItem(FREEMUSIC_DAILY_CLAIM_KEY);
+    }
+  } catch {
+    // Ignore storage quota/access errors
+  }
+}
+
+function formatHistoryDate(iso: string | undefined): string | null {
+  if (!iso) return null;
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return null;
+  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "Just now";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86_400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function getSongDownloadUrl(song: FreeMusicSong): string | null {
+  const source = song.audio_url || song.download_url || null;
+  if (!source) return null;
+  const safeSlug =
+    (song.title || "ai-song")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "ai-song";
+  return `${proxyMediaUrl(source)}&download=1&filename=${encodeURIComponent(`${safeSlug}.mp3`)}`;
+}
 
 function proxyMediaUrl(url: string): string {
   return `/api/ai/music-pro/media?url=${encodeURIComponent(url)}`;
+}
+
+function extractApiError(errorField: unknown, fallback: string): string {
+  if (typeof errorField === "string" && errorField.trim()) return errorField.trim();
+  if (
+    typeof errorField === "object" &&
+    errorField !== null &&
+    "message" in errorField &&
+    typeof (errorField as { message?: unknown }).message === "string" &&
+    (errorField as { message: string }).message.trim()
+  ) {
+    return (errorField as { message: string }).message.trim();
+  }
+  return fallback;
+}
+
+function isPlayAbortError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = "name" in err && typeof err.name === "string" ? err.name : "";
+  const message = "message" in err && typeof err.message === "string" ? err.message : "";
+  return (
+    name === "AbortError" ||
+    /interrupted by a call to pause|interrupted by a new load request/i.test(message)
+  );
 }
 
 function loadSavedFreeMusicSongs(): FreeMusicSong[] {
@@ -865,9 +960,23 @@ function loadPendingTaskId(): string | null {
   }
 }
 
-function mergeSongsList(prev: FreeMusicSong[], incoming: FreeMusicSong[]): FreeMusicSong[] {
+function mergeSongsList(
+  prev: FreeMusicSong[],
+  incoming: FreeMusicSong[],
+  meta?: { model?: string; instrumental?: boolean },
+): FreeMusicSong[] {
   const byId = new Map<string, FreeMusicSong>();
-  for (const s of incoming) byId.set(s.id, s);
+  const nowIso = new Date().toISOString();
+  for (const s of incoming) {
+    const existing = prev.find((p) => p.id === s.id);
+    byId.set(s.id, {
+      ...existing,
+      ...s,
+      createdAt: s.createdAt ?? existing?.createdAt ?? nowIso,
+      model: s.model ?? existing?.model ?? meta?.model,
+      instrumental: s.instrumental ?? existing?.instrumental ?? meta?.instrumental,
+    });
+  }
   for (const s of prev) {
     if (!byId.has(s.id)) byId.set(s.id, s);
   }
@@ -907,6 +1016,20 @@ function FreeMusicProView({
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [songs, setSongs] = React.useState<FreeMusicSong[]>([]);
   const [selectedSongId, setSelectedSongId] = React.useState<string | null>(null);
+  const [historyQuery, setHistoryQuery] = React.useState("");
+  const [confirmClearHistory, setConfirmClearHistory] = React.useState(false);
+  const [claimedDate, setClaimedDate] = React.useState<string | null>(null);
+  const [claimResetIn, setClaimResetIn] = React.useState<string>(() => getTimeUntilTomorrowLabel());
+
+  React.useEffect(() => {
+    setClaimedDate(loadDailyClaimDate());
+    const id = window.setInterval(() => {
+      setClaimResetIn(getTimeUntilTomorrowLabel());
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const claimedToday = claimedDate === getTodayDateKey();
 
   const [audioPeaks, setAudioPeaks] = React.useState<number[]>([]);
   const [audioDuration, setAudioDuration] = React.useState(0);
@@ -949,6 +1072,7 @@ function FreeMusicProView({
   const [replaceNegativeTags, setReplaceNegativeTags] = React.useState("");
 
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
+  const previewSectionRef = React.useRef<HTMLElement | null>(null);
   const abortRef = React.useRef(false);
   const hydratedRef = React.useRef(false);
 
@@ -981,27 +1105,25 @@ function FreeMusicProView({
 
   // Decode real waveform peaks for the selected song preview
   React.useEffect(() => {
-    if (!proxiedAudioUrl) {
-      setAudioPeaks([]);
-      setAudioDuration(0);
-      return;
-    }
-    let cancelled = false;
-    fetch(proxiedAudioUrl)
+    setAudioPeaks([]);
+    setAudioDuration(selectedSong?.duration ?? 0);
+    if (!proxiedAudioUrl) return;
+    const controller = new AbortController();
+    fetch(proxiedAudioUrl, { signal: controller.signal })
       .then((res) => (res.ok ? res.blob() : null))
       .then((blob) => (blob ? decodeAudio(blob) : null))
       .then((buf) => {
-        if (cancelled || !buf) return;
+        if (controller.signal.aborted || !buf) return;
         setAudioPeaks(computeWaveformPeaks(buf, 96));
         setAudioDuration(buf.duration);
       })
       .catch(() => {
-        // Player still plays even if peak extraction fails
+        // Player still plays even if peak extraction fails or is aborted
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [proxiedAudioUrl]);
+  }, [proxiedAudioUrl, selectedSong?.duration]);
 
   React.useEffect(() => {
     if (!playing) return;
@@ -1060,69 +1182,117 @@ function FreeMusicProView({
     prefillEditForm(next, selectedSong);
   };
 
-  const pollTask = React.useCallback(async (uniqueId: string, actionLabel: string) => {
-    setBusyPhase("generating");
-    setTaskStatus(`Queued — ${actionLabel.toLowerCase()}…`);
+  const pollTask = React.useCallback(
+    async (uniqueId: string, actionLabel: string, options?: { immediate?: boolean }) => {
+      setBusyPhase("generating");
+      setTaskStatus(`Queued — ${actionLabel.toLowerCase()}…`);
 
-    const maxAttempts = 48; // ~4 minutes
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      await new Promise((r) => setTimeout(r, 5000));
-      if (abortRef.current) return;
+      const maxAttempts = 60; // ~5 minutes
+      let consecutiveTransientErrors = 0;
+      let nextDelayMs = options?.immediate ? 0 : 5000;
 
-      const statusRes = await fetch("/api/ai/music-pro/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ uniqueId }),
-      });
-      const statusJson = (await statusRes.json()) as {
-        ok?: boolean;
-        task?: FreeMusicTask | null;
-        error?: string;
-      };
-      if (!statusRes.ok || !statusJson.ok) {
-        throw new Error(statusJson.error || "Failed while checking song status.");
-      }
-
-      const task = statusJson.task;
-      if (!task) continue;
-
-      if (Array.isArray(task.songs) && task.songs.length > 0) {
-        setSongs((prev) => mergeSongsList(prev, task.songs));
-      }
-
-      if (task.status === "failed") {
-        savePendingTaskId(null);
-        throw new Error(
-          task.error_message || `${actionLabel} failed. Any credits are automatically refunded.`,
-        );
-      }
-
-      if (task.status === "running" || task.status === "partial") {
-        setTaskStatus(
-          task.status === "partial"
-            ? "Finishing audio mastering…"
-            : `${actionLabel} track…`,
-        );
-      }
-
-      if (task.is_complete || task.status === "succeeded") {
-        savePendingTaskId(null);
-        setBusyPhase("loading");
-        const readySongs = task.songs.filter((s) => s.audio_url);
-        if (readySongs[0]) {
-          setSelectedSongId(readySongs[0].id);
-          setCurrentTime(0);
-          setPlaying(false);
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        if (nextDelayMs > 0) {
+          await new Promise((r) => setTimeout(r, nextDelayMs));
         }
-        setBusyPhase(null);
-        setTaskStatus(null);
-        return;
-      }
-    }
+        nextDelayMs = 5000;
+        if (abortRef.current) return;
 
-    savePendingTaskId(null);
-    throw new Error(`Timed out waiting for ${actionLabel.toLowerCase()}. Please try again.`);
-  }, []);
+        let statusRes: Response;
+        let statusJson: {
+          ok?: boolean;
+          task?: FreeMusicTask | null;
+          error?: unknown;
+        } | null = null;
+
+        try {
+          statusRes = await fetch("/api/ai/music-pro/status", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ uniqueId }),
+          });
+          statusJson = (await statusRes.json().catch(() => null)) as {
+            ok?: boolean;
+            task?: FreeMusicTask | null;
+            error?: unknown;
+          } | null;
+        } catch {
+          consecutiveTransientErrors += 1;
+          if (consecutiveTransientErrors >= 6) {
+            throw new Error("Network error while checking song status. Reload to resume checking this track.");
+          }
+          setTaskStatus("Reconnecting to check song status…");
+          nextDelayMs = Math.min(12_000, 3000 * consecutiveTransientErrors);
+          continue;
+        }
+
+        if (!statusRes.ok || !statusJson?.ok) {
+          const isTransient =
+            statusRes.status === 429 ||
+            statusRes.status === 502 ||
+            statusRes.status === 503 ||
+            statusRes.status === 504;
+          const msg = extractApiError(statusJson?.error, `Failed while checking song status (HTTP ${statusRes.status}).`);
+          if (isTransient && consecutiveTransientErrors < 6) {
+            consecutiveTransientErrors += 1;
+            const retryAfter = Number(statusRes.headers.get("retry-after") ?? "");
+            nextDelayMs =
+              Number.isFinite(retryAfter) && retryAfter > 0
+                ? Math.min(15_000, retryAfter * 1000)
+                : Math.min(12_000, 3000 * consecutiveTransientErrors);
+            setTaskStatus(
+              statusRes.status === 429 ? "Waiting briefly to check song status…" : "Retrying status check…",
+            );
+            continue;
+          }
+          if (statusRes.status >= 400 && statusRes.status < 500 && statusRes.status !== 429) {
+            savePendingTaskId(null);
+          }
+          throw new Error(msg);
+        }
+
+        consecutiveTransientErrors = 0;
+        const task = statusJson.task;
+        if (!task) continue;
+
+        if (Array.isArray(task.songs) && task.songs.length > 0) {
+          setSongs((prev) => mergeSongsList(prev, task.songs, { model, instrumental }));
+        }
+
+        if (task.status === "failed") {
+          savePendingTaskId(null);
+          throw new Error(
+            task.error_message || `${actionLabel} failed. Any credits are automatically refunded.`,
+          );
+        }
+
+        if (task.status === "running" || task.status === "partial") {
+          setTaskStatus(
+            task.status === "partial" ? "Finishing audio mastering…" : `${actionLabel} track…`,
+          );
+        }
+
+        if (task.is_complete || task.status === "succeeded") {
+          savePendingTaskId(null);
+          setBusyPhase("loading");
+          const readySongs = task.songs.filter((s) => s.audio_url);
+          if (readySongs[0]) {
+            setSelectedSongId(readySongs[0].id);
+            setCurrentTime(0);
+            setPlaying(false);
+          }
+          setBusyPhase(null);
+          setTaskStatus(null);
+          return;
+        }
+      }
+
+      throw new Error(
+        `Still waiting on ${actionLabel.toLowerCase()}. Reload the page in a minute to check if it finished.`,
+      );
+    },
+    [instrumental, model],
+  );
 
   // Hydrate saved songs and resume any in-flight generation task after a reload
   React.useEffect(() => {
@@ -1136,9 +1306,8 @@ function FreeMusicProView({
     }
     const pendingId = loadPendingTaskId();
     if (pendingId) {
-      void pollTask(pendingId, "Resuming").catch((err) => {
+      void pollTask(pendingId, "Resuming", { immediate: true }).catch((err) => {
         if (!abortRef.current) {
-          savePendingTaskId(null);
           setErrorMsg(err instanceof Error ? err.message : "Could not resume song status.");
         }
         setBusyPhase(null);
@@ -1162,28 +1331,32 @@ function FreeMusicProView({
     setErrorMsg(null);
     setCost(null);
 
+    let submitted = false;
     try {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => null)) as {
         ok?: boolean;
         uniqueId?: string;
         cost?: number | null;
-        error?: string;
-      };
-      if (!res.ok || !json.ok || !json.uniqueId) {
-        throw new Error(json.error || `Could not start ${actionLabel.toLowerCase()}.`);
+        error?: unknown;
+      } | null;
+      if (!res.ok || !json?.ok || !json.uniqueId) {
+        throw new Error(extractApiError(json?.error, `Could not start ${actionLabel.toLowerCase()}.`));
       }
 
+      submitted = true;
       savePendingTaskId(json.uniqueId);
       if (typeof json.cost === "number") setCost(json.cost);
       onSubmitted?.();
       await pollTask(json.uniqueId, actionLabel);
     } catch (err) {
-      savePendingTaskId(null);
+      if (!submitted) {
+        savePendingTaskId(null);
+      }
       if (!abortRef.current) {
         setErrorMsg(err instanceof Error ? err.message : `Could not complete ${actionLabel.toLowerCase()}.`);
       }
@@ -1193,8 +1366,21 @@ function FreeMusicProView({
   };
 
   const handleGenerate = async () => {
-    if (!prompt.trim()) {
-      setErrorMsg(mode === "custom" ? "Enter custom lyrics first." : "Describe the song you want to create.");
+    if (mode === "custom") {
+      if (!title.trim()) {
+        setErrorMsg("Enter a song title before generating in Custom mode.");
+        return;
+      }
+      if (!style.trim()) {
+        setErrorMsg("Enter music style tags before generating in Custom mode.");
+        return;
+      }
+      if (!instrumental && !prompt.trim()) {
+        setErrorMsg("Enter lyrics before generating in Custom mode (or enable Instrumental only).");
+        return;
+      }
+    } else if (!prompt.trim()) {
+      setErrorMsg("Describe the song you want to create.");
       return;
     }
 
@@ -1213,7 +1399,7 @@ function FreeMusicProView({
       model,
       prompt: prompt.trim(),
       instrumental,
-      n: Number(variations),
+      ...(model === "MurekaV8" ? { n: Number(variations) } : {}),
       ...(mode === "custom" && style.trim() ? { style: style.trim() } : {}),
       ...(title.trim() ? { title: title.trim() } : {}),
       ...(!instrumental && vocalGender ? { vocal_gender: vocalGender } : {}),
@@ -1239,6 +1425,16 @@ function FreeMusicProView({
     if (!Number.isFinite(continueAt) || continueAt <= 0) {
       setErrorMsg("Continue timestamp must be greater than 0 seconds.");
       return;
+    }
+    if (extendMode === "custom") {
+      if (!extendTitle.trim() || !extendStyle.trim() || (!extendInstrumental && !extendPrompt.trim())) {
+        setErrorMsg(
+          extendInstrumental
+            ? "Custom extend mode requires a title and style tags."
+            : "Custom extend mode requires a title, style tags, and lyrics.",
+        );
+        return;
+      }
     }
 
     await runTaskRequest(
@@ -1266,6 +1462,16 @@ function FreeMusicProView({
     if (!selectedSong || !isValidSongId(selectedSong.id)) {
       setErrorMsg("Select a valid generated song before remixing.");
       return;
+    }
+    if (remixMode === "custom") {
+      if (!remixTitle.trim() || !remixStyle.trim() || (!remixInstrumental && !remixPrompt.trim())) {
+        setErrorMsg(
+          remixInstrumental
+            ? "Custom remix mode requires a title and style tags."
+            : "Custom remix mode requires a title, style tags, and lyrics.",
+        );
+        return;
+      }
     }
 
     await runTaskRequest(
@@ -1325,9 +1531,18 @@ function FreeMusicProView({
     const el = audioRef.current;
     if (!el || !proxiedAudioUrl) return;
     if (el.paused) {
+      setErrorMsg(null);
       el.play()
         .then(() => setPlaying(true))
-        .catch(() => setPlaying(false));
+        .catch((err: unknown) => {
+          setPlaying(false);
+          if (isPlayAbortError(err)) return;
+          setErrorMsg(
+            err instanceof Error
+              ? `Playback error: ${err.message}. You can still download the MP3 below.`
+              : "Could not play audio in this browser. You can still download the MP3 below.",
+          );
+        });
     } else {
       el.pause();
       setPlaying(false);
@@ -1363,9 +1578,9 @@ function FreeMusicProView({
   const canEditSelectedSong = Boolean(selectedSong && isValidSongId(selectedSong.id) && selectedSong.audio_url);
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-      <div className="flex flex-col gap-4">
-        <section className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="flex min-w-0 flex-col gap-4">
+        <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Segmented
               label="Prompt mode"
@@ -1380,7 +1595,7 @@ function FreeMusicProView({
 
           {mode === "custom" ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Song title (optional)">
+              <Field label="Song title *">
                 {({ id }) => (
                   <Input
                     id={id}
@@ -1388,10 +1603,11 @@ function FreeMusicProView({
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="Midnight Highway"
                     maxLength={100}
+                    required
                   />
                 )}
               </Field>
-              <Field label="Music style tags">
+              <Field label="Music style tags *">
                 {({ id }) => (
                   <Input
                     id={id}
@@ -1399,6 +1615,7 @@ function FreeMusicProView({
                     onChange={(e) => setStyle(e.target.value)}
                     placeholder="warm acoustic folk, guitar, soft drums"
                     maxLength={1000}
+                    required
                   />
                 )}
               </Field>
@@ -1406,7 +1623,7 @@ function FreeMusicProView({
           ) : null}
 
           <Field
-            label={mode === "custom" ? "Lyrics" : "Song description"}
+            label={mode === "custom" ? (instrumental ? "Lyrics (optional for instrumental)" : "Lyrics *") : "Song description *"}
             hint={
               mode === "custom"
                 ? "Use [Verse 1], [Chorus], and [Bridge] tags for structure."
@@ -1433,7 +1650,10 @@ function FreeMusicProView({
 
         {errorMsg ? <ToolError title="Full AI song notice" detail={errorMsg} /> : null}
 
-        <section className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+        <section
+          ref={previewSectionRef}
+          className="flex min-w-0 flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-3">
               {selectedSong?.cover_url && !busyPhase ? (
@@ -1508,6 +1728,10 @@ function FreeMusicProView({
                 }}
                 onPlay={() => setPlaying(true)}
                 onPause={() => setPlaying(false)}
+                onError={() => {
+                  setPlaying(false);
+                  setErrorMsg("Could not stream this track in the player. Try downloading the MP3 directly.");
+                }}
                 className="sr-only"
               />
 
@@ -1649,7 +1873,7 @@ function FreeMusicProView({
                       </div>
 
                       <div className="grid gap-3 sm:grid-cols-2">
-                        <Field label="New title (optional)">
+                        <Field label={extendMode === "custom" ? "New title *" : "New title (optional)"}>
                           {({ id }) => (
                             <Input id={id} value={extendTitle} onChange={(e) => setExtendTitle(e.target.value)} maxLength={100} />
                           )}
@@ -1665,14 +1889,22 @@ function FreeMusicProView({
                       </div>
 
                       {extendMode === "custom" ? (
-                        <Field label="Style tags">
+                        <Field label="Style tags *">
                           {({ id }) => (
                             <Input id={id} value={extendStyle} onChange={(e) => setExtendStyle(e.target.value)} maxLength={1000} />
                           )}
                         </Field>
                       ) : null}
 
-                      <Field label={extendMode === "custom" ? "Additional lyrics (optional)" : "How should it continue?"}>
+                      <Field
+                        label={
+                          extendMode === "custom"
+                            ? extendInstrumental
+                              ? "Additional lyrics (optional)"
+                              : "Additional lyrics *"
+                            : "How should it continue?"
+                        }
+                      >
                         {({ id }) => (
                           <Textarea
                             id={id}
@@ -1763,7 +1995,7 @@ function FreeMusicProView({
                             </Select>
                           )}
                         </Field>
-                        <Field label="New title (optional)">
+                        <Field label={remixMode === "custom" ? "New title *" : "New title (optional)"}>
                           {({ id }) => (
                             <Input id={id} value={remixTitle} onChange={(e) => setRemixTitle(e.target.value)} maxLength={100} />
                           )}
@@ -1771,7 +2003,7 @@ function FreeMusicProView({
                       </div>
 
                       <div className="grid gap-3 sm:grid-cols-2">
-                        <Field label="New style tags">
+                        <Field label={remixMode === "custom" ? "New style tags *" : "New style tags (optional)"}>
                           {({ id }) => (
                             <Input
                               id={id}
@@ -1795,7 +2027,15 @@ function FreeMusicProView({
                         ) : null}
                       </div>
 
-                      <Field label={remixMode === "custom" ? "Lyrics (optional)" : "Remix direction"}>
+                      <Field
+                        label={
+                          remixMode === "custom"
+                            ? remixInstrumental
+                              ? "Lyrics (optional)"
+                              : "Lyrics *"
+                            : "Remix direction"
+                        }
+                      >
                         {({ id }) => (
                           <Textarea
                             id={id}
@@ -1979,53 +2219,6 @@ function FreeMusicProView({
                 </div>
               ) : null}
 
-              {songs.length > 1 ? (
-                <div className="flex flex-col gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                    Session tracks ({songs.length})
-                  </span>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {songs.map((song, idx) => (
-                      <button
-                        key={song.id}
-                        type="button"
-                        disabled={!song.audio_url}
-                        onClick={() => {
-                          setSelectedSongId(song.id);
-                          setCurrentTime(0);
-                          setPlaying(false);
-                          if (editMode) prefillEditForm(editMode, song);
-                        }}
-                        className={cn(
-                          "flex items-center gap-3 rounded-lg border p-2.5 text-left transition-colors",
-                          song.id === selectedSong.id
-                            ? "border-brand-500 bg-brand-500/10"
-                            : "border-[var(--surface-line)] bg-[var(--surface-card)] hover:border-[var(--surface-line-strong)]",
-                        )}
-                      >
-                        {song.cover_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={proxyMediaUrl(song.cover_url)} alt={song.title || `Variation ${idx + 1}`} className="size-11 shrink-0 rounded object-cover" />
-                        ) : (
-                          <div className="grid size-11 shrink-0 place-items-center rounded bg-[var(--surface-card-2)] text-[var(--text-muted)]">
-                            <Music className="size-4" aria-hidden="true" />
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold text-[var(--text-ink)]">
-                            {song.title || `Variation ${idx + 1}`}
-                          </p>
-                          <p className="truncate font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
-                            {song.duration ? formatClock(song.duration) : song.status}
-                            {song.style ? ` · ${song.style}` : ""}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
               {selectedSong.lyrics ? (
                 <div className="max-h-56 overflow-auto rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-4">
                   <div className="mb-2 flex items-center justify-between">
@@ -2056,6 +2249,238 @@ function FreeMusicProView({
               </p>
             </div>
           )}
+        </section>
+
+        {/* Dedicated My Music / Generation History library */}
+        <section
+          aria-label="My Music generation history"
+          className="flex min-w-0 flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] text-brand-500">
+                <Library className="size-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-[var(--text-ink)]">
+                  My Music
+                </h2>
+                <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                  {songs.length} {songs.length === 1 ? "track" : "tracks"} saved on this device
+                </p>
+              </div>
+            </div>
+
+            {songs.length > 0 ? (
+              confirmClearHistory ? (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setConfirmClearHistory(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setSongs([]);
+                      setSelectedSongId(null);
+                      setPlaying(false);
+                      setCurrentTime(0);
+                      setEditMode(null);
+                      setConfirmClearHistory(false);
+                      setHistoryQuery("");
+                    }}
+                    className="text-rose-500"
+                  >
+                    Confirm clear
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setConfirmClearHistory(true)}
+                  className="text-[var(--text-muted)]"
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                  Clear all
+                </Button>
+              )
+            ) : null}
+          </div>
+
+          {songs.length > 3 ? (
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--text-muted)]"
+              />
+              <Input
+                value={historyQuery}
+                onChange={(e) => setHistoryQuery(e.target.value)}
+                placeholder="Search saved tracks by title, style, or lyrics…"
+                aria-label="Search My Music"
+                className="pl-9"
+              />
+            </div>
+          ) : null}
+
+          {(() => {
+            const q = historyQuery.trim().toLowerCase();
+            const filtered = q
+              ? songs.filter((s) =>
+                  `${s.title ?? ""} ${s.style ?? ""} ${s.lyrics ?? ""} ${s.model ?? ""}`
+                    .toLowerCase()
+                    .includes(q),
+                )
+              : songs;
+
+            if (songs.length === 0) {
+              return (
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-[var(--surface-line)] bg-[var(--surface-card)] px-5 py-8 text-center">
+                  <Music className="size-5 text-[var(--text-muted)]" aria-hidden="true" />
+                  <p className="text-xs font-medium text-[var(--text-ink)]">No songs saved yet</p>
+                  <p className="max-w-xs text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+                    Every track you generate is automatically saved here so you can replay, edit, or download its MP3 anytime.
+                  </p>
+                </div>
+              );
+            }
+
+            if (filtered.length === 0) {
+              return (
+                <p className="rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-4 py-6 text-center text-xs text-[var(--text-muted)]">
+                  No tracks match &ldquo;{historyQuery.trim()}&rdquo;.
+                </p>
+              );
+            }
+
+            return (
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {filtered.map((song, idx) => {
+                  const isActive = selectedSong?.id === song.id;
+                  const dlUrl = getSongDownloadUrl(song);
+                  const createdLabel = formatHistoryDate(song.createdAt);
+                  const isReady = Boolean(song.audio_url);
+
+                  return (
+                    <article
+                      key={song.id}
+                      className={cn(
+                        "flex min-w-0 flex-col gap-2.5 rounded-xl border p-3 transition-colors",
+                        isActive
+                          ? "border-brand-500/70 bg-brand-500/8"
+                          : "border-[var(--surface-line)] bg-[var(--surface-card)] hover:border-[var(--surface-line-strong)]",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        disabled={!isReady}
+                        onClick={() => {
+                          setSelectedSongId(song.id);
+                          setCurrentTime(0);
+                          setPlaying(false);
+                          setErrorMsg(null);
+                          if (editMode) prefillEditForm(editMode, song);
+                          previewSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                        }}
+                        className="flex min-w-0 items-center gap-3 text-left disabled:opacity-60"
+                      >
+                        {song.cover_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={proxyMediaUrl(song.cover_url)}
+                            alt={song.title || `Track ${idx + 1}`}
+                            className="size-12 shrink-0 rounded-lg border border-[var(--surface-line)] object-cover"
+                          />
+                        ) : (
+                          <div className="grid size-12 shrink-0 place-items-center rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] text-[var(--text-muted)]">
+                            <Music className="size-4.5" aria-hidden="true" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[13px] font-semibold text-[var(--text-ink)]">
+                            {song.title || `Track ${idx + 1}`}
+                          </p>
+                          <p className="mt-0.5 truncate font-mono text-[10.5px] tabular-nums text-[var(--text-muted)]">
+                            {song.duration ? formatClock(song.duration) : song.status}
+                            {song.model ? ` · ${song.model}` : ""}
+                            {createdLabel ? ` · ${createdLabel}` : ""}
+                          </p>
+                          {song.style ? (
+                            <p className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                              {song.style}
+                            </p>
+                          ) : null}
+                        </div>
+                      </button>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--surface-line)] pt-2">
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={isActive ? "primary" : "secondary"}
+                            disabled={!isReady}
+                            onClick={() => {
+                              setSelectedSongId(song.id);
+                              setCurrentTime(0);
+                              setPlaying(false);
+                              setErrorMsg(null);
+                              if (editMode) prefillEditForm(editMode, song);
+                              previewSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                            }}
+                          >
+                            <Play className="size-3.5" aria-hidden="true" />
+                            {isActive ? "Selected" : "Load"}
+                          </Button>
+                          {dlUrl ? (
+                            <a
+                              href={dlUrl}
+                              download
+                              aria-label={`Download ${song.title || `track ${idx + 1}`} MP3`}
+                              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--surface-line-strong)] bg-[var(--surface-card-2)] px-2.5 text-xs font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-line)]"
+                            >
+                              <Download className="size-3.5" aria-hidden="true" />
+                              MP3
+                            </a>
+                          ) : null}
+                        </div>
+
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Remove ${song.title || `track ${idx + 1}`} from My Music`}
+                          onClick={() => {
+                            setSongs((prev) => {
+                              const next = prev.filter((item) => item.id !== song.id);
+                              if (selectedSongId === song.id) {
+                                const fallback = next.find((item) => item.audio_url) ?? null;
+                                setSelectedSongId(fallback?.id ?? null);
+                                setPlaying(false);
+                                setCurrentTime(0);
+                              }
+                              return next;
+                            });
+                          }}
+                          className="text-[var(--text-muted)] hover:text-rose-500"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </section>
       </div>
 
@@ -2123,21 +2548,23 @@ function FreeMusicProView({
 
           {showAdvanced ? (
             <div className="flex flex-col gap-3 border-t border-[var(--surface-line)] p-3">
-              <Field label="Variations (n)">
-                {() => (
-                  <Segmented
-                    label="Number of variations"
-                    size="sm"
-                    value={variations}
-                    onChange={(v) => setVariations(v as "1" | "2" | "3")}
-                    options={[
-                      { value: "1", label: "1" },
-                      { value: "2", label: "2" },
-                      { value: "3", label: "3" },
-                    ]}
-                  />
-                )}
-              </Field>
+              {model === "MurekaV8" ? (
+                <Field label="Variations (n)" hint="Supported by MurekaV8 only.">
+                  {() => (
+                    <Segmented
+                      label="Number of variations"
+                      size="sm"
+                      value={variations}
+                      onChange={(v) => setVariations(v as "1" | "2" | "3")}
+                      options={[
+                        { value: "1", label: "1" },
+                        { value: "2", label: "2" },
+                        { value: "3", label: "3" },
+                      ]}
+                    />
+                  )}
+                </Field>
+              ) : null}
 
               <Field label="Target duration (sec, optional)" hint="10–360 s (leave blank for auto).">
                 {({ id, describedBy }) => (
@@ -2226,6 +2653,56 @@ function FreeMusicProView({
                 ? "Loading audio…"
                 : "Generate full AI song"}
         </Button>
+
+        <div className="flex flex-col gap-2.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-ink)]">
+              <Gift className="size-3.5 text-brand-500" aria-hidden="true" />
+              Daily credits
+            </span>
+            {claimedToday ? (
+              <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-medium text-emerald-500">
+                <Check className="size-3" aria-hidden="true" />
+                Claimed ({claimResetIn})
+              </span>
+            ) : (
+              <span className="font-mono text-[10.5px] text-[var(--text-muted)]">Ready today</span>
+            )}
+          </div>
+          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+            FreeMusic&apos;s OpenAPI has no daily-claim or balance endpoint—website daily credits are separate from your prepaid API balance.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="https://openapi.freemusic.ai/dashboard/billing"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--surface-line-strong)] bg-[var(--surface-card-2)] px-2.5 text-xs font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-line)]"
+            >
+              Open API Billing
+              <ExternalLink className="size-3" aria-hidden="true" />
+            </a>
+            <Button
+              type="button"
+              variant={claimedToday ? "ghost" : "secondary"}
+              size="sm"
+              onClick={() => {
+                if (claimedToday) {
+                  setClaimedDate(null);
+                  saveDailyClaimDate(null);
+                } else {
+                  const today = getTodayDateKey();
+                  setClaimedDate(today);
+                  saveDailyClaimDate(today);
+                  setClaimResetIn(getTimeUntilTomorrowLabel());
+                  toast.success("Marked today's daily credits as claimed.");
+                }
+              }}
+            >
+              {claimedToday ? "Undo" : "Mark claimed"}
+            </Button>
+          </div>
+        </div>
 
         <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
           Powered by FreeMusic OpenAPI v1 via server-side proxy. Uses your prepaid API balance; failed jobs are refunded automatically.
@@ -2695,6 +3172,7 @@ export default function AiMusicGeneratorWorkspace() {
         .then(() => setPlaying(true))
         .catch((err: unknown) => {
           setPlaying(false);
+          if (isPlayAbortError(err)) return;
           setErrorMsg(
             err instanceof Error
               ? `Playback error: ${err.message}`
@@ -2783,9 +3261,9 @@ export default function AiMusicGeneratorWorkspace() {
             onSwitchToStudio={() => setEngine("studio")}
           />
         ) : (
-        <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-          <div className="flex flex-col gap-4">
-            <section className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="flex min-w-0 flex-col gap-4">
+            <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
               <Field label="Song concept / mood" hint="Describe the story, vibe, instruments, or theme.">
                 {({ id, describedBy }) => (
                   <Input
@@ -2955,6 +3433,10 @@ export default function AiMusicGeneratorWorkspace() {
                     }}
                     onPlay={() => setPlaying(true)}
                     onPause={() => setPlaying(false)}
+                    onError={() => {
+                      setPlaying(false);
+                      setErrorMsg("Could not play this audio stem in the browser.");
+                    }}
                     className="sr-only"
                   />
 

@@ -24,12 +24,14 @@ export interface DropdownProps {
   }>;
   items: readonly DropdownItem[];
   align?: "start" | "end";
+  /** Alignment override below `lg:` breakpoint so wrapped toolbars don't clip off-screen. */
+  mobileAlign?: "start" | "end";
   label: string;
   className?: string;
 }
 
 /** Lightweight menu with roving arrow-key focus and Escape/outside dismissal. */
-export function Dropdown({ trigger, items, align = "end", label, className }: DropdownProps) {
+export function Dropdown({ trigger, items, align = "end", mobileAlign, label, className }: DropdownProps) {
   const [open, setOpen] = React.useState(false);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const itemRefs = React.useRef<Array<HTMLButtonElement | HTMLAnchorElement | null>>([]);
@@ -95,9 +97,16 @@ export function Dropdown({ trigger, items, align = "end", label, className }: Dr
             }
           }}
           className={cn(
-            "absolute z-50 mt-1.5 min-w-[13rem] animate-fade-in overflow-hidden rounded-xl",
+            "absolute z-50 mt-1.5 min-w-[13rem] max-w-[calc(100vw-1.5rem)] animate-fade-in overflow-hidden rounded-xl",
             "border border-[var(--surface-line)] bg-[var(--surface-card)] p-1 shadow-2xl",
-            align === "end" ? "right-0" : "left-0",
+            mobileAlign
+              ? cn(
+                  mobileAlign === "end" ? "right-0" : "left-0",
+                  align === "end" ? "lg:left-auto lg:right-0" : "lg:left-0 lg:right-auto",
+                )
+              : align === "end"
+                ? "right-0"
+                : "left-0",
           )}
         >
           {items.map((item, index) =>

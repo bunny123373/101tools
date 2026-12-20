@@ -61,6 +61,7 @@ export function ToolCard({ tool, status, className, variant = "grid" }: ToolCard
             <h3
               className={cn(
                 "font-semibold tracking-[-0.01em] text-[var(--text-ink)] transition-colors duration-150",
+                !row && "pr-9 sm:pr-0",
                 variant === "dense" ? "text-[13px]" : "text-sm",
               )}
             >
@@ -107,7 +108,7 @@ export function ToolCard({ tool, status, className, variant = "grid" }: ToolCard
         )}
 
         {row ? (
-          <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-brand-500">
+          <span className="inline-flex shrink-0 items-center gap-1 pr-9 text-[12px] font-medium text-brand-500 sm:pr-0">
             Open
             <ArrowRight
               aria-hidden="true"

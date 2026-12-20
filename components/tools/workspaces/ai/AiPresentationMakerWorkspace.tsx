@@ -257,10 +257,10 @@ export default function AiPresentationMakerWorkspace() {
 
         {activeSlide ? (
           <div className="flex flex-col gap-4">
-            <div className={cn("flex flex-col gap-4", fullscreen && "fixed inset-0 z-50 bg-black/95 p-6")}>
+            <div className={cn("flex flex-col gap-4", fullscreen && "fixed inset-0 z-50 overflow-y-auto bg-black/95 p-4 sm:p-6")}>
               <div
                 className={cn(
-                  "mx-auto flex aspect-[16/9] w-full flex-col justify-center gap-4 rounded-2xl border border-white/10 p-8 sm:p-12",
+                  "mx-auto flex min-h-[240px] w-full flex-col justify-center gap-3 rounded-2xl border border-white/10 p-5 sm:aspect-[16/9] sm:gap-4 sm:p-10",
                   fullscreen ? "max-w-5xl" : "max-w-4xl",
                   theme.bg,
                   theme.fg,
@@ -269,11 +269,11 @@ export default function AiPresentationMakerWorkspace() {
                 <span className={cn("font-mono text-xs uppercase tracking-[0.1em]", theme.accent)}>
                   Slide {activeIdx + 1} / {slides.length}
                 </span>
-                <h2 className="text-2xl font-bold leading-tight sm:text-4xl">{activeSlide.title}</h2>
+                <h2 className="text-xl font-bold leading-tight sm:text-4xl">{activeSlide.title}</h2>
                 {activeSlide.subtitle ? (
                   <p className={cn("text-sm sm:text-lg", theme.muted)}>{activeSlide.subtitle}</p>
                 ) : null}
-                <ul className="mt-2 list-disc space-y-2 pl-5 text-sm leading-relaxed sm:text-lg">
+                <ul className="mt-1 list-disc space-y-1.5 pl-5 text-sm leading-relaxed sm:mt-2 sm:space-y-2 sm:text-lg">
                   {activeSlide.bullets.map((bullet, idx) => (
                     <li key={idx}>{bullet}</li>
                   ))}

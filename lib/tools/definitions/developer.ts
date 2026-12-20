@@ -1412,4 +1412,167 @@ export const DEVELOPER_TOOLS: readonly Tool[] = [
     ],
     related: ["sitemap-generator", "meta-tags-generator", "website-speed-checker"],
   },
+  {
+    id: "website-builder",
+    name: "Website Builder",
+    slug: "website-builder",
+    category: "developer",
+    description:
+      "Generate a complete responsive website from a text prompt or starter template, customize 10 editable sections and theme controls, preview on any screen, and export clean standalone HTML.",
+    intro:
+      "Describe the site you want and click Generate Website to build tailored sections, copy, pricing, FAQs, and theme colours automatically — or start from a template and edit everything live before exporting one clean HTML file.",
+    icon: "PanelTop",
+    keywords: [
+      "website builder",
+      "ai website generator",
+      "generate website",
+      "landing page builder",
+      "html website generator",
+      "static site builder",
+      "no code website",
+      "page builder",
+      "portfolio builder",
+    ],
+    route: "/tools/developer/website-builder",
+    processing: "local",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-20",
+    actionLabel: "Generate website",
+    features: [
+      "One-click Generate Website: describe your business or idea to create tailored sections, copy, SEO tags, and colours",
+      "Four complete starter templates: SaaS Launch, Freelance Portfolio, Local Business, and Product Waitlist",
+      "Add, reorder, duplicate, hide, and edit 10 responsive sections including Hero, Features, Stats, Pricing, Testimonials, FAQ, Contact, and Footer",
+      "Theme presets, custom accent colour, font pairing, corner radius, and light or dark mode",
+      "Sandboxed live preview with Desktop, Tablet, and Mobile viewport toggles plus inline HTML code view",
+      "Automatic local draft saving in your browser — export a single standalone .html file ready to host anywhere",
+    ],
+    howItWorks: [
+      "Describe your website and click Generate Website, or pick a starter template.",
+      "Edit headlines, copy, links, pricing tiers, FAQs, and theme styling while watching the live preview update.",
+      "Switch between desktop, tablet, and mobile views, then copy or download the self-contained HTML file.",
+    ],
+    faq: [
+      {
+        question: "Do exported websites work without any build step or framework?",
+        answer:
+          "Yes. The downloaded index.html file includes clean responsive CSS and lightweight vanilla JavaScript (mobile menu, FAQ accordion, and demo form notice) so you can open it locally or upload it to any static host immediately.",
+      },
+      {
+        question: "Is my draft saved between visits?",
+        answer:
+          "Yes. Changes are automatically saved in your browser's localStorage and never uploaded to a server.",
+      },
+      {
+        question: "Can I add my own SEO meta tags?",
+        answer:
+          "Yes. Enter a site title and meta description inside Site settings, and pair with the Meta Tags Generator or Sitemap Generator for full search-engine setup.",
+      },
+    ],
+    related: [
+      "navbar-footer-builder",
+      "css-layout-builder",
+      "meta-tags-generator",
+      "sitemap-generator",
+    ],
+  },
+  {
+    id: "navbar-footer-builder",
+    name: "Navbar & Footer Builder",
+    slug: "navbar-footer-builder",
+    category: "developer",
+    description:
+      "Build responsive website headers, mobile hamburger menus, and multi-column footers with live desktop and mobile preview. Export clean HTML + CSS or Tailwind CSS.",
+    intro:
+      "Configure navigation links, CTA button, sticky positioning, footer columns, social links, and newsletter signup, then test the mobile drawer live before exporting clean HTML/CSS or Tailwind markup.",
+    icon: "LayoutGrid",
+    keywords: [
+      "navbar builder",
+      "footer builder",
+      "header generator",
+      "responsive menu generator",
+      "hamburger menu html",
+      "tailwind navbar",
+    ],
+    route: "/tools/developer/navbar-footer-builder",
+    processing: "local",
+    status: "stable",
+    popular: true,
+    addedOn: "2026-12-20",
+    actionLabel: "Export markup",
+    features: [
+      "Three navbar layouts (Left Links, Centered Links, Split with CTA) with sticky option and optional search input",
+      "Interactive mobile hamburger drawer you can click and test right inside the preview",
+      "Multi-column, compact centered, and minimal bar footer layouts with optional newsletter form",
+      "Light and dark theme toggle, custom accent colour, border style, and live Desktop / Mobile switcher",
+      "One-click export as self-contained HTML + CSS or copyable Tailwind CSS markup",
+    ],
+    howItWorks: [
+      "Edit your brand name, navigation links, CTA button, and footer link columns.",
+      "Pick a navbar layout, footer layout, theme, and accent colour.",
+      "Test desktop and mobile views, then copy HTML + CSS or Tailwind CSS directly into your project.",
+    ],
+    faq: [
+      {
+        question: "Does the exported HTML include working mobile menu JavaScript?",
+        answer:
+          "Yes. The HTML + CSS export bundles a tiny zero-dependency script that opens and closes the mobile navigation drawer and updates aria-expanded properly.",
+      },
+      {
+        question: "Are the generated links escaped safely?",
+        answer:
+          "Yes. All brand text, labels, and URLs are escaped before rendering into HTML or the sandboxed preview iframe.",
+      },
+    ],
+    related: ["website-builder", "css-layout-builder", "html-formatter", "css-formatter"],
+  },
+  {
+    id: "css-layout-builder",
+    name: "CSS Grid & Flexbox Builder",
+    slug: "css-layout-builder",
+    category: "developer",
+    description:
+      "Visually design responsive CSS Grid and Flexbox layouts with presets, column/row spanning, live container width testing, and instant CSS or Tailwind CSS code.",
+    intro:
+      "Switch between CSS Grid and Flexbox, load common layout presets like Bento, Dashboard Sidebar, or Holy Grail, click items to customize spans or alignment, and copy clean production-ready CSS or Tailwind markup.",
+    icon: "Columns2",
+    keywords: [
+      "css grid generator",
+      "flexbox generator",
+      "layout builder",
+      "tailwind grid builder",
+      "bento grid generator",
+      "css layout tool",
+    ],
+    route: "/tools/developer/css-layout-builder",
+    processing: "local",
+    status: "stable",
+    addedOn: "2026-12-20",
+    actionLabel: "Copy CSS",
+    features: [
+      "Dual mode: full CSS Grid builder and full Flexbox builder in one workspace",
+      "One-click presets including Bento Grid, Dashboard Sidebar, Holy Grail, 3-Column Cards, and Asymmetric Hero",
+      "Interactive item editor for labels, col-span, row-span, flex-grow, order, and align-self",
+      "Responsive preview width slider to check wrapping and minmax() auto-fit behaviour across viewports",
+      "Live code output with Pure CSS + HTML and Tailwind CSS tabs plus file download",
+    ],
+    howItWorks: [
+      "Select Grid or Flexbox mode and optionally pick a starter layout preset.",
+      "Adjust columns, rows, gap, alignment, or click any box in the canvas to resize or edit it.",
+      "Drag the preview width slider to verify responsiveness, then copy the CSS or Tailwind output.",
+    ],
+    faq: [
+      {
+        question: "What does responsive auto-fit mode do in Grid?",
+        answer:
+          "It replaces fixed column counts with repeat(auto-fit, minmax(220px, 1fr)) so cards automatically wrap to fit narrow screens without media queries.",
+      },
+      {
+        question: "Can I download the layout as a standalone demo page?",
+        answer:
+          "Yes. Download generates a complete HTML page with the layout styles embedded so you can open and tweak it directly in your browser or editor.",
+      },
+    ],
+    related: ["website-builder", "navbar-footer-builder", "css-formatter", "html-formatter"],
+  },
 ] as const;

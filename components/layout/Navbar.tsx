@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  CreditCard,
   HardDrive,
   LayoutDashboard,
   LogIn,
@@ -337,7 +338,7 @@ export function Navbar() {
                   <div
                     role="menu"
                     aria-label="Google profile"
-                    className="animate-fade-up absolute right-0 top-[calc(100%+8px)] z-50 w-72 overflow-hidden rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] shadow-2xl sm:w-80"
+                    className="animate-fade-up fixed inset-x-3 top-[calc(3.5rem+6px)] z-50 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+8px)] sm:max-h-none sm:w-80 sm:overflow-hidden"
                   >
                     {/* Profile identity header */}
                     <div className="border-b border-[var(--surface-line)] p-4">
@@ -419,6 +420,20 @@ export function Navbar() {
 
                     {/* Account actions */}
                     <div className="border-t border-[var(--surface-line)] p-2">
+                      <Link
+                        href="/pricing"
+                        role="menuitem"
+                        onClick={() => setProfileOpen(false)}
+                        className={cn(
+                          "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors",
+                          isActive("/pricing")
+                            ? "bg-brand-500/10 text-brand-500"
+                            : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                        )}
+                      >
+                        <CreditCard className="size-3.5 shrink-0" aria-hidden="true" />
+                        Pricing &amp; credits
+                      </Link>
                       <Link
                         href="/settings"
                         role="menuitem"
@@ -546,6 +561,7 @@ export function Navbar() {
                   { label: "Favourites", href: "/favorites" },
                   { label: "Recently used", href: "/recent" },
                   { label: "History", href: "/dashboard" },
+                  { label: "Pricing & credits", href: "/pricing" },
                   { label: `All ${TOOL_COUNT} tools`, href: "/tools" },
                 ].map((link) => (
                   <li key={link.href}>

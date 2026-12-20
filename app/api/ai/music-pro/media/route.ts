@@ -102,12 +102,132 @@ async function fetchPublicAudio(startUrl: string): Promise<Response> {
   throw new Error("Too many redirects while fetching audio media.");
 }
 
+interface CachedMedia {
+  buffer: Buffer;
+  contentType: string;
+  expiresAt: number;
+}
+
+const MEDIA_CACHE = new Map<string, CachedMedia>();
+const MEDIA_CACHE_MAX_ENTRIES = 6;
+const MEDIA_CACHE_MAX_ENTRY_BYTES = 20 * 1024 * 1024;
+const MEDIA_CACHE_TTL_MS = 5 * 60_000;
+
+function getCachedMedia(url: string): CachedMedia | null {
+  const hit = MEDIA_CACHE.get(url);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    MEDIA_CACHE.delete(url);
+    return null;
+  }
+  // Refresh LRU order
+  MEDIA_CACHE.delete(url);
+  MEDIA_CACHE.set(url, hit);
+  return hit;
+}
+
+function setCachedMedia(url: string, contentType: string, buffer: Buffer): void {
+  if (buffer.byteLength > MEDIA_CACHE_MAX_ENTRY_BYTES) return;
+  const now = Date.now();
+  for (const [k, v] of MEDIA_CACHE) {
+    if (now > v.expiresAt) MEDIA_CACHE.delete(k);
+  }
+  while (MEDIA_CACHE.size >= MEDIA_CACHE_MAX_ENTRIES) {
+    const oldest = MEDIA_CACHE.keys().next().value;
+    if (oldest === undefined) break;
+    MEDIA_CACHE.delete(oldest);
+  }
+  MEDIA_CACHE.set(url, { buffer, contentType, expiresAt: now + MEDIA_CACHE_TTL_MS });
+}
+
+function parseByteRange(header: string | null, totalLength: number): { start: number; end: number } | "invalid" | null {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  if (!match) return "invalid";
+  const [, rawStart, rawEnd] = match;
+  if (!rawStart && !rawEnd) return "invalid";
+
+  if (!rawStart) {
+    const suffix = Number(rawEnd);
+    if (!Number.isFinite(suffix) || suffix <= 0) return "invalid";
+    const start = Math.max(0, totalLength - suffix);
+    return { start, end: totalLength - 1 };
+  }
+
+  const start = Number(rawStart);
+  const end = rawEnd ? Number(rawEnd) : totalLength - 1;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= totalLength || end < start) {
+    return "invalid";
+  }
+  return { start, end: Math.min(end, totalLength - 1) };
+}
+
+function buildMediaResponse(
+  request: Request,
+  buffer: Buffer,
+  contentType: string,
+  download: boolean,
+  filename: string,
+): Response {
+  const total = buffer.byteLength;
+  const baseHeaders: Record<string, string> = {
+    ...NO_STORE,
+    "Content-Type": contentType || "audio/mpeg",
+    "Accept-Ranges": "bytes",
+  };
+  if (download) {
+    baseHeaders["Content-Disposition"] = `attachment; filename="${filename}"`;
+  }
+
+  const range = download ? null : parseByteRange(request.headers.get("range"), total);
+  if (range === "invalid") {
+    return new Response(null, {
+      status: 416,
+      headers: {
+        ...baseHeaders,
+        "Content-Range": `bytes */${total}`,
+      },
+    });
+  }
+
+  if (range) {
+    const slice = buffer.subarray(range.start, range.end + 1);
+    return new Response(new Uint8Array(slice), {
+      status: 206,
+      headers: {
+        ...baseHeaders,
+        "Content-Range": `bytes ${range.start}-${range.end}/${total}`,
+        "Content-Length": String(slice.byteLength),
+      },
+    });
+  }
+
+  return new Response(new Uint8Array(buffer), {
+    status: 200,
+    headers: {
+      ...baseHeaders,
+      "Content-Length": String(total),
+    },
+  });
+}
+
 export async function GET(request: Request): Promise<Response> {
   const reqUrl = new URL(request.url);
   const rawTarget = reqUrl.searchParams.get("url");
+  const download = reqUrl.searchParams.get("download") === "1";
+  const filename = safeFilename(reqUrl.searchParams.get("filename"));
 
   try {
-    const upstream = await fetchPublicAudio(rawTarget ?? "");
+    if (!rawTarget) {
+      return NextResponse.json({ ok: false, error: "Missing media URL." }, { status: 400, headers: NO_STORE });
+    }
+
+    const cached = getCachedMedia(rawTarget);
+    if (cached) {
+      return buildMediaResponse(request, cached.buffer, cached.contentType, download, filename);
+    }
+
+    const upstream = await fetchPublicAudio(rawTarget);
     if (!upstream.ok) {
       return NextResponse.json(
         { ok: false, error: `Upstream media returned HTTP ${upstream.status}.` },
@@ -151,18 +271,8 @@ export async function GET(request: Request): Promise<Response> {
       );
     }
 
-    const download = reqUrl.searchParams.get("download") === "1";
-    const filename = safeFilename(reqUrl.searchParams.get("filename"));
-    const headers: Record<string, string> = {
-      ...NO_STORE,
-      "Content-Type": contentType || "audio/mpeg",
-      "Content-Length": String(buffer.byteLength),
-    };
-    if (download) {
-      headers["Content-Disposition"] = `attachment; filename="${filename}"`;
-    }
-
-    return new Response(new Uint8Array(buffer), { status: 200, headers });
+    setCachedMedia(rawTarget, contentType || "audio/mpeg", buffer);
+    return buildMediaResponse(request, buffer, contentType || "audio/mpeg", download, filename);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Could not fetch audio media.";
     const status = message.includes("Blocked unsafe") ? 400 : 502;

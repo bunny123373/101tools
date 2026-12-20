@@ -149,17 +149,24 @@ export function Modal({
               type="button"
               onClick={onClose}
               aria-label="Close dialog"
-              className="-mr-1 -mt-1 grid size-8 shrink-0 place-items-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+              className="-mr-1 -mt-1 grid size-10 shrink-0 place-items-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:size-8"
             >
               <X className="size-4" />
             </button>
           )}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">{children}</div>
+        <div
+          className={cn(
+            "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5",
+            !footer && "pb-[max(1rem,var(--safe-bottom))] sm:pb-5",
+          )}
+        >
+          {children}
+        </div>
 
         {footer ? (
-          <div className="flex items-center justify-end gap-2 border-t border-[var(--surface-line)] p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--surface-line)] p-4 pb-[max(1rem,var(--safe-bottom))] sm:p-5 sm:pb-5">
             {footer}
           </div>
         ) : null}

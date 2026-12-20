@@ -102,8 +102,8 @@ export default function AdminSettingsPage() {
               : "Checkout refuses with a not_configured error. There is no demo mode and no path that can mark a plan as paid."}
           </Notice>
 
-          <div className="overflow-hidden rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
-            <table className="w-full text-left text-[13px]">
+          <div className="overflow-x-auto rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
+            <table className="w-full min-w-[520px] text-left text-[13px]">
               <thead>
                 <tr className="border-b border-[var(--surface-line)]">
                   <th scope="col" className="px-4 py-2.5 font-medium text-[var(--text-muted)]">Plan</th>

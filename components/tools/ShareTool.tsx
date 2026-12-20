@@ -102,6 +102,7 @@ export function ShareTool({ path, title, text, className, compact }: ShareToolPr
     <Dropdown
       label={`Share ${title}`}
       align="end"
+      mobileAlign="start"
       className={className}
       items={items}
       trigger={

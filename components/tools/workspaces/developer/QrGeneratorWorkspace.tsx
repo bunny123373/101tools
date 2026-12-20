@@ -132,8 +132,8 @@ export default function QrGeneratorWorkspace() {
         role="group"
         aria-label="QR code generator"
       >
-        <div className="grid gap-4 lg:grid-cols-[1fr_minmax(0,18rem)]">
-          <div className="flex flex-col gap-3">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
+          <div className="flex min-w-0 flex-col gap-3">
             <Field label="Content" hint="A URL, plain text, a Wi-Fi string, anything a scanner can read.">
               {({ id, describedBy }) => (
                 <textarea

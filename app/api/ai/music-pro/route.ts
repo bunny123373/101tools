@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
-import { guardRateLimit, NO_STORE, readJsonBody } from "../lib/http";
+import { z, ZodError } from "zod";
+import { formatZodError, guardRateLimit, NO_STORE, readJsonBody } from "../lib/http";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -19,21 +19,37 @@ const FREEMUSIC_MODELS = [
   "V1_PLUS",
 ] as const;
 
-const generateSchema = z.object({
-  mode: z.enum(["simple", "custom"]).default("simple"),
-  model: z.enum(FREEMUSIC_MODELS).default("V2_5"),
-  prompt: z.string().trim().min(1, "Enter a song description or lyrics.").max(5000),
-  instrumental: z.boolean().default(false),
-  style: z.string().trim().max(1000).optional(),
-  title: z.string().trim().max(100).optional(),
-  vocal_gender: z.enum(["m", "f"]).optional(),
-  style_weight: z.number().min(0).max(1).optional(),
-  weirdness: z.number().min(0).max(1).optional(),
-  negative_tags: z.string().trim().max(500).optional(),
-  duration: z.number().int().min(10).max(360).optional(),
-  duration_ms: z.number().int().min(3000).max(600000).optional(),
-  n: z.number().int().min(1).max(3).optional(),
-});
+const generateSchema = z
+  .object({
+    mode: z.enum(["simple", "custom"]).default("simple"),
+    model: z.enum(FREEMUSIC_MODELS).default("V2_5"),
+    prompt: z.string().trim().max(5000).default(""),
+    instrumental: z.boolean().default(false),
+    style: z.string().trim().max(1000).optional(),
+    title: z.string().trim().max(100).optional(),
+    vocal_gender: z.enum(["m", "f"]).optional(),
+    style_weight: z.number().min(0).max(1).optional(),
+    weirdness: z.number().min(0).max(1).optional(),
+    negative_tags: z.string().trim().max(500).optional(),
+    duration: z.number().int().min(10).max(360).optional(),
+    duration_ms: z.number().int().min(3000).max(600000).optional(),
+    n: z.number().int().min(1).max(3).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.mode === "custom") {
+      if (!data.title) {
+        ctx.addIssue({ code: "custom", path: ["title"], message: "Enter a song title for custom mode." });
+      }
+      if (!data.style) {
+        ctx.addIssue({ code: "custom", path: ["style"], message: "Enter music style tags for custom mode." });
+      }
+      if (!data.instrumental && !data.prompt) {
+        ctx.addIssue({ code: "custom", path: ["prompt"], message: "Enter lyrics for custom mode (or turn on Instrumental only)." });
+      }
+    } else if (!data.prompt) {
+      ctx.addIssue({ code: "custom", path: ["prompt"], message: "Enter a song description." });
+    }
+  });
 
 function getApiKey(): string {
   return process.env.FREEMUSIC_API_KEY?.trim() ?? "";
@@ -69,11 +85,14 @@ export async function POST(request: Request): Promise<Response> {
   try {
     body = await readJsonBody(request, generateSchema);
   } catch (err) {
+    const message =
+      err instanceof ZodError
+        ? formatZodError(err)
+        : err instanceof Error
+          ? err.message
+          : "Invalid music generation request.";
     return NextResponse.json(
-      {
-        ok: false,
-        error: err instanceof Error ? err.message : "Invalid music generation request.",
-      },
+      { ok: false, error: message },
       { status: 400, headers: NO_STORE },
     );
   }
@@ -81,7 +100,7 @@ export async function POST(request: Request): Promise<Response> {
   const upstreamPayload: Record<string, unknown> = {
     mode: body.mode,
     model: body.model,
-    prompt: body.prompt,
+    prompt: body.prompt || (body.mode === "custom" ? body.style || body.title || "Instrumental" : ""),
     instrumental: body.instrumental,
   };
   if (body.mode === "custom" && body.style) upstreamPayload.style = body.style;
@@ -90,9 +109,9 @@ export async function POST(request: Request): Promise<Response> {
   if (typeof body.style_weight === "number") upstreamPayload.style_weight = body.style_weight;
   if (typeof body.weirdness === "number") upstreamPayload.weirdness = body.weirdness;
   if (body.negative_tags) upstreamPayload.negative_tags = body.negative_tags;
-  if (body.duration) upstreamPayload.duration = body.duration;
-  if (body.duration_ms) upstreamPayload.duration_ms = body.duration_ms;
-  if (body.n) upstreamPayload.n = body.n;
+  if (body.duration && body.model !== "ElevenLabs") upstreamPayload.duration = body.duration;
+  if (body.duration_ms && body.model === "ElevenLabs") upstreamPayload.duration_ms = body.duration_ms;
+  if (body.n && body.model === "MurekaV8") upstreamPayload.n = body.n;
 
   try {
     const upstream = await fetch(`${FREEMUSIC_BASE_URL}/music/generate`, {

@@ -36,7 +36,7 @@ interface FreeMusicTask {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const limited = guardRateLimit(request, "chat");
+  const limited = guardRateLimit(request, "status");
   if (limited) return limited;
 
   const apiKey = process.env.FREEMUSIC_API_KEY?.trim() ?? "";

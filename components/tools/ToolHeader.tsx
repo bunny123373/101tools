@@ -67,7 +67,7 @@ export function ToolHeader({ tool, status, className }: ToolHeaderProps) {
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <ShareTool path={tool.route} title={tool.name} text={tool.description} />
           <FavoriteButton toolId={tool.id} toolName={tool.name} appearance="full" />
         </div>

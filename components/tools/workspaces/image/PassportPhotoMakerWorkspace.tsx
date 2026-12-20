@@ -255,9 +255,9 @@ export default function PassportPhotoMakerWorkspace() {
             hint="Use a clear front-facing photo against a plain background. Everything is processed locally on your device."
           />
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[1fr_360px]">
-            <section className="flex flex-col items-center gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4 sm:p-6">
-              <div className="flex w-full items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+            <section className="flex min-w-0 flex-col items-center gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4 sm:p-6">
+              <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
                 <span>Drag the photo to align head & eyes inside the guide</span>
                 <Button
                   type="button"

@@ -60,7 +60,7 @@ export default async function AdminOverviewPage() {
 
       <section>
         <h2 className="text-sm font-semibold text-[var(--text-ink)]">Stability</h2>
-        <dl className="mt-4 grid grid-cols-3 gap-2">
+        <dl className="mt-4 grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
           <Stat label="Stable" value={formatNumber(statusCounts.stable)} tone="success" />
           <Stat label="Beta" value={formatNumber(statusCounts.beta)} />
           <Stat
@@ -107,8 +107,8 @@ export default async function AdminOverviewPage() {
             </dl>
 
             {usage.topTools.length > 0 ? (
-              <div className="mt-4 overflow-hidden rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
-                <table className="w-full text-left text-[13px]">
+              <div className="mt-4 overflow-x-auto rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
+                <table className="w-full min-w-[300px] text-left text-[13px]">
                   <thead>
                     <tr className="border-b border-[var(--surface-line)]">
                       <th scope="col" className="px-4 py-2.5 font-medium text-[var(--text-muted)]">
@@ -218,8 +218,8 @@ export default async function AdminOverviewPage() {
         <p className="mt-1 text-[13px] text-[var(--text-muted)]">
           Presence only. Values are never read into this page.
         </p>
-        <div className="mt-3 overflow-hidden rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
-          <table className="w-full text-left text-[13px]">
+        <div className="mt-3 overflow-x-auto rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
+          <table className="w-full min-w-[320px] text-left text-[13px]">
             <thead>
               <tr className="border-b border-[var(--surface-line)]">
                 <th scope="col" className="px-4 py-2.5 font-medium text-[var(--text-muted)]">Variable</th>
@@ -230,7 +230,7 @@ export default async function AdminOverviewPage() {
             <tbody>
               {env.map((requirement) => (
                 <tr key={requirement.name} className="border-b border-[var(--surface-line)] last:border-0">
-                  <td className="px-4 py-2.5 font-mono text-[12px] text-[var(--text-ink)]">
+                  <td className="break-all px-4 py-2.5 font-mono text-[12px] text-[var(--text-ink)]">
                     {requirement.name}
                   </td>
                   <td className="hidden px-4 py-2.5 text-[12px] text-[var(--text-muted)] sm:table-cell">

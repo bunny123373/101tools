@@ -259,24 +259,24 @@ export default function WebsiteSpeedCheckerWorkspace() {
             <div className="grid gap-4 lg:grid-cols-2">
               <section className="rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
                 <h3 className="text-sm font-semibold text-[var(--text-ink)]">Detected assets & SEO</h3>
-                <div className="mt-3 grid grid-cols-3 gap-2.5">
-                  <div className="rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-3 text-center">
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <div className="min-w-0 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-2.5 text-center sm:p-3">
                     <p className="font-mono text-lg font-semibold tabular-nums text-[var(--text-ink)]">
                       {result.assets.scripts}
                     </p>
-                    <p className="text-[11px] text-[var(--text-muted)]">Scripts</p>
+                    <p className="truncate text-[10.5px] text-[var(--text-muted)] sm:text-[11px]">Scripts</p>
                   </div>
-                  <div className="rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-3 text-center">
+                  <div className="min-w-0 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-2.5 text-center sm:p-3">
                     <p className="font-mono text-lg font-semibold tabular-nums text-[var(--text-ink)]">
                       {result.assets.stylesheets}
                     </p>
-                    <p className="text-[11px] text-[var(--text-muted)]">Stylesheets</p>
+                    <p className="truncate text-[10.5px] text-[var(--text-muted)] sm:text-[11px]">Stylesheets</p>
                   </div>
-                  <div className="rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-3 text-center">
+                  <div className="min-w-0 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-2.5 text-center sm:p-3">
                     <p className="font-mono text-lg font-semibold tabular-nums text-[var(--text-ink)]">
                       {result.assets.images}
                     </p>
-                    <p className="text-[11px] text-[var(--text-muted)]">Images</p>
+                    <p className="truncate text-[10.5px] text-[var(--text-muted)] sm:text-[11px]">Images</p>
                   </div>
                 </div>
 
@@ -288,12 +288,12 @@ export default function WebsiteSpeedCheckerWorkspace() {
                   ].map((item) => (
                     <li
                       key={item.label}
-                      className="flex items-center justify-between rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-2"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-2"
                     >
-                      <span className="text-[var(--text-ink)]">{item.label}</span>
+                      <span className="min-w-0 text-[var(--text-ink)]">{item.label}</span>
                       <span
                         className={cn(
-                          "inline-flex items-center gap-1 font-medium",
+                          "inline-flex shrink-0 items-center gap-1 font-medium",
                           item.ok ? "text-emerald-500" : "text-amber-500",
                         )}
                       >

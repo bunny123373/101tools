@@ -12,6 +12,7 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  setLogLevel,
   type Firestore,
   type FirestoreSettings,
 } from "firebase/firestore";
@@ -78,13 +79,15 @@ function createFirestoreInstance(): Firestore {
   if (typeof window === "undefined") {
     return getFirestore(app, firestoreDatabaseId);
   }
+  // Suppress transient WebChannel 'Listen' reconnect warnings while keeping all
+  // real Firestore errors (offline, configuration, permission-denied) visible.
+  setLogLevel("error");
   try {
-    // Use Fetch-based long-polling (SDK default `useFetchStreams: true`) with an 8s poll
-    // timeout (below Firestore's 10s OnlineStateTracker threshold) so preview iframes,
-    // buffering proxies, and mobile networks connect reliably without stalling.
+    // Auto-detect buffering proxies (falls back to long-polling only when needed)
+    // instead of forcing legacy XHR long-polling with a tight 8s timeout, which
+    // can cycle requests and hit Firestore's 10s OnlineStateTracker offline error.
     const settings: FirestoreSettings = {
-      experimentalForceLongPolling: true,
-      experimentalLongPollingOptions: { timeoutSeconds: 8 },
+      experimentalAutoDetectLongPolling: true,
       ignoreUndefinedProperties: true,
     };
     return initializeFirestore(app, settings, firestoreDatabaseId);
@@ -232,18 +235,66 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
+let connectionTestStarted = false;
+
+async function isFirestoreConfigInvalid(): Promise<boolean> {
+  const cfg = firebaseConfig as { projectId?: string; apiKey?: string };
+  if (!cfg.projectId || !cfg.apiKey || !firestoreDatabaseId) {
+    return true;
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
   try {
+    const res = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/${encodeURIComponent(firestoreDatabaseId)}/documents/test/connection?key=${encodeURIComponent(cfg.apiKey)}`,
+      { method: "GET", signal: controller.signal },
+    );
+    // 200 or 403 proves the project, API key, and named Firestore database are valid and reachable.
+    // 400 or 404 indicates an invalid API key, project ID, or missing database ID.
+    return res.status === 400 || res.status === 404;
+  } catch {
+    // Network abort or transient connectivity issue — do not misreport as bad config.
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function waitForPageSettled(): Promise<void> {
+  if (typeof document === "undefined" || document.readyState === "complete") {
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      window.removeEventListener("load", done);
+      resolve();
+    };
+    window.addEventListener("load", done, { once: true });
+    setTimeout(done, 2500);
+  });
+}
+
+async function testConnection() {
+  if (connectionTestStarted) return;
+  connectionTestStarted = true;
+
+  try {
+    await waitForPageSettled();
+    if (navigator.onLine === false) return;
     await Promise.race([
       auth.authStateReady(),
-      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+      new Promise<void>((resolve) => setTimeout(resolve, 3000)),
     ]);
     await getDocFromServer(doc(db, "test", "connection"));
   } catch (error) {
-    if (error instanceof Error && error.message.includes("the client is offline")) {
+    if (
+      error instanceof Error &&
+      error.message.includes("the client is offline") &&
+      (await isFirestoreConfigInvalid())
+    ) {
       console.error("Please check your Firebase configuration.");
     }
-    // Skip logging for other errors, as this is simply a connection test.
+    // Skip logging for permission-denied or transient offline timeouts on this startup probe.
   }
 }
 

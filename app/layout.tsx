@@ -121,7 +121,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   Skip to content
                 </a>
                 <Navbar />
-                <main id="main" className="flex-1">
+                <main id="main" className="min-w-0 flex-1">
                   {children}
                 </main>
                 <Footer />

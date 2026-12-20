@@ -146,7 +146,7 @@ export function PrivacyStrip() {
 
 export function ClosingCta() {
   return (
-    <section className="motion-fade-up panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-8 text-center sm:p-12">
+    <section className="motion-fade-up panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-6 text-center sm:p-10">
       <h2 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-ink)] sm:text-2xl">
         Can&apos;t find the tool you need?
       </h2>

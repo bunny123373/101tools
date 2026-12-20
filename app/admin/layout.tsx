@@ -61,12 +61,12 @@ AUTH_SECRET=another-long-random-string`}
             {requirements.map((requirement) => (
               <li
                 key={requirement.name}
-                className="flex items-center justify-between gap-3 font-mono text-[12px]"
+                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 font-mono text-[12px]"
               >
-                <span className="text-[var(--text-ink)]">{requirement.name}</span>
+                <span className="min-w-0 break-all text-[var(--text-ink)]">{requirement.name}</span>
                 <span
                   className={
-                    requirement.configured ? "text-emerald-500" : "text-[var(--text-muted)]"
+                    requirement.configured ? "shrink-0 text-emerald-500" : "shrink-0 text-[var(--text-muted)]"
                   }
                 >
                   {requirement.configured ? "configured" : "not set"}
@@ -123,9 +123,9 @@ AUTH_SECRET=another-long-random-string`}
 
 function AdminRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
       <dt className="text-[var(--text-muted)]">{label}</dt>
-      <dd className="text-right text-[var(--text-ink)]">{value}</dd>
+      <dd className="min-w-0 break-words text-[var(--text-ink)] sm:text-right">{value}</dd>
     </div>
   );
 }

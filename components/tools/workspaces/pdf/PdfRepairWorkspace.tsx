@@ -211,7 +211,7 @@ export default function PdfRepairWorkspace() {
                 ))}
               </ul>
 
-              <dl className="grid grid-cols-3 gap-2">
+              <dl className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
                 <Stat label="Pages" value={report.pageCount} />
                 <Stat label="Before" value={formatBytes(report.bytesBefore)} />
                 <Stat label="After" value={formatBytes(report.bytesAfter)} />

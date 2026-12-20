@@ -21,6 +21,7 @@ const COLUMNS = [
     title: "Resources",
     links: [
       { label: "About", href: "/about" },
+      { label: "Pricing", href: "/pricing" },
       { label: "FAQ", href: "/faq" },
       { label: "Privacy", href: "/privacy" },
       { label: "Terms", href: "/terms" },
@@ -47,8 +48,8 @@ export function Footer() {
   return (
     <footer className="mt-20 border-t border-[var(--surface-line)] bg-[var(--surface-card)]">
       <div className="mx-auto max-w-[1400px] px-4 py-12 sm:px-6 lg:px-8">
-        <div className="grid gap-10 lg:grid-cols-[1.4fr_repeat(4,1fr)]">
-          <div className="max-w-xs">
+        <div className="grid grid-cols-2 gap-8 sm:gap-10 lg:grid-cols-[1.4fr_repeat(4,1fr)]">
+          <div className="col-span-2 max-w-xs lg:col-span-1">
             <Link href="/" className="inline-flex items-center gap-2">
               <span
                 aria-hidden="true"

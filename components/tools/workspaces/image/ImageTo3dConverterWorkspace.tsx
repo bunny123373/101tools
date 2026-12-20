@@ -356,9 +356,9 @@ export default function ImageTo3dConverterWorkspace() {
             hint="High-contrast logos, portraits, terrain maps, and embossed artwork work best. Exports watertight binary STL or OBJ."
           />
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
-            <section className="flex flex-col gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-              <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <section className="flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
                 <span className="inline-flex items-center gap-1.5">
                   <Box className="size-3.5" aria-hidden="true" />
                   Drag to orbit 3D relief preview

@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Stat } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { SettingsWorkspace } from "@/components/user/SettingsWorkspace";
+import { BillingPanel } from "@/components/billing/BillingPanel";
 import { ToolEmptyState, Notice } from "@/components/tools/states";
 import { ToolIcon } from "@/components/tools/ToolIcon";
 import { ToolCard } from "@/components/tools/ToolCard";
@@ -500,6 +501,7 @@ const TABS = [
   { value: "overview", label: "Overview" },
   { value: "favorites", label: "Favourites" },
   { value: "history", label: "History" },
+  { value: "billing", label: "Billing & credits" },
   { value: "profile", label: "Profile" },
   { value: "settings", label: "Settings" },
 ] as const;
@@ -557,6 +559,7 @@ export function DashboardTabs() {
         {tab === "overview" ? <OverviewTab /> : null}
         {tab === "favorites" ? <FavoritesTab /> : null}
         {tab === "history" ? <HistoryTab /> : null}
+        {tab === "billing" ? <BillingPanel /> : null}
         {tab === "profile" ? <ProfileTab /> : null}
         {tab === "settings" ? <SettingsTab /> : null}
       </div>

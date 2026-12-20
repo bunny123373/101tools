@@ -302,8 +302,8 @@ export default function AiImageToVideoWorkspace() {
             ) : null}
           </div>
         ) : (
-          <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
-            <section className="flex flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
                   <Film className="size-3.5" aria-hidden="true" />
