@@ -3,6 +3,11 @@
 import { toast as sonnerToast } from "sonner";
 import { formatBytes, percentSaved } from "@/lib/utils/format";
 import { downloadBlob } from "@/lib/utils/files";
+import { loadAppSettings } from "@/lib/user/settings";
+
+function processingNotificationsEnabled(): boolean {
+  return loadAppSettings().processingNotifications;
+}
 
 /**
  * Thin, typed wrapper over sonner so every tool toasts the same way and we
@@ -29,6 +34,7 @@ export const toast = {
 
   /** Fires immediately before a download starts, so the click feels connected. */
   downloadReady(filename: string, sizeBytes?: number) {
+    if (!processingNotificationsEnabled()) return undefined;
     return sonnerToast.success("Download ready", {
       description: sizeBytes ? `${filename} · ${formatBytes(sizeBytes)}` : filename,
       duration: 5000,
@@ -36,6 +42,7 @@ export const toast = {
   },
 
   processingComplete(message = "Processing complete", description?: string) {
+    if (!processingNotificationsEnabled()) return undefined;
     return sonnerToast.success(message, { description, duration: 5000 });
   },
 
@@ -72,6 +79,7 @@ export const toast = {
 
   /** "Saved 42.8%" style summary for compression tools. */
   saved(before: number, after: number) {
+    if (!processingNotificationsEnabled()) return undefined;
     return sonnerToast.success("Compressed", {
       description: `${formatBytes(before)} → ${formatBytes(after)} (${percentSaved(before, after).toFixed(1)}% smaller)`,
       duration: 5000,

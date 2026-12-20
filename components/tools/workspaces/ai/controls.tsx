@@ -71,7 +71,7 @@ export type AiControl =
    */
   | (AiControlBase & {
       kind: "style";
-      key: "style";
+      key: "style" | "imageType";
       default: string;
       options: readonly AiChoice[];
     })
@@ -253,11 +253,11 @@ export function AiControls({ controls, values, onChange, disabled, className }: 
                           disabled={disabled}
                           onClick={() => set(control.key, option.value)}
                           className={cn(
-                            "rounded-full border px-3.5 py-1.5 text-[12.5px] transition-colors",
+                            "min-h-[38px] rounded-lg border px-3 py-1.5 text-[12.5px] transition-all sm:min-h-[34px]",
                             "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500",
                             selected
-                              ? "border-brand-500 bg-brand-500/10 font-medium text-[var(--text-ink)]"
-                              : "border-[var(--surface-line)] text-[var(--text-muted)] hover:border-[var(--surface-line-strong)] hover:text-[var(--text-ink)]",
+                              ? "border-brand-500 bg-brand-500/12 font-medium text-[var(--text-ink)]"
+                              : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-muted)] hover:border-[var(--surface-line-strong)] hover:text-[var(--text-ink)]",
                             disabled && "cursor-not-allowed opacity-50",
                           )}
                         >
@@ -414,16 +414,33 @@ export const PROMPT_FORMAT_CHOICES = pick([
 
 export const STYLE_CHOICES = pick([
   ["photographic", "Photographic"],
+  ["cinematic", "Cinematic"],
+  ["editorial-photo", "Editorial"],
   ["illustration", "Illustration"],
+  ["anime", "Anime"],
   ["flat-vector", "Flat vector"],
   ["3d-render", "3D render"],
+  ["isometric", "Isometric"],
   ["watercolour", "Watercolour"],
+  ["oil-painting", "Oil painting"],
   ["line-art", "Line art"],
+  ["minimalist", "Minimalist"],
+  ["pixel-art", "Pixel art"],
+  ["neon-cyberpunk", "Cyberpunk"],
   ["studio-backdrop", "Studio backdrop"],
   ["abstract-gradient", "Abstract gradient"],
-  ["solid-colour", "Solid colour"],
-  ["pattern", "Pattern"],
   ["scene", "Scene"],
+] as const);
+
+export const IMAGE_TYPE_CHOICES = pick([
+  ["photo", "Photo"],
+  ["illustration", "Illustration"],
+  ["poster", "Poster / Social"],
+  ["product-shot", "Product shot"],
+  ["logo-icon", "Logo / Icon"],
+  ["wallpaper", "Wallpaper"],
+  ["sticker", "Sticker"],
+  ["ui-mockup", "UI mockup"],
 ] as const);
 
 export const BACKGROUND_STYLE_CHOICES = pick([
@@ -442,12 +459,13 @@ export const BACKGROUND_STYLE_CHOICES = pick([
  * provider expects.
  */
 export const SIZE_CHOICES = pick([
-  ["1024x1024", "Square"],
-  ["1024x1536", "Portrait 2:3"],
-  ["1536x1024", "Landscape 3:2"],
-  ["1792x1024", "Wide 7:4"],
-  ["512x512", "Small square"],
-  ["256x256", "Thumbnail"],
+  ["1024x1024", "1:1 Square"],
+  ["1024x1365", "3:4 Portrait"],
+  ["1365x1024", "4:3 Classic"],
+  ["1024x1536", "2:3 Tall"],
+  ["1536x1024", "3:2 Photo"],
+  ["1024x1792", "9:16 Story"],
+  ["1792x1024", "16:9 Wide"],
 ] as const);
 
 export const UPSCALE_SIZE_CHOICES = pick([

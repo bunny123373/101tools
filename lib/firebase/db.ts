@@ -37,6 +37,13 @@ import {
   sortThreads,
   type SavedChatThread,
 } from "@/lib/ai/chat-threads";
+import {
+  IMAGE_DATA_URL_PREFIX_RE,
+  IMAGE_GALLERY_LIMITS,
+  sanitizeAiImageRecord,
+  sortAiImages,
+  type SavedAiImage,
+} from "@/lib/ai/image-gallery";
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]+$/;
 const VALID_REQUEST_CATEGORIES = new Set([
@@ -848,4 +855,109 @@ export async function deleteChatThreadInCloud(user: User, threadId: string): Pro
   }
 }
 
+/* ------------------------------------------------------------------ */
+/*  AI Image Gallery Cloud Sync (/users/{uid}/aiImages/{imageId})      */
+/* ------------------------------------------------------------------ */
 
+export async function listAiImagesFromCloud(user: User): Promise<SavedAiImage[] | null> {
+  const path = `users/${user.uid}/aiImages`;
+  try {
+    const q = query(
+      collection(db, "users", user.uid, "aiImages"),
+      where("ownerId", "==", user.uid),
+      orderBy("createdAt", "desc"),
+      limit(IMAGE_GALLERY_LIMITS.maxCloudItems),
+    );
+    const snap = await getDocs(q);
+    const items: SavedAiImage[] = [];
+    for (const docSnap of snap.docs) {
+      const data = docSnap.data();
+      const sanitized = sanitizeAiImageRecord({
+        ...data,
+        id: docSnap.id,
+        createdAt: toIsoString(data.createdAt),
+        syncedToCloud: true,
+      });
+      if (sanitized) items.push(sanitized);
+    }
+    return sortAiImages(items);
+  } catch (error) {
+    if (isTransientOfflineError(error)) return null;
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function upsertAiImageInCloud(
+  user: User,
+  record: SavedAiImage,
+): Promise<boolean> {
+  const safeId = sanitizeId(record.id, 128);
+  const path = `users/${user.uid}/aiImages/${safeId}`;
+  const ref = doc(db, "users", user.uid, "aiImages", safeId);
+
+  if (
+    !record.dataUrl ||
+    record.dataUrl.length > IMAGE_GALLERY_LIMITS.dataUrlMax ||
+    !IMAGE_DATA_URL_PREFIX_RE.test(record.dataUrl)
+  ) {
+    return false;
+  }
+
+  const safeMime =
+    record.mime === "image/webp" || record.mime === "image/jpeg" || record.mime === "image/png"
+      ? record.mime
+      : "image/webp";
+
+  const payload: Record<string, unknown> = {
+    ownerId: user.uid,
+    toolId: sanitizeId(record.toolId, IMAGE_GALLERY_LIMITS.toolIdMax),
+    prompt: record.prompt.trim().slice(0, IMAGE_GALLERY_LIMITS.promptMax),
+    model: record.model.trim().slice(0, IMAGE_GALLERY_LIMITS.modelMax) || "AI model",
+    mime: safeMime,
+    dataUrl: record.dataUrl,
+    size: record.size,
+    createdAt: serverTimestamp(),
+  };
+
+  if (record.revisedPrompt && record.revisedPrompt.trim()) {
+    payload.revisedPrompt = record.revisedPrompt.trim().slice(0, IMAGE_GALLERY_LIMITS.revisedPromptMax);
+  }
+  if (record.style && record.style.trim()) {
+    payload.style = record.style.trim().slice(0, IMAGE_GALLERY_LIMITS.styleMax);
+  }
+  if (record.imageType && record.imageType.trim()) {
+    payload.imageType = record.imageType.trim().slice(0, IMAGE_GALLERY_LIMITS.imageTypeMax);
+  }
+  if (record.detail === "standard" || record.detail === "high") {
+    payload.detail = record.detail;
+  }
+  if (typeof record.creativity === "number" && Number.isFinite(record.creativity)) {
+    payload.creativity = Math.max(0, Math.min(1, Number(record.creativity.toFixed(2))));
+  }
+
+  try {
+    const profileReady = await ensureUserProfileReady(user);
+    if (!profileReady) return false;
+
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      return true;
+    }
+    await setDoc(ref, payload);
+    return true;
+  } catch (error) {
+    if (isTransientOfflineError(error)) return false;
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteAiImageInCloud(user: User, imageId: string): Promise<void> {
+  const safeId = sanitizeId(imageId, 128);
+  const path = `users/${user.uid}/aiImages/${safeId}`;
+  try {
+    await deleteDoc(doc(db, "users", user.uid, "aiImages", safeId));
+  } catch (error) {
+    if (isTransientOfflineError(error)) return;
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

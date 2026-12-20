@@ -16,6 +16,7 @@ import {
   Puzzle,
   RefreshCw,
   Search,
+  Settings,
   Sun,
   UserRoundCheck,
   X,
@@ -275,6 +276,21 @@ export function Navbar() {
               </Button>
             </Tooltip>
 
+            <Tooltip content="Settings">
+              <Button
+                variant="ghost"
+                size="icon"
+                href="/settings"
+                aria-label="Open Settings"
+                className="hidden sm:inline-flex"
+              >
+                <Settings
+                  className={cn("size-4", isActive("/settings") && "text-brand-500")}
+                  aria-hidden="true"
+                />
+              </Button>
+            </Tooltip>
+
             <Tooltip content={mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
               <Button
                 variant="ghost"
@@ -403,6 +419,20 @@ export function Navbar() {
 
                     {/* Account actions */}
                     <div className="border-t border-[var(--surface-line)] p-2">
+                      <Link
+                        href="/settings"
+                        role="menuitem"
+                        onClick={() => setProfileOpen(false)}
+                        className={cn(
+                          "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors",
+                          isActive("/settings")
+                            ? "bg-brand-500/10 text-brand-500"
+                            : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                        )}
+                      >
+                        <Settings className="size-3.5 shrink-0" aria-hidden="true" />
+                        Settings
+                      </Link>
                       <button
                         type="button"
                         role="menuitem"
@@ -635,29 +665,49 @@ export function Navbar() {
                 )}
               </div>
 
-              <div className="mt-5 border-t border-[var(--surface-line)] pt-4 sm:hidden">
+              <div className="mt-5 border-t border-[var(--surface-line)] pt-4">
                 <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                  Appearance
+                  Preferences
                 </p>
-                <button
-                  type="button"
-                  onClick={toggle}
-                  aria-label={
-                    mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
-                  }
-                  className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-3 text-left text-sm transition-colors hover:bg-[var(--surface-card-2)]"
-                >
-                  <span className="min-w-0">
-                    <span className="block text-[var(--text-ink)]">
-                      {mounted && theme === "dark" ? "Dark mode" : "Light mode"}
+                <div className="flex flex-col gap-2">
+                  <Link
+                    href="/settings"
+                    onClick={() => setMobileOpen(false)}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm transition-colors",
+                      isActive("/settings")
+                        ? "border-brand-500/40 bg-brand-500/10 text-brand-500"
+                        : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
+                    )}
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-medium">Settings</span>
+                      <span className="block text-xs text-[var(--text-muted)]">
+                        Theme, AI defaults, sync &amp; storage
+                      </span>
                     </span>
-                    <span className="block text-xs text-[var(--text-muted)]">
-                      Tap to switch to {mounted && theme === "dark" ? "light" : "dark"}
+                    <Settings className="size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    aria-label={
+                      mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+                    }
+                    className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-3 text-left text-sm transition-colors hover:bg-[var(--surface-card-2)] sm:hidden"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-[var(--text-ink)]">
+                        {mounted && theme === "dark" ? "Dark mode" : "Light mode"}
+                      </span>
+                      <span className="block text-xs text-[var(--text-muted)]">
+                        Tap to switch to {mounted && theme === "dark" ? "light" : "dark"}
+                      </span>
                     </span>
-                  </span>
-                  <Sun className="dark-only size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-                  <Moon className="light-only size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-                </button>
+                    <Sun className="dark-only size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                    <Moon className="light-only size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </div>
           </div>

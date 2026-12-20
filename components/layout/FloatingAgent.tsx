@@ -17,6 +17,7 @@ import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { useAppSettings } from "@/lib/user/settings";
 
 /** Loaded on open, so its dependencies stay out of every other page's bundle. */
 const AgentPanel = dynamic(
@@ -61,13 +62,16 @@ function writeCache(available: boolean): void {
 
 export function FloatingAgent() {
   const pathname = usePathname();
+  const { settings } = useAppSettings();
   const [aiAvailable, setAiAvailable] = React.useState<boolean | null>(null);
   const [open, setOpen] = React.useState(false);
   const [hasOpened, setHasOpened] = React.useState(false);
   const panelRef = React.useRef<HTMLDivElement | null>(null);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
 
-  const hidden = HIDDEN_PATHS.some((path) => pathname === path || pathname?.startsWith(`${path}/`));
+  const hidden =
+    !settings.showFloatingAssistant ||
+    HIDDEN_PATHS.some((path) => pathname === path || pathname?.startsWith(`${path}/`));
 
   // Close automatically when navigating to a tool or another route so mobile
   // users land straight on the tool workspace.

@@ -13,6 +13,7 @@ import {
   ArrowUp,
   Calendar,
   CalendarPlus,
+  Check,
   Download,
   ExternalLink,
   FileText,
@@ -26,6 +27,7 @@ import {
   Mail,
   PanelRight,
   PanelRightClose,
+  Pencil,
   Plus,
   Puzzle,
   RefreshCw,
@@ -51,6 +53,7 @@ import { GoogleCalendarPickerDialog } from "@/components/calendar/GoogleCalendar
 import { CalendarQuickEventDialog } from "@/components/calendar/CalendarQuickEventDialog";
 import { usePlugins } from "@/components/providers/PluginProvider";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { useAppSettings } from "@/lib/user/settings";
 import { UrlReaderDialog } from "@/components/plugins/UrlReaderDialog";
 import { WebhookRunDialog } from "@/components/plugins/WebhookRunDialog";
 import { WorkflowMacroRunnerModal } from "@/components/plugins/WorkflowMacroRunnerModal";
@@ -82,6 +85,7 @@ import {
   type SavedChatMessage,
   type SavedChatThread,
 } from "@/lib/ai/chat-threads";
+import { consumePendingAiChatHandoff } from "@/lib/ai/chat-handoff";
 import {
   deleteChatThreadInCloud,
   listChatThreadsFromCloud,
@@ -397,6 +401,30 @@ function downloadAsDocFile(title: string, markdown: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function printDocumentAsPdf(title: string, markdown: string): void {
+  const html = markdownToPrintableDocHtml(title, markdown);
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("aria-hidden", "true");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  iframe.srcdoc = html;
+  iframe.onload = () => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } catch {
+      toast.error("Print failed", "Try downloading .doc or copying the document instead.");
+    } finally {
+      setTimeout(() => iframe.remove(), 1500);
+    }
+  };
+  document.body.appendChild(iframe);
+}
+
 export default function AiChatWorkspace() {
   if (!tool) return <MissingTool id="ai-chat" />;
   return <ChatInterface tool={tool} />;
@@ -405,7 +433,10 @@ export default function AiChatWorkspace() {
 function ChatInterface({ tool }: { tool: Tool }) {
   const status = useAiStatus();
   const { user, authReady } = useAuth();
-  const isCloudSynced = Boolean(authReady && user && user.emailVerified);
+  const { settings: appSettings, hydrated: appSettingsHydrated } = useAppSettings();
+  const isCloudSynced = Boolean(
+    appSettings.cloudSyncChatThreads && authReady && user && user.emailVerified,
+  );
   const {
     builtins,
     customPlugins,
@@ -427,6 +458,8 @@ function ChatInterface({ tool }: { tool: Tool }) {
   const [mobileView, setMobileView] = React.useState<"chat" | "doc">("chat");
   const [activeDocTitle, setActiveDocTitle] = React.useState("");
   const [activeDocContent, setActiveDocContent] = React.useState("");
+  const [editingMessageId, setEditingMessageId] = React.useState<number | null>(null);
+  const [editingDraft, setEditingDraft] = React.useState("");
   const [input, setInput] = React.useState("");
   const [attachments, setAttachments] = React.useState<ChatAttachment[]>([]);
   const [attaching, setAttaching] = React.useState(false);
@@ -452,6 +485,35 @@ function ChatInterface({ tool }: { tool: Tool }) {
   const [dragActive, setDragActive] = React.useState(false);
 
   const [outputStyle, setOutputStyle] = React.useState<OutputStyle>("docs");
+  const appliedInitialStyleRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!appSettingsHydrated || appliedInitialStyleRef.current) return;
+    appliedInitialStyleRef.current = true;
+
+    const handoff = consumePendingAiChatHandoff();
+    if (handoff) {
+      setInput(handoff.prompt);
+      if (handoff.outputStyle) {
+        setOutputStyle(handoff.outputStyle);
+      }
+      if (handoff.autoOpenDocs && typeof window !== "undefined" && window.innerWidth >= 1024) {
+        setDocPaneOpen(true);
+      }
+      if (handoff.sourceLabel) {
+        toast.info(`Loaded from ${handoff.sourceLabel}`, "Review the prompt and press Enter to send.");
+      }
+      window.setTimeout(() => textareaRef.current?.focus(), 80);
+      return;
+    }
+
+    if (messagesRef.current.length === 0 && !activeThreadIdRef.current) {
+      setOutputStyle(appSettings.defaultChatStyle);
+      if (appSettings.defaultChatPersona.trim()) {
+        setPersona(appSettings.defaultChatPersona.trim());
+      }
+    }
+  }, [appSettings.defaultChatPersona, appSettings.defaultChatStyle, appSettingsHydrated]);
   const [persona, setPersona] = React.useState("");
   const [showSettings, setShowSettings] = React.useState(false);
   const [showTemplates, setShowTemplates] = React.useState(false);
@@ -671,7 +733,11 @@ function ChatInterface({ tool }: { tool: Tool }) {
       nextDocTitle = inferDocumentTitle(nextDocContent).slice(0, CHAT_THREAD_LIMITS.docTitleMax);
       setActiveDocTitle(nextDocTitle);
       setActiveDocContent(nextDocContent);
-      if (typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches) {
+      if (
+        appSettings.autoOpenDocsPane &&
+        typeof window !== "undefined" &&
+        window.matchMedia("(min-width: 1024px)").matches
+      ) {
         setDocPaneOpen(true);
       }
     }
@@ -682,7 +748,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
       docTitle: nextDocTitle,
       docContent: nextDocContent,
     });
-  }, [busy, persistThread]);
+  }, [appSettings.autoOpenDocsPane, busy, persistThread]);
 
   // Debounced save for manual edits inside the live Docs pane.
   React.useEffect(() => {
@@ -1269,6 +1335,8 @@ function ChatInterface({ tool }: { tool: Tool }) {
     setActiveDocTitle("");
     setActiveDocContent("");
     setMobileView("chat");
+    setEditingMessageId(null);
+    setEditingDraft("");
     lastSavedSignatureRef.current = "";
     pinnedRef.current = true;
   }, []);
@@ -1313,6 +1381,8 @@ function ChatInterface({ tool }: { tool: Tool }) {
     setActiveDocTitle(docTitle);
     setActiveDocContent(docContent);
     setMobileView("chat");
+    setEditingMessageId(null);
+    setEditingDraft("");
     if (
       target.outputStyle === "docs" &&
       docContent.trim().length > 0 &&
@@ -1417,6 +1487,106 @@ function ChatInterface({ tool }: { tool: Tool }) {
     setDocPaneOpen(true);
     setMobileView("doc");
   }, []);
+
+  const onRefineActiveDoc = React.useCallback(
+    (instruction: string) => {
+      if (!ready || busy || overBudget) return;
+      const docContent = activeDocContentRef.current.trim();
+      if (!docContent) return;
+      const docTitle = activeDocTitleRef.current.trim() || inferDocumentTitle(docContent);
+      const prompt = `${instruction}\n\nDocument title: ${docTitle}\n\nCurrent document:\n${docContent}\n\nReturn only the full updated Markdown document.`;
+      pinnedRef.current = true;
+      setOutputStyle("docs");
+      if (typeof window !== "undefined" && window.innerWidth < 1024) {
+        setMobileView("chat");
+      }
+      void send(messagesRef.current, prompt, [], "docs");
+    },
+    [busy, overBudget, ready, send],
+  );
+
+  const onStartEditMessage = React.useCallback((message: Message) => {
+    if (busy) return;
+    setEditingMessageId(message.id);
+    setEditingDraft(message.content);
+  }, [busy]);
+
+  const onCancelEditMessage = React.useCallback(() => {
+    setEditingMessageId(null);
+    setEditingDraft("");
+  }, []);
+
+  const onSubmitEditMessage = React.useCallback(
+    (messageId: number) => {
+      if (!ready || busy) return;
+      const nextText = editingDraft.trim();
+      if (!nextText) return;
+      const cut = messagesRef.current.findIndex((msg) => msg.id === messageId);
+      if (cut === -1) return;
+      const target = messagesRef.current[cut]!;
+      const reusedAttachments: ChatAttachment[] = [];
+      if (target.images && target.images.length > 0) {
+        target.images.forEach((img, idx) => {
+          reusedAttachments.push({
+            id: `edited-img-${idx}`,
+            name: img.name ?? `Image ${idx + 1}`,
+            kind: "image",
+            text: "",
+            image: {
+              mime: img.mime as AiAllowedImageMime,
+              base64: img.base64,
+              previewUrl: img.previewUrl ?? `data:${img.mime};base64,${img.base64}`,
+              width: img.width,
+              height: img.height,
+              bytes: img.bytes ?? Math.floor((img.base64.length * 3) / 4),
+            },
+          });
+        });
+      }
+      if (target.modelContent && target.modelContent !== target.content) {
+        const nonImageMeta = target.attachments?.find((att) => att.kind !== "image");
+        reusedAttachments.push({
+          id: "edited-text",
+          name: nonImageMeta?.name ?? "Attachment",
+          kind: nonImageMeta?.kind ?? "text",
+          text: target.modelContent.slice(target.content.length).trim(),
+        });
+      }
+      setEditingMessageId(null);
+      setEditingDraft("");
+      pinnedRef.current = true;
+      void send(
+        messagesRef.current.slice(0, cut),
+        nextText,
+        reusedAttachments,
+        outputStyleRef.current,
+      );
+    },
+    [busy, editingDraft, ready, send],
+  );
+
+  // Power-user keyboard shortcuts for saved threads, new chat, and Docs pane.
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+      if (!mod) return;
+      if (event.shiftKey && event.key.toLowerCase() === "h") {
+        event.preventDefault();
+        setHistoryOpen((open) => !open);
+      } else if (event.shiftKey && event.key.toLowerCase() === "o") {
+        if (busy) return;
+        event.preventDefault();
+        onClear();
+        requestAnimationFrame(() => textareaRef.current?.focus());
+      } else if (!event.shiftKey && event.key === ".") {
+        if (outputStyleRef.current !== "docs" || !ready) return;
+        event.preventDefault();
+        setDocPaneOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busy, onClear, ready]);
 
   const markdown = React.useMemo(
     () =>
@@ -1880,9 +2050,70 @@ function ChatInterface({ tool }: { tool: Tool }) {
                                 ) : null}
                               </div>
                             ) : null}
-                            <div className="max-w-[90%] whitespace-pre-wrap break-words rounded-[20px] bg-[var(--surface-card-2)] px-3.5 py-2.5 text-[14.5px] leading-relaxed text-[var(--text-ink)] [overflow-wrap:anywhere] sm:max-w-[78%] sm:px-4 sm:text-[15px]">
-                              {message.content}
-                            </div>
+                            {editingMessageId === message.id ? (
+                              <div className="flex w-full max-w-[92%] flex-col gap-2 rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] p-2.5 sm:max-w-[82%] sm:p-3">
+                                <Textarea
+                                  value={editingDraft}
+                                  maxLength={AI_MAX_TURN_CHARS}
+                                  onChange={(event) => setEditingDraft(event.target.value)}
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Escape") {
+                                      event.preventDefault();
+                                      onCancelEditMessage();
+                                    } else if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                                      event.preventDefault();
+                                      onSubmitEditMessage(message.id);
+                                    }
+                                  }}
+                                  aria-label="Edit message"
+                                  className="min-h-[84px] resize-y border-[var(--surface-line)] bg-[var(--surface-card-2)]/40 text-base leading-relaxed text-[var(--text-ink)] sm:text-[15px]"
+                                />
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={onCancelEditMessage}
+                                    className="inline-flex h-9 items-center rounded-lg px-3 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:h-8"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!editingDraft.trim() || busy || !ready}
+                                    onClick={() => onSubmitEditMessage(message.id)}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-500 px-3 text-[12px] font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-45 sm:h-8"
+                                  >
+                                    <Check className="size-3.5" aria-hidden="true" />
+                                    <span>Save &amp; resend</span>
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="group flex max-w-[92%] flex-col items-end gap-1 sm:max-w-[78%]">
+                                <div className="max-w-full whitespace-pre-wrap break-words rounded-[20px] bg-[var(--surface-card-2)] px-3.5 py-2.5 text-[14.5px] leading-relaxed text-[var(--text-ink)] [overflow-wrap:anywhere] sm:px-4 sm:text-[15px]">
+                                  {message.content}
+                                </div>
+                                <div className="flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                                  <CopyButton
+                                    value={message.content}
+                                    label=""
+                                    what="Message copied to clipboard"
+                                    size="sm"
+                                    variant="ghost"
+                                    className="size-9 px-0 sm:size-7"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={busy || !ready}
+                                    onClick={() => onStartEditMessage(message)}
+                                    aria-label="Edit and resend message"
+                                    title="Edit and resend"
+                                    className="grid size-9 place-items-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:opacity-40 sm:size-7"
+                                  >
+                                    <Pencil className="size-3.5" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </>
                         ) : (
                           <AssistantMessage
@@ -2704,7 +2935,10 @@ function ChatInterface({ tool }: { tool: Tool }) {
                         }
                       }
 
-                      if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      const isSendCombo = appSettings.chatEnterToSend
+                        ? event.key === "Enter" && !event.shiftKey
+                        : event.key === "Enter" && (event.metaKey || event.ctrlKey);
+                      if (isSendCombo && !event.nativeEvent.isComposing) {
                         event.preventDefault();
                         onSend();
                       }
@@ -2836,7 +3070,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                           onClick={onSend}
                           disabled={!canSend}
                           aria-label="Send message"
-                          title="Send (Enter)"
+                          title={appSettings.chatEnterToSend ? "Send (Enter)" : "Send (Ctrl/Cmd+Enter)"}
                           className={cn(
                             "grid size-10 shrink-0 place-items-center rounded-full transition-all active:scale-95 sm:size-8",
                             canSend
@@ -2863,8 +3097,10 @@ function ChatInterface({ tool }: { tool: Tool }) {
                 onTitleChange={setActiveDocTitle}
                 onContentChange={setActiveDocContent}
                 onDownloadDoc={downloadAsDocFile}
+                onPrintDoc={printDocumentAsPdf}
                 onSaveToGoogleDocs={(title, content) => setExportTarget({ title, content })}
                 onAddToCalendar={(title, content) => setCalendarTarget({ title, content })}
+                onRefine={ready && !busy && !overBudget ? onRefineActiveDoc : undefined}
                 onClose={() => {
                   setDocPaneOpen(false);
                   setMobileView("chat");

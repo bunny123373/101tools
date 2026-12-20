@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ChevronRight,
   Download,
@@ -21,6 +22,7 @@ import {
   Pencil,
   RefreshCw,
   Search,
+  Sparkles,
   Star,
   Trash2,
   TriangleAlert,
@@ -31,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { setPendingAiChatHandoff } from "@/lib/ai/chat-handoff";
 import { toast } from "@/lib/utils/toast";
 import { cn } from "@/lib/utils/cn";
 
@@ -168,6 +171,27 @@ function FileTypeIcon({ mimeType }: { mimeType: string }) {
 
 export function GoogleDriveWorkspace() {
   const { user, accessToken, authReady, signingIn, signIn, authorizedFetch, logOut } = useAuth();
+  const router = useRouter();
+
+  const askAiAboutFile = (file: DriveFile) => {
+    const typeLabel = getFileTypeLabel(file.mimeType) ?? file.mimeType;
+    const details = [
+      `File: ${file.name}`,
+      `Type: ${typeLabel}`,
+      file.size ? `Size: ${formatBytes(file.size)}` : null,
+      file.modifiedTime ? `Modified: ${new Date(file.modifiedTime).toLocaleDateString()}` : null,
+      file.webViewLink ? `Drive link: ${file.webViewLink}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    setPendingAiChatHandoff({
+      prompt: `Help me work with this Google Drive file (outline key questions, a summary template, or next steps). You can also attach the full file with the Drive button if needed:\n\n${details}`,
+      outputStyle: "docs",
+      autoOpenDocs: true,
+      sourceLabel: "Google Drive",
+    });
+    router.push("/tools/ai/chat");
+  };
 
   const [files, setFiles] = React.useState<DriveFile[]>([]);
   const [nextPageToken, setNextPageToken] = React.useState<string | null>(null);
@@ -898,6 +922,18 @@ export function GoogleDriveWorkspace() {
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1">
+                    {!isFolder ? (
+                      <button
+                        type="button"
+                        onClick={() => askAiAboutFile(file)}
+                        aria-label={`Ask AI about ${file.name}`}
+                        title="Open in AI Chat"
+                        className="inline-flex size-9 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-brand-500"
+                      >
+                        <Sparkles className="size-4" aria-hidden="true" />
+                      </button>
+                    ) : null}
+
                     {!isFolder ? (
                       <button
                         type="button"

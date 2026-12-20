@@ -204,6 +204,49 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAiImageRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'toolId', 'prompt', 'model', 'mime', 'dataUrl', 'size', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'toolId', 'prompt', 'revisedPrompt', 'model', 'mime',
+          'dataUrl', 'size', 'style', 'imageType', 'detail', 'creativity', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.toolId)
+        && data.toolId.size() <= 80
+        && data.prompt is string
+        && data.prompt.size() >= 1
+        && data.prompt.size() <= 2000
+        && isValidOptionalString(data, 'revisedPrompt', 2000)
+        && data.model is string
+        && data.model.size() >= 1
+        && data.model.size() <= 120
+        && data.mime is string
+        && data.mime.size() >= 1
+        && data.mime.size() <= 40
+        && data.mime in ['image/webp', 'image/jpeg', 'image/png']
+        && data.dataUrl is string
+        && data.dataUrl.size() <= 260000
+        && data.dataUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$')
+        && data.size is string
+        && data.size.size() <= 24
+        && data.size in ['1024x1024', '1024x1365', '1365x1024', '1024x1536', '1536x1024', '1024x1792', '1792x1024']
+        && isValidOptionalString(data, 'style', 40)
+        && isValidOptionalString(data, 'imageType', 40)
+        && (
+          !('detail' in data) ||
+          (data.detail is string && data.detail.size() <= 20 && data.detail in ['standard', 'high'])
+        )
+        && (
+          !('creativity' in data) ||
+          (data.creativity is number && data.creativity >= 0 && data.creativity <= 1)
+        )
+        && data.createdAt is timestamp;
+    }
+
     function isValidToolRequest(data) {
       return data.keys().hasAll(['ownerId', 'toolName', 'category', 'description', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
@@ -437,6 +480,36 @@ service cloud.firestore {
         allow delete: if isVerifiedSignedIn()
           && isValidId(userId)
           && isValidId(threadId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // Subcollection: Private saved AI Image thumbnails & remix recipes
+      match /aiImages/{imageId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(imageId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isVerifiedSignedIn()
+          && (request.auth.uid == userId || isAdmin())
+          && resource.data.ownerId == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(imageId)
+          && request.auth.uid == userId
+          && isValidAiImageRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(imageId)
           && (request.auth.uid == userId || isAdmin())
           && exists(/databases/$(database)/documents/users/$(userId));
       }

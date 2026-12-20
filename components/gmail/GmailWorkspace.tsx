@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Archive,
   ArrowLeft,
@@ -20,6 +21,7 @@ import {
   Reply,
   Search,
   Send,
+  Sparkles,
   Star,
   Trash2,
   TriangleAlert,
@@ -31,6 +33,7 @@ import { Input, Textarea } from "@/components/ui/form";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { SITE } from "@/lib/site";
+import { setPendingAiChatHandoff } from "@/lib/ai/chat-handoff";
 import { toast } from "@/lib/utils/toast";
 import { cn } from "@/lib/utils/cn";
 
@@ -224,6 +227,22 @@ export function GmailWorkspace() {
     authorizedFetch,
     logOut,
   } = useAuth();
+  const router = useRouter();
+
+  const sendEmailToAiChat = (msg: GmailMessageDetail, mode: "reply" | "summary") => {
+    const bodyExcerpt = (msg.bodyText || msg.snippet || "").trim().slice(0, 8000);
+    const prompt =
+      mode === "reply"
+        ? `Draft a clear, polite reply to the email below addressing every point:\n\nFrom: ${msg.from}\nSubject: ${msg.subject}\nDate: ${msg.date}\n\n${bodyExcerpt}`
+        : `Summarize the email below into a crisp executive brief with key points and action items:\n\nFrom: ${msg.from}\nSubject: ${msg.subject}\nDate: ${msg.date}\n\n${bodyExcerpt}`;
+    setPendingAiChatHandoff({
+      prompt,
+      outputStyle: mode === "summary" ? "docs" : "chat",
+      autoOpenDocs: mode === "summary",
+      sourceLabel: "Gmail",
+    });
+    router.push("/tools/ai/chat");
+  };
 
   const [profile, setProfile] = React.useState<GmailProfile | null>(null);
   const [messages, setMessages] = React.useState<GmailSummary[]>([]);
@@ -960,6 +979,29 @@ export function GmailWorkspace() {
                 <Button type="button" variant="secondary" size="sm" onClick={() => openReply(detail)}>
                   <Reply className="size-3.5" aria-hidden="true" />
                   Reply
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => sendEmailToAiChat(detail, "reply")}
+                  title="Draft a reply inside AI Chat"
+                >
+                  <Sparkles className="size-3.5 text-brand-500" aria-hidden="true" />
+                  <span className="hidden sm:inline">Draft in AI</span>
+                  <span className="sm:hidden">AI Reply</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => sendEmailToAiChat(detail, "summary")}
+                  title="Summarize this email in AI Chat Docs mode"
+                >
+                  <FileText className="size-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+                  <span className="hidden sm:inline">Summarize</span>
                 </Button>
 
                 <div className="ml-auto flex items-center gap-1">

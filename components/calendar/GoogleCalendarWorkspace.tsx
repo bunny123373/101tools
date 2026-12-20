@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Calendar,
@@ -22,6 +23,7 @@ import {
 import { useAuth } from "@/components/providers/AuthProvider";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { cn } from "@/lib/utils/cn";
+import { setPendingAiChatHandoff } from "@/lib/ai/chat-handoff";
 import { toast } from "@/lib/utils/toast";
 
 export interface CalendarListItem {
@@ -258,6 +260,31 @@ function buildEditForm(event: CalendarEventItem): EventFormState {
 
 export function GoogleCalendarWorkspace() {
   const { user, accessToken, authReady, signingIn, signIn, authorizedFetch } = useAuth();
+  const router = useRouter();
+
+  const prepEventInAi = (event: CalendarEventItem) => {
+    const attendeeNames = event.attendees
+      .map((a) => (a.displayName ? `${a.displayName} <${a.email}>` : a.email))
+      .slice(0, 12)
+      .join(", ");
+    const details = [
+      `Meeting: ${event.summary || "Untitled event"}`,
+      `When: ${event.allDay ? event.start.slice(0, 10) : `${new Date(event.start).toLocaleString()} – ${new Date(event.end).toLocaleTimeString()}`}`,
+      event.location ? `Location: ${event.location}` : null,
+      event.meetLink ? `Meet link: ${event.meetLink}` : null,
+      attendeeNames ? `Attendees: ${attendeeNames}` : null,
+      event.description ? `\nNotes / Description:\n${event.description.slice(0, 4000)}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    setPendingAiChatHandoff({
+      prompt: `Prepare a crisp meeting brief and agenda with talking points, open questions, and a follow-up checklist for this event:\n\n${details}`,
+      outputStyle: "docs",
+      autoOpenDocs: true,
+      sourceLabel: "Calendar",
+    });
+    router.push("/tools/ai/chat");
+  };
   const [calendars, setCalendars] = React.useState<CalendarListItem[]>([]);
   const [selectedCalendarId, setSelectedCalendarId] = React.useState("primary");
   const [range, setRange] = React.useState<RangeFilter>("week");
@@ -808,6 +835,17 @@ export function GoogleCalendarWorkspace() {
                             <span>Join Meet</span>
                           </a>
                         ) : null}
+
+                        <button
+                          type="button"
+                          onClick={() => prepEventInAi(item)}
+                          aria-label={`Prepare meeting brief for "${item.summary}" in AI Chat`}
+                          title="Prep meeting in AI Chat"
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-brand-500/40 hover:text-[var(--text-ink)]"
+                        >
+                          <Sparkles className="size-3.5 text-brand-500" aria-hidden="true" />
+                          <span>Prep in AI</span>
+                        </button>
 
                         {item.htmlLink ? (
                           <a

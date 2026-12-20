@@ -103,16 +103,36 @@ export const AI_FORMATS = [
 /** Visual style for the image-generating tasks. */
 export const AI_IMAGE_STYLES = [
   "photographic",
+  "cinematic",
+  "editorial-photo",
   "illustration",
+  "anime",
   "flat-vector",
   "3d-render",
+  "isometric",
   "watercolour",
+  "oil-painting",
   "line-art",
+  "minimalist",
+  "pixel-art",
+  "neon-cyberpunk",
   "studio-backdrop",
   "abstract-gradient",
   "solid-colour",
   "pattern",
   "scene",
+] as const;
+
+/** Image type / format for the image-generator task. */
+export const AI_IMAGE_TYPES = [
+  "photo",
+  "illustration",
+  "poster",
+  "product-shot",
+  "logo-icon",
+  "wallpaper",
+  "sticker",
+  "ui-mockup",
 ] as const;
 
 /** What to do with the pixels behind the subject on background-remover. */
@@ -136,8 +156,11 @@ export const AI_SIZES = [
   "256x256",
   "512x512",
   "1024x1024",
+  "1024x1365",
+  "1365x1024",
   "1024x1536",
   "1536x1024",
+  "1024x1792",
   "1792x1024",
 ] as const;
 
@@ -149,6 +172,7 @@ export type AiTone = (typeof AI_TONES)[number];
 export type AiLength = (typeof AI_LENGTHS)[number];
 export type AiFormat = (typeof AI_FORMATS)[number];
 export type AiImageStyle = (typeof AI_IMAGE_STYLES)[number];
+export type AiImageType = (typeof AI_IMAGE_TYPES)[number];
 export type AiSize = (typeof AI_SIZES)[number];
 export type AiDetail = (typeof AI_DETAILS)[number];
 export type AiStrength = (typeof AI_STRENGTHS)[number];
@@ -163,6 +187,7 @@ export type AiOptionKey =
   | "length"
   | "format"
   | "style"
+  | "imageType"
   | "readout"
   | "backgroundHandling"
   | "size"
@@ -207,7 +232,7 @@ export const AI_TASK_OPTION_KEYS = {
   summarizer: ["length", "format", "purpose", "keepStructure"],
   translator: ["language", "tone", "keepStructure", "format"],
   "prompt-generator": ["format", "detail", "audience", "creativity"],
-  "image-generator": ["size", "detail", "style", "creativity"],
+  "image-generator": ["size", "detail", "style", "imageType", "creativity"],
   "image-enhancer": ["strength", "instructions"],
   "image-upscaler": ["size", "strength", "instructions"],
   "background-remover": ["backgroundHandling", "detail", "instructions"],
@@ -341,6 +366,7 @@ export const aiOptionsSchema = z.strictObject({
   length: z.enum(AI_LENGTHS).optional(),
   format: z.enum(AI_FORMATS).optional(),
   style: z.enum(AI_IMAGE_STYLES).optional(),
+  imageType: z.enum(AI_IMAGE_TYPES).optional(),
   readout: z.enum(AI_ANALYZER_READOUTS).optional(),
   backgroundHandling: z.enum(AI_BACKGROUND_HANDLING).optional(),
   size: z.enum(AI_SIZES).optional(),
@@ -405,16 +431,34 @@ const OPTION_LABELS = {
   },
   style: {
     photographic: "photographic",
+    cinematic: "cinematic film photography with dramatic lighting and depth",
+    "editorial-photo": "clean editorial magazine photography with natural tones",
     illustration: "a clean digital illustration",
+    anime: "crisp modern anime illustration with expressive linework and lighting",
     "flat-vector": "flat vector art with solid fills and no gradients",
     "3d-render": "a 3D render with soft studio lighting",
-    watercolour: "watercolour on paper",
+    isometric: "clean isometric 3D diorama with crisp geometry and soft shadows",
+    watercolour: "watercolour on textured paper",
+    "oil-painting": "rich oil painting with visible brushwork and warm chiaroscuro",
     "line-art": "clean line art",
+    minimalist: "minimalist composition with restrained palette and generous negative space",
+    "pixel-art": "crisp retro pixel art with clean dithering and cohesive palette",
+    "neon-cyberpunk": "vibrant neon cyberpunk aesthetic with atmospheric reflections",
     "studio-backdrop": "a seamless studio backdrop",
     "abstract-gradient": "an abstract soft gradient",
     "solid-colour": "a flat single-colour background",
     pattern: "a repeating seamless pattern",
     scene: "a complete scene with depth and context",
+  },
+  imageType: {
+    photo: "a standalone high-resolution photograph",
+    illustration: "a polished standalone artwork illustration",
+    poster: "a striking poster or social-media graphic composition with strong focal hierarchy",
+    "product-shot": "a clean commercial product photograph with balanced studio lighting",
+    "logo-icon": "a clean, scalable logo or app-icon mark centred on a simple background",
+    wallpaper: "an atmospheric edge-to-edge desktop or phone wallpaper",
+    sticker: "a bold die-cut sticker design with crisp outer border on a plain background",
+    "ui-mockup": "a sleek, legible product interface mockup presentation",
   },
   backgroundHandling: {
     "keep-transparent": "keep the removed area fully transparent",

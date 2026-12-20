@@ -224,6 +224,9 @@ export function renderOptions(options: AiOptions): string[] {
   if (options.style) {
     lines.push(`Visual style: ${describeOptionValue("style", options.style)}.`);
   }
+  if (options.imageType) {
+    lines.push(`Image type: ${describeOptionValue("imageType", options.imageType)}.`);
+  }
   if (options.detail) {
     lines.push(`Level of detail: ${describeOptionValue("detail", options.detail)}.`);
   }

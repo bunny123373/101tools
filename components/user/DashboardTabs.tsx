@@ -4,29 +4,23 @@ import * as React from "react";
 import Link from "next/link";
 import {
   ArrowRight,
-  Bell,
   CheckCircle2,
   Eye,
   FileStack,
   Heart,
-  Monitor,
-  Moon,
   Search,
   Shield,
-  Sun,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { CATEGORY_MAP, TOOL_COUNT, getTool, type Tool } from "@/lib/tools/registry";
 import { useFavorites, useHistory, useLocalStats, useRecent } from "@/lib/user/hooks";
-import { clearAll } from "@/lib/user/store";
-import { useTheme } from "@/components/layout/theme-provider";
-import { useLocalStorageState } from "@/lib/hooks";
 import { formatBytes, formatDateTime, formatNumber, formatRelativeTime } from "@/lib/utils/format";
 import { Button } from "@/components/ui/button";
-import { Stat, Switch } from "@/components/ui/form";
+import { Stat } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/modal";
+import { SettingsWorkspace } from "@/components/user/SettingsWorkspace";
 import { ToolEmptyState, Notice } from "@/components/tools/states";
 import { ToolIcon } from "@/components/tools/ToolIcon";
 import { ToolCard } from "@/components/tools/ToolCard";
@@ -494,220 +488,8 @@ function ProfileTab() {
 /*  Settings                                                           */
 /* ------------------------------------------------------------------ */
 
-const SETTINGS_KEY = "balu:settings:v1";
-
-interface Settings {
-  reduceMotion: boolean;
-  usageAnalytics: boolean;
-  processingNotifications: boolean;
-  productNotifications: boolean;
-}
-
-const DEFAULT_SETTINGS: Settings = {
-  reduceMotion: false,
-  usageAnalytics: false,
-  processingNotifications: true,
-  productNotifications: false,
-};
-
-function SettingsRow({
-  id,
-  title,
-  description,
-  checked,
-  onChange,
-  icon,
-}: {
-  id: string;
-  title: string;
-  description: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  icon?: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
-      <div className="min-w-0">
-        <p className="flex items-center gap-1.5 text-[13px] text-[var(--text-ink)]">
-          {icon}
-          {title}
-        </p>
-        <p className="mt-0.5 max-w-lg text-[12px] leading-relaxed text-[var(--text-muted)]">
-          {description}
-        </p>
-      </div>
-      <Switch
-        id={id}
-        label={title}
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-    </div>
-  );
-}
-
 function SettingsTab() {
-  const { theme, setTheme } = useTheme();
-  const [settings, setSettings] = useLocalStorageState<Settings>(SETTINGS_KEY, DEFAULT_SETTINGS);
-  const [confirmWipe, setConfirmWipe] = React.useState(false);
-
-  const update = (patch: Partial<Settings>) => setSettings({ ...settings, ...patch });
-
-  return (
-    <div className="flex flex-col gap-8">
-      <section>
-        <h3 className="text-sm font-semibold text-[var(--text-ink)]">Theme</h3>
-        <p className="mt-1 text-[13px] text-[var(--text-muted)]">
-          Dark is the default. Your choice is stored in this browser.
-        </p>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2">
-          <ThemeOption
-            active={theme === "dark"}
-            onClick={() => setTheme("dark")}
-            icon={<Moon className="size-4" />}
-            label="Dark"
-            description="Pure black, the intended look"
-          />
-          <ThemeOption
-            active={theme === "light"}
-            onClick={() => setTheme("light")}
-            icon={<Sun className="size-4" />}
-            label="Light"
-            description="For bright rooms and high-glare screens"
-          />
-        </div>
-      </section>
-
-      <section>
-        <h3 className="text-sm font-semibold text-[var(--text-ink)]">Privacy</h3>
-        <div className="mt-3 grid gap-1 rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] px-4 py-4">
-          <SettingsRow
-            id="setting-analytics"
-            title="Send anonymous usage counters"
-            description="Off by default. When on we send only how many times each tool was opened — no file names, no input, no identifiers. This only has any effect if the operator configured an analytics endpoint; otherwise nothing is transmitted."
-            checked={settings.usageAnalytics}
-            onChange={(value) => update({ usageAnalytics: value })}
-            icon={<Shield className="size-3.5 text-[var(--text-muted)]" aria-hidden="true" />}
-          />
-        </div>
-      </section>
-
-      <section>
-        <h3 className="text-sm font-semibold text-[var(--text-ink)]">Notifications</h3>
-        <div className="mt-3 grid gap-1 rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] px-4 py-4">
-          <SettingsRow
-            id="setting-processing-toasts"
-            title="Processing notifications"
-            description="Toasts when a job finishes, errors out, or a download is ready."
-            checked={settings.processingNotifications}
-            onChange={(value) => update({ processingNotifications: value })}
-            icon={<Bell className="size-3.5 text-[var(--text-muted)]" aria-hidden="true" />}
-          />
-          <SettingsRow
-            id="setting-product-toasts"
-            title="Product updates"
-            description="Occasional toasts when new tools ship. There is no mailing list."
-            checked={settings.productNotifications}
-            onChange={(value) => update({ productNotifications: value })}
-          />
-        </div>
-      </section>
-
-      <section>
-        <h3 className="text-sm font-semibold text-[var(--text-ink)]">Interface</h3>
-        <div className="mt-3 grid gap-1 rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] px-4 py-4">
-          <SettingsRow
-            id="setting-reduce-motion"
-            title="Reduce motion"
-            description="Minimise transitions and card lifts. Your operating system preference is respected automatically regardless of this switch."
-            checked={settings.reduceMotion}
-            onChange={(value) => update({ reduceMotion: value })}
-            icon={<Monitor className="size-3.5 text-[var(--text-muted)]" aria-hidden="true" />}
-          />
-        </div>
-      </section>
-
-      <section className="rounded-[14px] border border-brand-500/25 bg-brand-500/[0.04] p-5">
-        <h3 className="text-sm font-semibold text-[var(--text-ink)]">Your data</h3>
-        <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-[var(--text-muted)]">
-          Favourites, recents, history and usage counters live in this browser&apos;s local storage.
-          Deleting them here removes them permanently. Tool output files are never stored by us at
-          all.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button variant="danger" size="sm" onClick={() => setConfirmWipe(true)}>
-            <Trash2 className="size-4" aria-hidden="true" />
-            Delete all local data
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_CACHES" });
-              toast.success("Offline cache cleared");
-            }}
-          >
-            Clear offline cache
-          </Button>
-        </div>
-      </section>
-
-      <ConfirmDialog
-        open={confirmWipe}
-        onClose={() => setConfirmWipe(false)}
-        onConfirm={() => {
-          clearAll();
-          setConfirmWipe(false);
-          toast.info("Local data deleted", "Favourites, recents and history are gone.");
-        }}
-        title="Delete all local data?"
-        message="This permanently removes your favourites, recently used list, processing history and usage counters from this browser. It cannot be undone."
-        confirmLabel="Delete everything"
-        destructive
-      />
-    </div>
-  );
-}
-
-function ThemeOption({
-  active,
-  onClick,
-  icon,
-  label,
-  description,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: React.ReactNode;
-  label: string;
-  description: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        "flex items-start gap-3 rounded-xl border p-4 text-left transition-colors",
-        active
-          ? "border-brand-500/50 bg-brand-500/[0.07]"
-          : "border-[var(--surface-line)] bg-[var(--surface-card)] hover:border-[var(--surface-line-strong)]",
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn("mt-0.5 shrink-0", active ? "text-brand-500" : "text-[var(--text-muted)]")}
-      >
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-[13px] font-medium text-[var(--text-ink)]">{label}</span>
-        <span className="mt-0.5 block text-[12px] leading-relaxed text-[var(--text-muted)]">
-          {description}
-        </span>
-      </span>
-    </button>
-  );
+  return <SettingsWorkspace embedded />;
 }
 
 /* ------------------------------------------------------------------ */

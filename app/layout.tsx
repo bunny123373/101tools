@@ -13,6 +13,7 @@ import { FloatingAgent } from "@/components/layout/FloatingAgent";
 import { AuthProvider } from "@/components/providers/AuthProvider";
 import { FirebaseProvider } from "@/components/providers/FirebaseProvider";
 import { PluginProvider } from "@/components/providers/PluginProvider";
+import { AppSettingsEffects } from "@/components/user/AppSettingsEffects";
 import { SITE } from "@/lib/site";
 
 const inter = Inter({
@@ -127,6 +128,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <Toaster />
                 <OfflineIndicator />
                 <ServiceWorker />
+                <AppSettingsEffects />
                 {/* Renders nothing unless a provider is configured, so no page ever
                     shows a chat button that cannot work. */}
                 <FloatingAgent />

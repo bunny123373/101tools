@@ -596,10 +596,16 @@ function mapSizeToAspectRatio(size?: string): GeminiAspectRatio | undefined {
     case "512x512":
     case "1024x1024":
       return "1:1";
+    case "1024x1365":
+      return "3:4";
+    case "1365x1024":
+      return "4:3";
     case "1024x1536":
       return "2:3";
     case "1536x1024":
       return "3:2";
+    case "1024x1792":
+      return "9:16";
     case "1792x1024":
       return "16:9";
     default:
