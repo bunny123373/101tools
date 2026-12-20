@@ -137,8 +137,14 @@ export default function AudioNoiseReductionWorkspace() {
     const el = new Audio(url);
     audioRef.current = el;
     el.onended = () => setPlaying(null);
-    void el.play();
-    setPlaying(which);
+    el.play()
+      .then(() => setPlaying(which))
+      .catch((err: unknown) => {
+        setPlaying(null);
+        setError(
+          err instanceof Error ? `Playback error: ${err.message}` : "Could not play audio preview.",
+        );
+      });
   };
 
   React.useEffect(() => () => stop(), []);

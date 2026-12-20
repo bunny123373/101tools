@@ -124,6 +124,9 @@ export const AI_IMAGE_STYLES = [
   "solid-colour",
   "pattern",
   "scene",
+  "natural",
+  "warm-vintage",
+  "vivid-modern",
 ] as const;
 
 /** Image type / format for the image-generator task. */
@@ -454,6 +457,9 @@ const OPTION_LABELS = {
     "solid-colour": "a flat single-colour background",
     pattern: "a repeating seamless pattern",
     scene: "a complete scene with depth and context",
+    natural: "natural, true-to-life historically plausible colours and skin tones",
+    "warm-vintage": "warm vintage film colour grading with soft nostalgic tones",
+    "vivid-modern": "crisp vivid modern colourisation with rich balanced saturation",
   },
   imageType: {
     photo: "a standalone high-resolution photograph",

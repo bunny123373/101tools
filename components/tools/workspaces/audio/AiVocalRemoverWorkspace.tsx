@@ -139,8 +139,15 @@ export default function AiVocalRemoverWorkspace() {
     const audio = new Audio(targetUrl);
     audioRef.current = audio;
     audio.onended = () => setIsPlaying(null);
-    void audio.play();
-    setIsPlaying(which);
+    audio
+      .play()
+      .then(() => setIsPlaying(which))
+      .catch((err: unknown) => {
+        setIsPlaying(null);
+        setError(
+          err instanceof Error ? `Playback error: ${err.message}` : "Could not play audio preview.",
+        );
+      });
   };
 
   React.useEffect(() => () => stopPlayback(), []);

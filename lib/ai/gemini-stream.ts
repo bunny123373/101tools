@@ -10,6 +10,7 @@ export const GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite";
 export const GEMINI_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
 export const GEMINI_PRO_IMAGE_MODEL = "gemini-nano-banana-3";
 export const GEMINI_TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
+export const GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts";
 
 export function isGeminiConfigured(): boolean {
   const key = process.env.GEMINI_API_KEY;
@@ -977,6 +978,74 @@ export async function runGeminiAudioTranscribe(params: {
     const raw = error instanceof Error ? error.message : String(error ?? "");
     console.error(
       "[gemini-transcribe]",
+      status ?? "unknown",
+      redactCredentials(raw).slice(0, 240),
+    );
+    const classified = classifyGeminiError(error);
+    throw new AiError(classified.code, { detail: classified.message, cause: error });
+  }
+}
+
+export const GEMINI_TTS_VOICES = ["Kore", "Puck", "Charon", "Fenrir", "Zephyr"] as const;
+export type GeminiTtsVoice = (typeof GEMINI_TTS_VOICES)[number];
+
+/**
+ * Generates spoken/sung-style vocal audio from lyrics using `gemini-3.8-flash-lite-tts`
+ * over `v1beta`. Unary mode returns a complete WAV file (24 kHz, mono, 16-bit PCM).
+ */
+export async function runGeminiVocalTts(params: {
+  text: string;
+  voice: GeminiTtsVoice;
+  style: string;
+  language?: string;
+}): Promise<{ wavBuffer: Buffer; mime: string; model: string }> {
+  const audioAi = getGeminiV1BetaClient();
+
+  try {
+    const interaction = await audioAi.interactions.create({
+      model: GEMINI_TTS_MODEL,
+      input: [
+        {
+          type: "text" as const,
+          text: params.text,
+          annotations: [
+            {
+              type: "speech_metadata" as const,
+              style: params.style,
+            },
+          ],
+        },
+      ],
+      response_format: { type: "audio" as const },
+      generation_config: {
+        speech_config: [
+          {
+            ...(params.language ? { language: params.language } : {}),
+            voice: params.voice,
+          },
+        ],
+      },
+      store: false,
+    });
+
+    const audio = interaction.output_audio;
+    if (!audio?.data) {
+      throw new AiError("upstream", {
+        detail: `Gemini audio returned no waveform (${interaction.status ?? "unknown"})`,
+      });
+    }
+
+    return {
+      wavBuffer: Buffer.from(audio.data, "base64"),
+      mime: audio.mime_type || "audio/wav",
+      model: GEMINI_TTS_MODEL,
+    };
+  } catch (error) {
+    if (error instanceof AiError) throw error;
+    const status = extractStatus(error);
+    const raw = error instanceof Error ? error.message : String(error ?? "");
+    console.error(
+      "[gemini-vocal-tts]",
       status ?? "unknown",
       redactCredentials(raw).slice(0, 240),
     );

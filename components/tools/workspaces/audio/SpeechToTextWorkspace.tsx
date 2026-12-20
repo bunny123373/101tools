@@ -60,7 +60,7 @@ export default function SpeechToTextWorkspace() {
       const formData = new FormData();
       formData.append("file", file);
       if (language.trim()) formData.append("language", language.trim());
-      if (enhanced) formData.append("enhanced", "true");
+      if (enhanced) formData.append("quality", "enhanced");
 
       const response = await fetch("/api/ai/transcribe", {
         method: "POST",

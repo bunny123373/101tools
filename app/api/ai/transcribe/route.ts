@@ -54,7 +54,11 @@ export async function POST(request: Request): Promise<Response> {
     const formData = await request.formData();
     const file = formData.get("file");
     const language = String(formData.get("language") ?? "auto").slice(0, 24);
-    const qualityModel = String(formData.get("quality") ?? "standard").slice(0, 24);
+    const rawQuality = String(formData.get("quality") ?? "").trim().toLowerCase();
+    const enhancedFlag = String(formData.get("enhanced") ?? "").trim().toLowerCase();
+    const qualityModel = (
+      rawQuality || (enhancedFlag === "true" || enhancedFlag === "1" ? "enhanced" : "standard")
+    ).slice(0, 24);
 
     if (!(file instanceof File) || file.size === 0) {
       return NextResponse.json(

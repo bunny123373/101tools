@@ -35,15 +35,23 @@ function normalizeUrl(base: string, path: string): string {
 }
 
 export default function SitemapGeneratorWorkspace() {
-  const today = React.useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const [today, setToday] = React.useState("");
   const [baseUrl, setBaseUrl] = React.useState("https://example.com");
   const [bulkPaths, setBulkPaths] = React.useState("");
   const [rows, setRows] = React.useState<SitemapRow[]>([
-    { id: "1", path: "/", changefreq: "weekly", priority: "1.0", lastmod: today },
-    { id: "2", path: "/about", changefreq: "monthly", priority: "0.8", lastmod: today },
-    { id: "3", path: "/pricing", changefreq: "monthly", priority: "0.8", lastmod: today },
-    { id: "4", path: "/blog", changefreq: "daily", priority: "0.7", lastmod: today },
+    { id: "1", path: "/", changefreq: "weekly", priority: "1.0", lastmod: "" },
+    { id: "2", path: "/about", changefreq: "monthly", priority: "0.8", lastmod: "" },
+    { id: "3", path: "/pricing", changefreq: "monthly", priority: "0.8", lastmod: "" },
+    { id: "4", path: "/blog", changefreq: "daily", priority: "0.7", lastmod: "" },
   ]);
+
+  React.useEffect(() => {
+    const currentDate = new Date().toISOString().slice(0, 10);
+    setToday(currentDate);
+    setRows((current) =>
+      current.map((row) => (row.lastmod ? row : { ...row, lastmod: currentDate })),
+    );
+  }, []);
 
   const addRow = () => {
     setRows((current) => [

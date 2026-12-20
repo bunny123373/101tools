@@ -79,6 +79,8 @@ const nextConfig: NextConfig = {
             "style-src 'self' 'unsafe-inline'",
             // Canvas exports, object URLs, inline SVG, and Google account avatars.
             "img-src 'self' data: blob: https://*.googleusercontent.com https://*.google.com",
+            // Browser-processed audio and video previews (blob:/data: URLs).
+            "media-src 'self' blob: data:",
             "font-src 'self' data:",
             // Allow browser tools (FFmpeg core, URL fetcher), Firebase Auth/Firestore, and dev websockets.
             "connect-src 'self' https: wss: ws: data: blob:",
