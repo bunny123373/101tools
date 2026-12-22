@@ -381,32 +381,80 @@
 @keyframes chart-tooltip-enter {
   from {
     opacity: 0;
-    transform: translate3d(0, 5px, 0) scale(0.97);
+    transform: translate3d(0, 6px, 0) scale(0.965);
+    filter: blur(2px);
   }
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes chart-tooltip-row-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-4px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes chart-tooltip-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.65);
+    opacity: 0;
   }
 }
 
 .recharts-tooltip-glass {
-  background-color: color-mix(in srgb, var(--surface-card) 72%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(155%);
-  backdrop-filter: blur(14px) saturate(155%);
+  background-color: color-mix(in srgb, var(--surface-card) 74%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
   box-shadow:
-    0 14px 34px -10px rgba(0, 0, 0, 0.55),
+    0 16px 38px -10px rgba(0, 0, 0, 0.6),
     0 4px 12px -4px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 0 color-mix(in srgb, var(--text-ink) 12%, transparent);
-  animation: chart-tooltip-enter 180ms var(--ease-out-soft) both;
-  will-change: opacity, transform;
+    inset 0 1px 0 0 color-mix(in srgb, var(--text-ink) 14%, transparent);
+  transition:
+    border-color 200ms var(--ease-out-soft),
+    box-shadow 220ms var(--ease-out-soft),
+    background-color 220ms var(--ease-out-soft);
+  animation: chart-tooltip-enter 220ms var(--ease-out-soft) both;
+  will-change: opacity, transform, filter;
 }
 
 [data-theme="light"] .recharts-tooltip-glass {
-  background-color: color-mix(in srgb, var(--surface-card) 76%, transparent);
+  background-color: color-mix(in srgb, var(--surface-card) 78%, transparent);
   box-shadow:
-    0 14px 30px -10px rgba(10, 10, 18, 0.16),
+    0 16px 32px -10px rgba(10, 10, 18, 0.16),
     0 4px 10px -4px rgba(10, 10, 18, 0.08),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92);
+}
+
+.chart-tooltip-row {
+  animation: chart-tooltip-row-in 220ms var(--ease-out-soft) both;
+}
+.chart-tooltip-row:nth-child(1) { animation-delay: 25ms; }
+.chart-tooltip-row:nth-child(2) { animation-delay: 60ms; }
+.chart-tooltip-row:nth-child(3) { animation-delay: 95ms; }
+
+.chart-tooltip-pulse {
+  animation: chart-tooltip-pulse 1.8s var(--ease-out-soft) infinite;
+}
+
+.recharts-bar-rectangle path,
+.recharts-tooltip-cursor {
+  transition:
+    fill-opacity 180ms var(--ease-out-soft),
+    opacity 180ms var(--ease-out-soft),
+    filter 180ms var(--ease-out-soft);
 }
 
 /* Gentle cascade for card grids — capped at 260ms so long grids stay snappy. */

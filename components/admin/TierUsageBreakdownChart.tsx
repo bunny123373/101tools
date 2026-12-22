@@ -62,20 +62,46 @@ interface TooltipEntry {
   value?: number;
   color?: string;
   dataKey?: string;
+  payload?: TierBucket;
 }
 
 const TOOLTIP_WRAPPER_STYLE: React.CSSProperties = {
   outline: "none",
   zIndex: 20,
   pointerEvents: "none",
-  transition: "transform 160ms var(--ease-out-soft), opacity 140ms ease-out",
+  transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out",
 };
 
 const TOOLTIP_CURSOR = {
   fill: "var(--text-ink)",
-  fillOpacity: 0.045,
-  radius: 6,
+  fillOpacity: 0.05,
+  radius: 8,
 };
+
+function getQuotaStatusBadge(pct: number): { label: string; className: string } {
+  if (pct <= 0) {
+    return {
+      label: "Idle",
+      className: "border-[var(--surface-line)] bg-[var(--surface-card-2)]/80 text-[var(--text-muted)]",
+    };
+  }
+  if (pct >= 85) {
+    return {
+      label: "Near cap",
+      className: "border-red-500/35 bg-red-500/12 text-red-400",
+    };
+  }
+  if (pct >= 60) {
+    return {
+      label: "Elevated",
+      className: "border-amber-500/35 bg-amber-500/12 text-amber-400",
+    };
+  }
+  return {
+    label: "Healthy",
+    className: "border-emerald-500/35 bg-emerald-500/12 text-emerald-400",
+  };
+}
 
 function ChartTooltip({
   active,
@@ -90,38 +116,96 @@ function ChartTooltip({
 }) {
   if (!active || !payload || payload.length === 0) return null;
 
+  const bucket = payload[0]?.payload;
+  const plan: PlanId = bucket?.plan ?? "free";
+  const meta = TIER_META[plan];
+  const userCount = bucket?.users ?? 0;
+
   return (
     <div
       key={`${view}-${label ?? ""}`}
-      className="recharts-tooltip-glass min-w-[184px] rounded-xl border border-[var(--surface-line-strong)]/80 px-3.5 py-2.5"
+      className="recharts-tooltip-glass min-w-[216px] rounded-xl border border-[var(--surface-line-strong)]/85 px-3.5 py-3"
     >
-      <p className="mb-1.5 border-b border-[var(--surface-line)]/70 pb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-        {label} tier
-      </p>
+      <div className="mb-2 flex items-center justify-between gap-3 border-b border-[var(--surface-line)]/75 pb-2">
+        <span
+          className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.07em] text-[var(--text-ink)]"
+          style={{
+            borderColor: `color-mix(in srgb, ${meta.color} 42%, transparent)`,
+            backgroundColor: `color-mix(in srgb, ${meta.color} 14%, transparent)`,
+          }}
+        >
+          <span className="relative flex size-1.5 shrink-0 items-center justify-center" aria-hidden="true">
+            <span
+              className="chart-tooltip-pulse absolute inline-flex size-full rounded-full"
+              style={{ backgroundColor: meta.color }}
+            />
+            <span
+              className="relative inline-flex size-1.5 rounded-full"
+              style={{ backgroundColor: meta.color }}
+            />
+          </span>
+          {meta.label} tier
+        </span>
+
+        {bucket ? (
+          <span className="rounded-md border border-[var(--surface-line)] bg-[var(--surface-card-2)]/80 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+            {userCount} {userCount === 1 ? "user" : "users"}
+          </span>
+        ) : null}
+      </div>
+
       <ul className="space-y-1.5 text-[12px]">
         {payload.map((entry, idx) => {
           const numeric = typeof entry.value === "number" ? entry.value : 0;
-          const formatted =
-            view === "utilization"
-              ? `${numeric.toFixed(1)}%`
-              : `${numeric.toLocaleString()}${view === "tokens" ? " tokens" : ""}`;
+          const swatchColor = entry.color ?? meta.color;
+          const quotaBadge = view === "utilization" ? getQuotaStatusBadge(numeric) : null;
+          const showCompactBadge = view === "tokens" && numeric >= 1_000;
+
           return (
-            <li key={`${entry.dataKey ?? idx}`} className="flex items-center justify-between gap-4">
-              <span className="flex items-center gap-1.5 text-[var(--text-muted)]">
+            <li
+              key={`${entry.dataKey ?? idx}`}
+              className="chart-tooltip-row flex items-center justify-between gap-4"
+            >
+              <span className="flex items-center gap-2 text-[var(--text-muted)]">
                 <span
                   aria-hidden="true"
-                  className="size-2 shrink-0 rounded-full ring-1 ring-white/20"
-                  style={{ backgroundColor: entry.color ?? "var(--text-ink)" }}
+                  className="size-2 shrink-0 rounded-[3px]"
+                  style={{
+                    backgroundColor: swatchColor,
+                    boxShadow: `0 0 8px color-mix(in srgb, ${swatchColor} 55%, transparent)`,
+                  }}
                 />
                 {entry.name}
               </span>
-              <span className="font-mono font-medium tabular-nums text-[var(--text-ink)]">
-                {formatted}
+              <span className="flex items-center gap-1.5">
+                <span className="font-mono font-semibold tabular-nums text-[var(--text-ink)]">
+                  {view === "utilization"
+                    ? `${numeric.toFixed(1)}%`
+                    : numeric.toLocaleString()}
+                </span>
+                {quotaBadge ? (
+                  <span
+                    className={`rounded border px-1.5 py-px text-[9px] font-semibold uppercase tracking-[0.04em] ${quotaBadge.className}`}
+                  >
+                    {quotaBadge.label}
+                  </span>
+                ) : showCompactBadge ? (
+                  <span className="rounded border border-[var(--surface-line)] bg-[var(--surface-card-2)]/80 px-1.5 py-px font-mono text-[9px] font-medium tabular-nums text-[var(--text-muted)]">
+                    {formatCompact(numeric)}
+                  </span>
+                ) : null}
               </span>
             </li>
           );
         })}
       </ul>
+
+      {bucket && view === "runs" ? (
+        <div className="mt-2 flex items-center justify-between gap-3 border-t border-[var(--surface-line)]/65 pt-1.5 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+          <span>Avg {bucket.avgRunsPerUser}/user</span>
+          <span>Cap {bucket.aiLimitPerUser.toLocaleString()}/mo</span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -275,6 +359,7 @@ export function TierUsageBreakdownChart({
                   fill="#ef4444"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={48}
+                  activeBar={{ fillOpacity: 0.9, stroke: "#fca5a5", strokeWidth: 1.5 }}
                 />
                 <Bar
                   dataKey="dailyOps"
@@ -282,6 +367,7 @@ export function TierUsageBreakdownChart({
                   fill="#10b981"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={48}
+                  activeBar={{ fillOpacity: 0.9, stroke: "#6ee7b7", strokeWidth: 1.5 }}
                 />
               </BarChart>
             ) : view === "tokens" ? (
@@ -314,6 +400,7 @@ export function TierUsageBreakdownChart({
                   name="Tokens consumed"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={64}
+                  activeBar={{ fillOpacity: 0.92, stroke: "var(--text-ink)", strokeOpacity: 0.35, strokeWidth: 1.5 }}
                 >
                   {buckets.map((bucket) => (
                     <Cell key={bucket.plan} fill={TIER_META[bucket.plan].color} />
@@ -350,6 +437,7 @@ export function TierUsageBreakdownChart({
                   name="Monthly AI quota used"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={64}
+                  activeBar={{ fillOpacity: 0.92, stroke: "var(--text-ink)", strokeOpacity: 0.35, strokeWidth: 1.5 }}
                 >
                   {buckets.map((bucket) => (
                     <Cell key={bucket.plan} fill={TIER_META[bucket.plan].color} />
