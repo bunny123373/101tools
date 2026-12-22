@@ -33,6 +33,7 @@ import { isTrustedStripeRedirect, useBilling } from "./useBilling";
 import { DirectUpiDialog, type DirectUpiSelection } from "./DirectUpiDialog";
 import {
   formatUpiItemLabel,
+  hasDirectUpiMethod,
   type DirectUpiConfig,
   type UpiPaymentRecord,
 } from "@/lib/billing/upi-direct";
@@ -184,7 +185,7 @@ export function PricingView({
     };
   }, [user?.uid, user?.emailVerified, initialDirectUpiConfig]);
 
-  const directUpiEnabled = Boolean(directUpiConfig?.enabled && directUpiConfig.vpa);
+  const directUpiEnabled = hasDirectUpiMethod(directUpiConfig);
   const stripeConfigured = snapshot?.stripeConfigured ?? initialStripeConfigured;
   const razorpayConfigured = snapshot?.razorpayConfigured ?? initialRazorpayConfigured;
   const configured = Boolean(

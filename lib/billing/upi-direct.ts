@@ -7,6 +7,8 @@ import {
 
 /** Matches `firestore.rules` `isValidDirectUpiConfig` and `firebase-blueprint.json` verbatim. */
 export const UPI_VPA_RE = /^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/;
+export const UPI_QR_DATA_URL_RE = /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+export const UPI_QR_DATA_URL_MAX = 260_000;
 export const UPI_UTR_RE = /^[0-9]{12}$/;
 export const UPI_PAYEE_NAME_MIN = 2;
 export const UPI_PAYEE_NAME_MAX = 80;
@@ -18,7 +20,8 @@ export type UpiPaymentKind = "plan" | "credits";
 
 export interface DirectUpiConfig {
   enabled: boolean;
-  vpa: string;
+  vpa?: string;
+  qrImageDataUrl?: string;
   payeeName: string;
   instructions?: string;
   updatedBy?: string;
@@ -57,6 +60,22 @@ export function sanitizeUtr(raw: string): string {
 export function isValidUpiVpa(vpa: string): boolean {
   const trimmed = vpa.trim();
   return trimmed.length >= 5 && trimmed.length <= 256 && UPI_VPA_RE.test(trimmed);
+}
+
+export function isValidUpiQrDataUrl(dataUrl: string): boolean {
+  const trimmed = dataUrl.trim();
+  return (
+    trimmed.length >= 24 &&
+    trimmed.length <= UPI_QR_DATA_URL_MAX &&
+    UPI_QR_DATA_URL_RE.test(trimmed)
+  );
+}
+
+export function hasDirectUpiMethod(config: DirectUpiConfig | null | undefined): boolean {
+  if (!config || !config.enabled) return false;
+  const hasVpa = typeof config.vpa === "string" && isValidUpiVpa(config.vpa);
+  const hasQr = typeof config.qrImageDataUrl === "string" && isValidUpiQrDataUrl(config.qrImageDataUrl);
+  return hasVpa || hasQr;
 }
 
 export function isValidUtr(utr: string): boolean {

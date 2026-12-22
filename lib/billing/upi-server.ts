@@ -9,7 +9,7 @@ import {
   type BillingSnapshot,
 } from "./catalog";
 import { isPlanId, type PlanId } from "./plans";
-import { isValidUpiVpa } from "./upi-direct";
+import { isValidUpiQrDataUrl, isValidUpiVpa } from "./upi-direct";
 import type { VerifiedFirebaseUser } from "./auth";
 
 const REQUEST_TIMEOUT_MS = 4_500;
@@ -109,6 +109,7 @@ interface UpiConfigRestDoc {
   fields?: {
     enabled?: { booleanValue?: boolean };
     vpa?: { stringValue?: string };
+    qrImageDataUrl?: { stringValue?: string };
   };
 }
 
@@ -186,7 +187,8 @@ export async function getPersistedUpiOverlay(
     const cfg = (await configResult.value.json().catch(() => null)) as UpiConfigRestDoc | null;
     const enabled = cfg?.fields?.enabled?.booleanValue === true;
     const vpa = cfg?.fields?.vpa?.stringValue ?? "";
-    if (enabled && isValidUpiVpa(vpa)) {
+    const qr = cfg?.fields?.qrImageDataUrl?.stringValue ?? "";
+    if (enabled && (isValidUpiVpa(vpa) || isValidUpiQrDataUrl(qr))) {
       directUpiConfigured = true;
     }
   }

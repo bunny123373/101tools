@@ -434,13 +434,22 @@ service cloud.firestore {
     }
 
     function isValidDirectUpiConfig(data) {
-      return data.keys().hasAll(['enabled', 'vpa', 'payeeName', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['enabled', 'vpa', 'payeeName', 'instructions', 'updatedBy', 'updatedAt'])
+      return data.keys().hasAll(['enabled', 'payeeName', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['enabled', 'vpa', 'qrImageDataUrl', 'payeeName', 'instructions', 'updatedBy', 'updatedAt'])
         && data.enabled is bool
-        && data.vpa is string
-        && data.vpa.size() >= 5
-        && data.vpa.size() <= 256
-        && data.vpa.matches('^[a-zA-Z0-9._\\-]{2,256}@[a-zA-Z]{2,64}$')
+        && (!('vpa' in data) || (
+          data.vpa is string
+          && data.vpa.size() >= 5
+          && data.vpa.size() <= 256
+          && data.vpa.matches('^[a-zA-Z0-9._\\-]{2,256}@[a-zA-Z]{2,64}$')
+        ))
+        && (!('qrImageDataUrl' in data) || (
+          data.qrImageDataUrl is string
+          && data.qrImageDataUrl.size() >= 24
+          && data.qrImageDataUrl.size() <= 260000
+          && data.qrImageDataUrl.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$')
+        ))
+        && (('vpa' in data) || ('qrImageDataUrl' in data))
         && data.payeeName is string
         && data.payeeName.size() >= 2
         && data.payeeName.size() <= 80
@@ -947,6 +956,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'enabled',
               'vpa',
+              'qrImageDataUrl',
               'payeeName',
               'instructions',
               'updatedBy',

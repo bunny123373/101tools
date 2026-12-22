@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, CheckCircle2, Copy, LogIn, QrCode, RefreshCw, XCircle } from "lucide-react";
+import { Check, CheckCircle2, Copy, LogIn, QrCode, RefreshCw, Trash2, Upload, XCircle } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { Callout } from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,9 @@ import { formatMoney } from "@/lib/billing/catalog";
 import {
   UPI_INSTRUCTIONS_MAX,
   UPI_PAYEE_NAME_MAX,
+  UPI_QR_DATA_URL_MAX,
   formatUpiItemLabel,
+  isValidUpiQrDataUrl,
   isValidUpiVpa,
   type UpiPaymentRecord,
 } from "@/lib/billing/upi-direct";
@@ -25,6 +27,60 @@ import { formatDateTime } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
 
+const ALLOWED_QR_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const MAX_QR_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_QR_DIMENSION_PX = 560;
+
+async function compressQrImageToDataUrl(file: File): Promise<string> {
+  if (!ALLOWED_QR_MIME_TYPES.has(file.type)) {
+    throw new Error("Upload a PNG, JPG, or WebP QR code image (SVG is not allowed).");
+  }
+  if (file.size > MAX_QR_FILE_BYTES) {
+    throw new Error("QR code image must be smaller than 5 MB.");
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not read this image file."));
+      el.src = objectUrl;
+    });
+
+    const scale = Math.min(1, MAX_QR_DIMENSION_PX / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const width = Math.max(1, Math.round((img.naturalWidth || 300) * scale));
+    const height = Math.max(1, Math.round((img.naturalHeight || 300) * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Could not process QR image in this browser.");
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const candidates = [
+      canvas.toDataURL("image/png"),
+      canvas.toDataURL("image/webp", 0.88),
+      canvas.toDataURL("image/webp", 0.78),
+      canvas.toDataURL("image/jpeg", 0.86),
+      canvas.toDataURL("image/jpeg", 0.72),
+    ];
+    for (const candidate of candidates) {
+      if (candidate.length <= UPI_QR_DATA_URL_MAX && isValidUpiQrDataUrl(candidate)) {
+        return candidate;
+      }
+    }
+    throw new Error("Could not compress this QR image below 250 KB. Try cropping tightly around the QR square.");
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 type StatusFilter = "pending" | "all" | "approved" | "rejected";
 
 export function DirectUpiAdminSection() {
@@ -32,11 +88,14 @@ export function DirectUpiAdminSection() {
 
   const [enabled, setEnabled] = React.useState(true);
   const [vpa, setVpa] = React.useState("");
+  const [qrImageDataUrl, setQrImageDataUrl] = React.useState<string>("");
+  const [uploadingQr, setUploadingQr] = React.useState(false);
   const [payeeName, setPayeeName] = React.useState("Balu Tools");
   const [instructions, setInstructions] = React.useState("");
   const [savingConfig, setSavingConfig] = React.useState(false);
   const [configError, setConfigError] = React.useState<string | null>(null);
   const [hasSavedConfig, setHasSavedConfig] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const [claims, setClaims] = React.useState<UpiPaymentRecord[]>([]);
   const [loadingClaims, setLoadingClaims] = React.useState(false);
@@ -63,7 +122,8 @@ export function DirectUpiAdminSection() {
       if (cfg) {
         setHasSavedConfig(true);
         setEnabled(cfg.enabled);
-        setVpa(cfg.vpa);
+        setVpa(cfg.vpa ?? "");
+        setQrImageDataUrl(cfg.qrImageDataUrl ?? "");
         setPayeeName(cfg.payeeName);
         setInstructions(cfg.instructions ?? "");
       } else {
@@ -86,30 +146,58 @@ export function DirectUpiAdminSection() {
     void loadAll();
   }, [loadAll]);
 
+  const handleQrFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setConfigError(null);
+    setUploadingQr(true);
+    try {
+      const compressed = await compressQrImageToDataUrl(file);
+      setQrImageDataUrl(compressed);
+      toast.success("QR image ready", "Click Save UPI settings to publish it to /pricing.");
+    } catch (error) {
+      setConfigError(error instanceof Error ? error.message : "Could not load QR image.");
+    } finally {
+      setUploadingQr(false);
+    }
+  };
+
   const handleSaveConfig = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!user) return;
     setConfigError(null);
-    if (!isValidUpiVpa(vpa)) {
+    const trimmedVpa = vpa.trim();
+    if (trimmedVpa && !isValidUpiVpa(trimmedVpa)) {
       setConfigError("Enter a valid UPI ID (for example: yourname@okicici or 9876543210@ybl).");
+      return;
+    }
+    if (!trimmedVpa && !qrImageDataUrl) {
+      setConfigError("Add your UPI ID, upload a QR code image, or provide both.");
       return;
     }
     setSavingConfig(true);
     try {
       const saved = await saveDirectUpiConfig(user, {
         enabled,
-        vpa,
+        vpa: trimmedVpa || undefined,
+        qrImageDataUrl: qrImageDataUrl || undefined,
         payeeName,
         instructions: instructions.trim() || undefined,
       });
       setHasSavedConfig(true);
-      setVpa(saved.vpa);
+      setVpa(saved.vpa ?? "");
+      setQrImageDataUrl(saved.qrImageDataUrl ?? "");
       setPayeeName(saved.payeeName);
       setInstructions(saved.instructions ?? "");
       toast.success(
         "Direct UPI settings saved",
         saved.enabled
-          ? `Checkout now accepts payments to ${saved.vpa}.`
+          ? saved.vpa && saved.qrImageDataUrl
+            ? `Checkout now shows your custom QR and UPI ID (${saved.vpa}).`
+            : saved.qrImageDataUrl
+              ? "Checkout now shows your uploaded QR code."
+              : `Checkout now accepts payments to ${saved.vpa}.`
           : "Direct UPI checkout is paused.",
       );
     } catch (error) {
@@ -283,12 +371,11 @@ export function DirectUpiAdminSection() {
                   htmlFor="admin-upi-vpa"
                   className="block text-xs font-medium text-[var(--text-ink)]"
                 >
-                  Your UPI ID (VPA)
+                  Your UPI ID (optional if QR uploaded)
                 </label>
                 <input
                   id="admin-upi-vpa"
                   type="text"
-                  required
                   value={vpa}
                   onChange={(e) => setVpa(e.target.value)}
                   placeholder="yourname@okicici or 9876543210@ybl"
@@ -312,6 +399,67 @@ export function DirectUpiAdminSection() {
                   placeholder="Balu Tools"
                   className="mt-1 h-9 w-full rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 text-xs text-[var(--text-ink)] placeholder:text-[var(--text-muted)]/60 focus:border-brand-500 focus:outline-none"
                 />
+              </div>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-dashed border-[var(--surface-line-strong)] bg-[var(--surface-card-2)] p-4">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                {qrImageDataUrl ? (
+                  <div className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1.5 shadow-sm">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={qrImageDataUrl}
+                      alt="Uploaded admin UPI QR code preview"
+                      className="size-full object-contain"
+                    />
+                  </div>
+                ) : (
+                  <div className="flex size-24 shrink-0 items-center justify-center rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-muted)]">
+                    <QrCode className="size-8 opacity-60" aria-hidden="true" />
+                  </div>
+                )}
+
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div>
+                    <p className="text-xs font-semibold text-[var(--text-ink)]">
+                      Custom QR code image (optional if UPI ID set)
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      Upload your own Google Pay, PhonePe, Paytm, BharatPe, or bank QR screenshot
+                      (PNG, JPG, or WebP). Automatically resized under 250 KB.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(e) => void handleQrFileChange(e)}
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={uploadingQr}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Upload className="size-3.5" aria-hidden="true" />
+                      {qrImageDataUrl ? "Replace QR image" : "Upload QR image"}
+                    </Button>
+                    {qrImageDataUrl ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setQrImageDataUrl("")}
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                        Remove
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
               </div>
             </div>
 

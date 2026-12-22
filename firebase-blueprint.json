@@ -215,7 +215,7 @@
     },
     "DirectUpiConfig": {
       "title": "Direct UPI Receiver Config",
-      "description": "Admin-configured personal or merchant UPI VPA settings for zero-gateway direct INR payments.",
+      "description": "Admin-configured personal or merchant UPI VPA and/or custom QR image for zero-gateway direct INR payments.",
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
@@ -225,12 +225,17 @@
           "maxLength": 256,
           "pattern": "^[a-zA-Z0-9._\\-]{2,256}@[a-zA-Z]{2,64}$"
         },
+        "qrImageDataUrl": {
+          "type": "string",
+          "maxLength": 260000,
+          "pattern": "^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$"
+        },
         "payeeName": { "type": "string", "minLength": 2, "maxLength": 80 },
         "instructions": { "type": "string", "maxLength": 240 },
         "updatedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["enabled", "vpa", "payeeName", "updatedBy", "updatedAt"]
+      "required": ["enabled", "payeeName", "updatedBy", "updatedAt"]
     },
     "UpiPayment": {
       "title": "Direct UPI Payment Claim",

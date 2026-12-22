@@ -29,9 +29,11 @@ import {
 } from "@/lib/billing/catalog";
 import {
   UPI_INSTRUCTIONS_MAX,
-  UPI_NOTE_MAX,
   UPI_PAYEE_NAME_MAX,
   UPI_PAYEE_NAME_MIN,
+  UPI_NOTE_MAX,
+  hasDirectUpiMethod,
+  isValidUpiQrDataUrl,
   isValidUpiVpa,
   isValidUtr,
   upiPaymentDocId,
@@ -94,12 +96,16 @@ export async function getDirectUpiConfig(): Promise<DirectUpiConfig | null> {
     const snap = await getDoc(UPI_CONFIG_DOC());
     if (!snap.exists()) return null;
     const data = snap.data();
-    const vpa = typeof data.vpa === "string" ? data.vpa.trim() : "";
+    const rawVpa = typeof data.vpa === "string" ? data.vpa.trim() : "";
+    const rawQr = typeof data.qrImageDataUrl === "string" ? data.qrImageDataUrl.trim() : "";
     const payeeName = typeof data.payeeName === "string" ? data.payeeName.trim() : "";
-    if (!isValidUpiVpa(vpa) || payeeName.length < UPI_PAYEE_NAME_MIN) return null;
+    const vpa = rawVpa && isValidUpiVpa(rawVpa) ? rawVpa : undefined;
+    const qrImageDataUrl = rawQr && isValidUpiQrDataUrl(rawQr) ? rawQr : undefined;
+    if ((!vpa && !qrImageDataUrl) || payeeName.length < UPI_PAYEE_NAME_MIN) return null;
     return {
       enabled: data.enabled === true,
       vpa,
+      qrImageDataUrl,
       payeeName,
       instructions: typeof data.instructions === "string" ? data.instructions : undefined,
       updatedBy: typeof data.updatedBy === "string" ? data.updatedBy : undefined,
@@ -112,14 +118,33 @@ export async function getDirectUpiConfig(): Promise<DirectUpiConfig | null> {
 
 export async function saveDirectUpiConfig(
   adminUser: User,
-  input: { enabled: boolean; vpa: string; payeeName: string; instructions?: string },
+  input: {
+    enabled: boolean;
+    vpa?: string;
+    qrImageDataUrl?: string;
+    payeeName: string;
+    instructions?: string;
+  },
 ): Promise<DirectUpiConfig> {
-  const vpa = input.vpa.trim();
+  const vpa = input.vpa?.trim() || "";
+  const qrImageDataUrl = input.qrImageDataUrl?.trim() || "";
   const payeeName = input.payeeName.trim().slice(0, UPI_PAYEE_NAME_MAX);
   const instructions = input.instructions?.trim().slice(0, UPI_INSTRUCTIONS_MAX);
 
-  if (!isValidUpiVpa(vpa)) {
+  if (vpa && !isValidUpiVpa(vpa)) {
     throw new Error("Enter a valid UPI ID (for example: yourname@okicici or 9876543210@ybl).");
+  }
+  if (qrImageDataUrl && !isValidUpiQrDataUrl(qrImageDataUrl)) {
+    throw new Error("QR code must be a PNG, JPG, or WebP image under 250 KB.");
+  }
+  const candidate: DirectUpiConfig = {
+    enabled: true,
+    vpa: vpa || undefined,
+    qrImageDataUrl: qrImageDataUrl || undefined,
+    payeeName,
+  };
+  if (!hasDirectUpiMethod(candidate)) {
+    throw new Error("Add at least a UPI ID or upload a QR code image.");
   }
   if (payeeName.length < UPI_PAYEE_NAME_MIN) {
     throw new Error("Payee name must be at least 2 characters.");
@@ -129,11 +154,22 @@ export async function saveDirectUpiConfig(
   const existing = await getDoc(ref);
   const basePayload: Record<string, unknown> = {
     enabled: input.enabled,
-    vpa,
     payeeName,
     updatedBy: adminUser.uid,
     updatedAt: serverTimestamp(),
   };
+
+  if (vpa) {
+    basePayload.vpa = vpa;
+  } else if (existing.exists()) {
+    basePayload.vpa = deleteField();
+  }
+
+  if (qrImageDataUrl) {
+    basePayload.qrImageDataUrl = qrImageDataUrl;
+  } else if (existing.exists()) {
+    basePayload.qrImageDataUrl = deleteField();
+  }
 
   if (instructions) {
     basePayload.instructions = instructions;
@@ -149,7 +185,8 @@ export async function saveDirectUpiConfig(
 
   return {
     enabled: input.enabled,
-    vpa,
+    vpa: vpa || undefined,
+    qrImageDataUrl: qrImageDataUrl || undefined,
     payeeName,
     instructions: instructions || undefined,
     updatedBy: adminUser.uid,

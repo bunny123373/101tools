@@ -17,6 +17,8 @@ import {
   UPI_NOTE_MAX,
   buildUpiPaymentUri,
   formatUpiItemLabel,
+  isValidUpiQrDataUrl,
+  isValidUpiVpa,
   isValidUtr,
   sanitizeUtr,
   type DirectUpiConfig,
@@ -24,6 +26,7 @@ import {
 } from "@/lib/billing/upi-direct";
 import { submitUpiPaymentClaim } from "@/lib/firebase/upi";
 import { toast } from "@/lib/utils/toast";
+import { cn } from "@/lib/utils/cn";
 
 export type DirectUpiSelection =
   | { kind: "plan"; plan: PaidPlanId; interval: BillingInterval }
@@ -48,12 +51,18 @@ export function DirectUpiDialog({
 }: DirectUpiDialogProps) {
   const [qrDataUrl, setQrDataUrl] = React.useState<string | null>(null);
   const [qrError, setQrError] = React.useState<string | null>(null);
+  const [qrMode, setQrMode] = React.useState<"admin" | "auto">("admin");
   const [copiedVpa, setCopiedVpa] = React.useState(false);
   const [txRef, setTxRef] = React.useState("");
   const [utr, setUtr] = React.useState("");
   const [payerNote, setPayerNote] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
+
+  const hasVpa = Boolean(config.vpa && isValidUpiVpa(config.vpa));
+  const hasAdminQr = Boolean(config.qrImageDataUrl && isValidUpiQrDataUrl(config.qrImageDataUrl));
+  const showToggle = hasVpa && hasAdminQr;
+  const activeQrMode: "admin" | "auto" = hasAdminQr && (!hasVpa || qrMode === "admin") ? "admin" : "auto";
 
   const amountMinor = React.useMemo(() => {
     if (!selection) return 0;
@@ -82,7 +91,7 @@ export function DirectUpiDialog({
   }, [selection]);
 
   const upiUri = React.useMemo(() => {
-    if (!open || !selection || !amountMinor || !txRef) return "";
+    if (!open || !selection || !amountMinor || !txRef || !config.vpa || !hasVpa) return "";
     try {
       return buildUpiPaymentUri({
         vpa: config.vpa,
@@ -94,16 +103,17 @@ export function DirectUpiDialog({
     } catch {
       return "";
     }
-  }, [open, selection, amountMinor, txRef, config.vpa, config.payeeName, itemLabel]);
+  }, [open, selection, amountMinor, txRef, config.vpa, config.payeeName, hasVpa, itemLabel]);
 
   React.useEffect(() => {
     if (!open) return;
     setTxRef(`bt${user.uid.slice(0, 6)}${Date.now().toString(36)}`);
+    setQrMode(hasAdminQr ? "admin" : "auto");
     setUtr("");
     setPayerNote("");
     setFormError(null);
     setCopiedVpa(false);
-  }, [open, selection, user.uid]);
+  }, [open, selection, user.uid, hasAdminQr]);
 
   React.useEffect(() => {
     if (!open || !upiUri) {
@@ -141,6 +151,7 @@ export function DirectUpiDialog({
   if (!open || !selection) return null;
 
   const copyVpa = async () => {
+    if (!config.vpa) return;
     try {
       await navigator.clipboard.writeText(config.vpa);
       setCopiedVpa(true);
@@ -229,9 +240,45 @@ export function DirectUpiDialog({
           </button>
         </div>
 
-        <div className="mt-5 flex flex-col items-center gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4 sm:flex-row sm:items-start">
-          <div className="flex size-[180px] shrink-0 items-center justify-center rounded-xl bg-white p-2 shadow-sm">
-            {qrDataUrl ? (
+        {showToggle ? (
+          <div className="mt-4 inline-flex items-center gap-1 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-1">
+            {(
+              [
+                { value: "admin", label: "Admin QR" },
+                { value: "auto", label: `Auto QR (${formatMoney(amountMinor, "INR")})` },
+              ] as const
+            ).map((tab) => {
+              const active = activeQrMode === tab.value;
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setQrMode(tab.value)}
+                  className={cn(
+                    "h-7 rounded-md px-2.5 text-[11px] font-semibold transition-colors",
+                    active
+                      ? "bg-brand-500 text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-ink)]",
+                  )}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
+        <div className="mt-4 flex flex-col items-center gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4 sm:flex-row sm:items-start">
+          <div className="flex size-[184px] shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-2 shadow-sm">
+            {activeQrMode === "admin" && config.qrImageDataUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={config.qrImageDataUrl}
+                alt={`Payment QR code for ${config.payeeName}`}
+                className="size-full object-contain"
+              />
+            ) : qrDataUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={qrDataUrl}
@@ -255,28 +302,38 @@ export function DirectUpiDialog({
               </p>
             </div>
 
-            <div>
-              <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                UPI ID
-              </p>
-              <div className="mt-1 flex items-center gap-2">
-                <code className="min-w-0 flex-1 truncate rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-ink)]">
-                  {config.vpa}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => void copyVpa()}
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-xs font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)]"
-                >
-                  {copiedVpa ? (
-                    <Check className="size-3.5 text-emerald-500" aria-hidden="true" />
-                  ) : (
-                    <Copy className="size-3.5" aria-hidden="true" />
-                  )}
-                  {copiedVpa ? "Copied" : "Copy"}
-                </button>
+            {hasVpa && config.vpa ? (
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  UPI ID
+                </p>
+                <div className="mt-1 flex items-center gap-2">
+                  <code className="min-w-0 flex-1 truncate rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-ink)]">
+                    {config.vpa}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void copyVpa()}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-xs font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)]"
+                  >
+                    {copiedVpa ? (
+                      <Check className="size-3.5 text-emerald-500" aria-hidden="true" />
+                    ) : (
+                      <Copy className="size-3.5" aria-hidden="true" />
+                    )}
+                    {copiedVpa ? "Copied" : "Copy"}
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <p className="rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-2 text-[12px] text-[var(--text-muted)]">
+                Scan the admin&apos;s QR code above and enter exactly{" "}
+                <strong className="font-mono text-[var(--text-ink)]">
+                  {formatMoney(amountMinor, "INR")}
+                </strong>
+                .
+              </p>
+            )}
 
             {upiUri ? (
               <a
