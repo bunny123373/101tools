@@ -53,7 +53,7 @@ export function ToolCard({ tool, status, className, variant = "grid" }: ToolCard
             aria-hidden="true"
             className={cn(
               "grid shrink-0 place-items-center rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card-2)]",
-              "text-[var(--text-muted)] transition-[transform,border-color,background-color,color] duration-200 ease-[var(--ease-out-soft)]",
+              "text-[var(--text-muted)] transition-[transform,border-color,background-color,color] duration-120 ease-[var(--ease-out-soft)]",
               "group-hover:scale-[1.04] group-hover:border-brand-500/40 group-hover:bg-brand-500/10 group-hover:text-brand-500",
               "motion-reduce:group-hover:scale-100",
               variant === "dense" ? "size-8" : row ? "size-9" : "size-9 sm:size-10",
@@ -111,7 +111,7 @@ export function ToolCard({ tool, status, className, variant = "grid" }: ToolCard
               <span className="hidden sm:inline">Open Tool</span>
               <ArrowRight
                 aria-hidden="true"
-                className="size-3.5 transition-transform duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-1 motion-reduce:translate-x-0"
+                className="size-3.5 transition-transform duration-120 ease-[var(--ease-out-soft)] group-hover:translate-x-1 motion-reduce:translate-x-0"
               />
             </span>
           </div>
@@ -122,7 +122,7 @@ export function ToolCard({ tool, status, className, variant = "grid" }: ToolCard
             Open
             <ArrowRight
               aria-hidden="true"
-              className="size-3.5 transition-transform duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-1 motion-reduce:translate-x-0"
+              className="size-3.5 transition-transform duration-120 ease-[var(--ease-out-soft)] group-hover:translate-x-1 motion-reduce:translate-x-0"
             />
           </span>
         ) : null}
@@ -131,7 +131,7 @@ export function ToolCard({ tool, status, className, variant = "grid" }: ToolCard
       {/* Sits above the card link so it stays independently clickable. */}
       <div
         className={cn(
-          "absolute right-1.5 top-1.5 transition-[opacity,transform] duration-200 ease-[var(--ease-out-soft)] sm:right-2 sm:top-2",
+          "absolute right-1.5 top-1.5 transition-[opacity,transform] duration-120 ease-[var(--ease-out-soft)] sm:right-2 sm:top-2",
           "opacity-0 scale-95 focus-within:opacity-100 focus-within:scale-100 group-hover:opacity-100 group-hover:scale-100 max-sm:opacity-100 max-sm:scale-100",
         )}
       >

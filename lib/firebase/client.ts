@@ -22,40 +22,17 @@ const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
 
 export const GOOGLE_DRIVE_SCOPES = [
   "https://www.googleapis.com/auth/drive",
-  "https://www.googleapis.com/auth/drive.activity",
-  "https://www.googleapis.com/auth/drive.activity.readonly",
-  "https://www.googleapis.com/auth/drive.appdata",
-  "https://www.googleapis.com/auth/drive.apps.readonly",
   "https://www.googleapis.com/auth/drive.file",
-  "https://www.googleapis.com/auth/drive.install",
-  "https://www.googleapis.com/auth/drive.meet.readonly",
-  "https://www.googleapis.com/auth/drive.metadata",
-  "https://www.googleapis.com/auth/drive.metadata.readonly",
-  "https://www.googleapis.com/auth/drive.photos.readonly",
-  "https://www.googleapis.com/auth/drive.readonly",
-  "https://www.googleapis.com/auth/drive.scripts",
 ] as const;
 
 export const GOOGLE_GMAIL_SCOPES = [
   "https://mail.google.com/",
-  "https://www.googleapis.com/auth/gmail.addons.current.action.compose",
-  "https://www.googleapis.com/auth/gmail.addons.current.message.action",
-  "https://www.googleapis.com/auth/gmail.addons.current.message.metadata",
-  "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
-  "https://www.googleapis.com/auth/gmail.compose",
-  "https://www.googleapis.com/auth/gmail.insert",
-  "https://www.googleapis.com/auth/gmail.labels",
-  "https://www.googleapis.com/auth/gmail.metadata",
   "https://www.googleapis.com/auth/gmail.modify",
-  "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/gmail.send",
-  "https://www.googleapis.com/auth/gmail.settings.basic",
-  "https://www.googleapis.com/auth/gmail.settings.sharing",
 ] as const;
 
 export const GOOGLE_DOCS_SCOPES = [
   "https://www.googleapis.com/auth/documents",
-  "https://www.googleapis.com/auth/documents.readonly",
 ] as const;
 
 export const GOOGLE_CALENDAR_SCOPES = [
@@ -120,7 +97,29 @@ export function ensureAuthPersistence(): Promise<void> {
   return persistenceReadyPromise;
 }
 
-/** Builds the unified Google Sign-In provider requesting Drive, Gmail, and Docs together. */
+/**
+ * Builds a basic Google Sign-In provider requesting only default identity scopes
+ * (`openid email profile`). Prevents Google's unverified sensitive-scope warning
+ * screen during normal login.
+ */
+export function createGoogleBasicProvider(loginHint?: string | null): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  if (loginHint) {
+    provider.setCustomParameters({
+      login_hint: loginHint,
+    });
+  } else {
+    provider.setCustomParameters({
+      prompt: "select_account",
+    });
+  }
+  return provider;
+}
+
+/**
+ * Builds an incremental Google Workspace OAuth provider used ONLY when the user
+ * explicitly connects Google Drive, Gmail, Docs, or Calendar.
+ */
 export function createGoogleWorkspaceProvider(loginHint?: string | null): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
   for (const scope of GOOGLE_WORKSPACE_SCOPES) {
@@ -140,11 +139,12 @@ export function createGoogleWorkspaceProvider(loginHint?: string | null): Google
   return provider;
 }
 
+export const googleBasicProvider = createGoogleBasicProvider();
 export const googleWorkspaceProvider = createGoogleWorkspaceProvider();
-export const googleAuthProvider = googleWorkspaceProvider;
+export const googleAuthProvider = googleBasicProvider;
 export const googleDriveProvider = googleWorkspaceProvider;
 export const googleGmailProvider = googleWorkspaceProvider;
-export const googleProvider = googleWorkspaceProvider;
+export const googleProvider = googleBasicProvider;
 
 /** Conservative in-memory TTL for Google OAuth access tokens (55 min vs. 60 min actual). */
 export const WORKSPACE_TOKEN_TTL_MS = 55 * 60 * 1000;

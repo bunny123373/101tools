@@ -43,13 +43,13 @@ export function getToolMetadata(tool: Tool): Metadata {
       title: `${tool.name} — Free Online Tool | ${SITE.name}`,
       description,
       url,
-      images: [{ url: absoluteUrl("/opengraph-image"), width: 1200, height: 630, alt: tool.name }],
+      images: [{ url: absoluteUrl("/opengraph-image.png"), width: 1200, height: 630, alt: tool.name }],
     },
     twitter: {
       card: "summary_large_image",
       title: `${tool.name} — Free Online Tool | ${SITE.name}`,
       description,
-      images: [absoluteUrl("/opengraph-image")],
+      images: [absoluteUrl("/opengraph-image.png")],
     },
   };
 }
@@ -71,11 +71,13 @@ export function getCategoryMetadata(categorySlug: keyof typeof CATEGORY_MAP): Me
       title: `${category.name} | ${SITE.name}`,
       description,
       url: absoluteUrl(category.route),
+      images: [{ url: absoluteUrl("/opengraph-image.png"), width: 1200, height: 630, alt: category.name }],
     },
     twitter: {
       card: "summary_large_image",
       title: `${category.name} | ${SITE.name}`,
       description,
+      images: [absoluteUrl("/opengraph-image.png")],
     },
   };
 }
@@ -125,6 +127,13 @@ export function organizationJsonLd() {
       url: absoluteUrl("/icons/icon-512.png"),
       width: 512,
       height: 512,
+    },
+    email: SITE.contactEmail,
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "customer support",
+      email: SITE.contactEmail,
+      url: absoluteUrl("/contact"),
     },
     sameAs: [SITE.social.github, SITE.social.youtube, SITE.social.instagram, SITE.social.x],
   };

@@ -11,6 +11,7 @@ import {
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
+  createGoogleBasicProvider,
   createGoogleWorkspaceProvider,
   ensureAuthPersistence,
   getCachedAccessToken,
@@ -23,7 +24,8 @@ import { Modal } from "@/components/ui/modal";
 import { GoogleProfileAvatar } from "@/components/layout/GoogleProfileAvatar";
 
 export interface SignInOptions {
-  /** Retained for call-site clarity; unified sign-in always requests all Workspace scopes together. */
+  /** Explicitly request Google Workspace OAuth scopes (Drive, Gmail, Docs, Calendar). */
+  withWorkspace?: boolean;
   withDrive?: boolean;
   withGmail?: boolean;
   withDocs?: boolean;
@@ -296,12 +298,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isSigningInRef.current = true;
         try {
           await ensureAuthPersistence();
-          const provider = createGoogleWorkspaceProvider(
-            options?.forceAccountPicker ? null : (auth.currentUser?.email ?? null),
+          const wantsWorkspace = Boolean(
+            options?.withWorkspace || options?.withDrive || options?.withGmail || options?.withDocs,
           );
+          const loginHint = options?.forceAccountPicker ? null : (auth.currentUser?.email ?? null);
+          const provider = wantsWorkspace
+            ? createGoogleWorkspaceProvider(loginHint)
+            : createGoogleBasicProvider(loginHint);
           const result = await signInWithPopup(auth, provider);
           const credential = GoogleAuthProvider.credentialFromResult(result);
-          const token = credential?.accessToken ?? null;
+          const token = wantsWorkspace ? (credential?.accessToken ?? null) : null;
 
           currentUidRef.current = result.user.uid;
           setUser(result.user);
@@ -359,7 +365,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return activeToken;
     }
-    const result = await signIn();
+    const result = await signIn({ withWorkspace: true });
     return result?.accessToken ?? null;
   }, [accessToken, signIn]);
 

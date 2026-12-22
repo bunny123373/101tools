@@ -80,34 +80,41 @@ export function FreeTierAdSlot({ placement, className }: FreeTierAdSlotProps) {
     }
   };
 
+  const isSidebar = placement === "sidebar";
+
   if (liveAdEnabled && adsConfig.client && slotId) {
     return (
       <aside
         aria-label="Advertisement"
         className={cn(
-          "rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-4 py-3 sm:px-5",
+          "min-w-0 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3.5 py-2.5",
           className,
         )}
       >
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <span className="font-mono text-[10px] font-medium uppercase tracking-[0.09em] text-[var(--text-muted)]">
             Advertisement
           </span>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <WatchAdCreditsButton
               variant="link"
-              label={placement === "sidebar" ? "+10 credits" : undefined}
+              label={isSidebar ? "+10 credits" : undefined}
               className="text-[11px]"
             />
             <Link
               href="/pricing"
               className="whitespace-nowrap text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-ink)]"
             >
-              Plans
+              Credits
             </Link>
           </div>
         </div>
-        <div className="min-h-[90px] w-full overflow-hidden rounded-lg bg-[var(--surface-card-2)]/60">
+        <div
+          className={cn(
+            "w-full overflow-hidden rounded-lg bg-[var(--surface-card-2)]/60",
+            isSidebar ? "min-h-[90px]" : "min-h-[60px]",
+          )}
+        >
           <ins
             className="adsbygoogle"
             style={{ display: "block" }}
@@ -121,27 +128,25 @@ export function FreeTierAdSlot({ placement, className }: FreeTierAdSlotProps) {
     );
   }
 
-  const isSidebar = placement === "sidebar";
-
   return (
     <aside
       aria-label="Free tier support note"
       className={cn(
-        "min-w-0 rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-4 py-3.5 transition-colors hover:border-[var(--surface-line-strong)]",
-        !isSidebar && "sm:px-5 sm:py-4",
+        "min-w-0 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3.5 py-2.5 transition-colors hover:border-[var(--surface-line-strong)]",
+        !isSidebar && "sm:px-4 sm:py-3",
         className,
       )}
     >
       <div
         className={cn(
-          "flex flex-col gap-3",
-          !isSidebar && "sm:flex-row sm:items-center sm:justify-between",
+          "flex flex-col gap-2.5",
+          !isSidebar && "sm:flex-row sm:items-center sm:justify-between sm:gap-4",
         )}
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.09em] text-[var(--text-muted)]">
-              Free tier · Ad-supported
+              Free &amp; ad-supported
             </p>
             {isSidebar ? (
               <button
@@ -154,42 +159,44 @@ export function FreeTierAdSlot({ placement, className }: FreeTierAdSlotProps) {
               </button>
             ) : null}
           </div>
-          <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-ink)]">
-            Every browser tool stays free with zero watermarks.{" "}
-            <span className="text-[var(--text-muted)]">
-              Quiet ads keep hosting free — Pro and Business remove them completely.
-            </span>
+          <p className="mt-0.5 text-[12px] leading-snug text-[var(--text-muted)]">
+            <span className="font-medium text-[var(--text-ink)]">Free with zero watermarks.</span>{" "}
+            Watch a short ad anytime to unlock +10 AI credits.
           </p>
         </div>
 
         <div
           className={cn(
-            "flex flex-wrap items-center gap-2",
-            isSidebar ? "w-full" : "shrink-0 sm:gap-2.5",
+            "flex flex-wrap items-center gap-1.5",
+            isSidebar ? "w-full" : "shrink-0 sm:gap-2",
           )}
         >
-          <WatchAdCreditsButton variant="secondary" className={isSidebar ? "w-full" : undefined} />
+          <WatchAdCreditsButton
+            variant="secondary"
+            label={isSidebar ? "Watch ad · +10 credits" : "+10 AI credits"}
+            className={isSidebar ? "w-full" : undefined}
+          />
 
           <Link
             href="/pricing"
             className={cn(
-              "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--surface-line-strong)] hover:text-[var(--text-ink)]",
+              "inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--surface-line-strong)] hover:text-[var(--text-ink)]",
               isSidebar && "flex-1",
             )}
           >
-            <Sparkles className="size-3.5" aria-hidden="true" />
-            Plans
+            <Sparkles className="size-3" aria-hidden="true" />
+            Credits
             <ArrowRight className="size-3" aria-hidden="true" />
           </Link>
 
           <Link
             href="/support"
             className={cn(
-              "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--surface-line-strong)] hover:text-[var(--text-ink)]",
+              "inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--surface-line-strong)] hover:text-[var(--text-ink)]",
               isSidebar && "flex-1",
             )}
           >
-            <Heart className="size-3.5" aria-hidden="true" />
+            <Heart className="size-3" aria-hidden="true" />
             Support
           </Link>
 

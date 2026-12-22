@@ -174,7 +174,7 @@ export function GmailSendDialog({ open, draft, onClose, onSent }: GmailSendDialo
               </p>
               <div className="mt-3.5 flex justify-center">
                 <GoogleSignInButton
-                  onClick={() => void signIn()}
+                  onClick={() => void signIn({ withWorkspace: true })}
                   loading={signingIn}
                   label={user ? "Continue with Google" : "Sign in with Google"}
                 />

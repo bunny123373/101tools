@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageShell, Prose, Callout, PageCta } from "@/components/layout/PageShell";
 import { PLATFORM_STATS, TOOL_COUNT } from "@/lib/tools/registry";
+import { SITE } from "@/lib/site";
 import { clampDescription } from "@/lib/seo";
 
 export const metadata: Metadata = {
@@ -117,9 +118,17 @@ export default function PrivacyPage() {
 
         <h2>What we collect server-side</h2>
         <p>
-          Our servers keep short-lived request logs containing an IP address, a timestamp, the
-          requested route and a status code. These are used for abuse prevention and to find broken
-          tools. They are not joined to any account, because there are no accounts.
+          Our hosting provider keeps short-lived request logs containing an IP address, timestamp,
+          requested route, and status code for reliability and abuse prevention.
+        </p>
+
+        <h2>Optional Google Sign-In &amp; cloud sync</h2>
+        <p>
+          You can use Balu Tools without signing in. If you choose to sign in with Google, we store
+          your basic profile (name, email, photo), synced favourites, AI usage counts, and any
+          rewarded-ad AI credits in Firebase Firestore so your preferences follow you across
+          devices. Google Drive, Gmail, Calendar, and Docs access is only requested if you
+          explicitly choose to connect those features.
         </p>
 
         <h2>Analytics</h2>
@@ -165,9 +174,18 @@ export default function PrivacyPage() {
             provider&apos;s hosted checkout; card details never touch our servers.
           </li>
           <li>
-            <strong>Google AdSense</strong> — when enabled on free-tier pages, displays
-            non-intrusive ads and may use cookies as described above. AdSense is never loaded when
-            not configured.
+            <strong>Google AdSense &amp; rewarded ads</strong> — displays clearly labeled ads on
+            free-tier pages and optional rewarded ads that grant bonus AI credits. Google may use
+            cookies as described in{" "}
+            <a
+              href="https://policies.google.com/technologies/ads"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-brand-500 underline underline-offset-2"
+            >
+              Google&apos;s advertising policy
+            </a>
+            .
           </li>
         </ul>
         <p>
@@ -180,12 +198,16 @@ export default function PrivacyPage() {
           anyone, of any age.
         </p>
 
-        <h2>Your rights</h2>
+        <h2>Your rights &amp; contact</h2>
         <p>
-          Because we hold almost nothing about you, there is very little to access, export or erase.
-          If an account is enabled in a future deployment, you will be able to export and delete
-          your data from the dashboard. For anything held server-side, contact us and we will
-          respond within 30 days.
+          You can clear local browser data anytime from{" "}
+          <Link href="/dashboard">Dashboard → Settings</Link>. To request access to or deletion of
+          synced account data, contact us via our <Link href="/contact">contact page</Link> or
+          email{" "}
+          <a href={`mailto:${SITE.contactEmail}`} className="font-mono text-[13px] underline underline-offset-2">
+            {SITE.contactEmail}
+          </a>
+          . We respond within 30 days.
         </p>
 
         <h2>Changes</h2>

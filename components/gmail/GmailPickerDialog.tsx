@@ -274,7 +274,7 @@ export function GmailPickerDialog({ open, onClose, onSelectEmail }: GmailPickerD
             </p>
             <div className="flex justify-center">
               <GoogleSignInButton
-                onClick={() => void signIn()}
+                onClick={() => void signIn({ withWorkspace: true })}
                 loading={signingIn}
                 label={user ? "Continue with Google" : "Sign in with Google"}
               />

@@ -24,7 +24,7 @@ function requiredUrl(value: string | undefined, fallback: string): string {
  */
 export const SITE_URL = requiredUrl(
   process.env.NEXT_PUBLIC_SITE_URL,
-  "https://101plus.vercel.app",
+  "https://120tools.netlify.app",
 );
 
 export const SITE = {

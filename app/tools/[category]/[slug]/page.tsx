@@ -89,16 +89,44 @@ export default async function ToolPage({
 
       <ToolHeader tool={tool} status={status} />
 
-      <div className="mt-8">
+      <div className="mt-6">
         <ToolWorkspace tool={tool} />
       </div>
 
-      <FreeTierAdSlot placement="tool" className="mt-8" />
+      <FreeTierAdSlot placement="tool" className="mt-5" />
+
+      <nav
+        aria-label={`More ${categoryInfo.navLabel} tools`}
+        className="mt-4 flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none"
+      >
+        <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+          Quick switch
+        </span>
+        {getRelatedTools(tool, 6)
+          .filter((item) => item.id !== tool.id)
+          .slice(0, 5)
+          .map((item) => (
+            <Link
+              key={item.id}
+              href={item.route}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 text-[12px] font-medium text-[var(--text-muted)] transition-colors duration-100 hover:border-brand-500/40 hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+            >
+              {item.name}
+            </Link>
+          ))}
+        <Link
+          href={categoryInfo.route}
+          className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 text-[12px] font-medium text-brand-500 transition-colors duration-100 hover:border-brand-500/40"
+        >
+          All {categoryInfo.navLabel}
+          <ArrowRight className="size-3" aria-hidden="true" />
+        </Link>
+      </nav>
 
       {/* ---------------------------------------------------------------- */}
       {/*  SEO + help content                                              */}
       {/* ---------------------------------------------------------------- */}
-      <div className="mt-14 grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-12">
+      <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-12">
         <div className="flex min-w-0 flex-col gap-12">
           <HowItWorks tool={tool} />
           <Features tool={tool} />

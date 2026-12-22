@@ -82,23 +82,28 @@ export default function AboutPage() {
           </li>
         </ul>
 
-        <h2>Roadmap</h2>
+        <h2>How it stays free</h2>
         <p>
-          There is an experimental <Link href="/tool-builder">tool builder</Link> that turns a
-          plain-language description into a working tool configuration, and a subscription-ready
-          architecture for teams who need higher limits. Both are clearly labelled experimental —
-          and the builder never executes generated code, it only assembles known-safe components.
+          All browser-based utilities are free with no watermarks or forced sign-up. Optional,
+          clearly labeled Google AdSense placements and voluntary rewarded ads (earn +10 AI credits
+          per ad) cover hosting and AI usage costs. There is an experimental{" "}
+          <Link href="/tool-builder">tool builder</Link> that turns a plain-language description
+          into a working tool configuration — it never executes generated code and only assembles
+          known-safe components.
         </p>
 
         <h2>Get in touch</h2>
         <p>
           Found a bug, or need a tool that does not exist?{" "}
-          <Link href="/request-tool">Request a tool</Link> or{" "}
-          <Link href="/contact">get in touch</Link>. Bug reports are the most useful thing you can
-          send us, and the fastest to fix.
+          <Link href="/request-tool">Request a tool</Link>, use our{" "}
+          <Link href="/contact">contact page</Link>, or email{" "}
+          <a href={`mailto:${SITE.contactEmail}`} className="font-mono text-[13px] underline underline-offset-2">
+            {SITE.contactEmail}
+          </a>
+          . Bug reports are the most useful thing you can send us, and the fastest to fix.
         </p>
         <p className="text-[13px] text-[var(--text-ink-dim)]">
-          {SITE.name} · {SITE.tagline}
+          {SITE.name} · {SITE.tagline} · {SITE.url.replace(/^https?:\/\//, "")}
         </p>
       </Prose>
 

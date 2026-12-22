@@ -31,6 +31,11 @@ import {
   GEMINI_IMAGE_MODEL,
   isGeminiConfigured,
 } from "@/lib/ai/gemini-stream";
+import {
+  getPollinationsImageModel,
+  isPollinationsConfigured,
+  shouldPreferPollinationsForImage,
+} from "@/lib/ai/pollinations";
 import { NO_STORE, guardRateLimit } from "../lib/http";
 
 export const dynamic = "force-dynamic";
@@ -43,11 +48,14 @@ export async function GET(request: Request): Promise<Response> {
 
     const hasGemini = isGeminiConfigured();
     const hasCustom = isAiConfigured();
+    const hasPollinations = isPollinationsConfigured();
+    const preferPollinations = shouldPreferPollinationsForImage();
+    const pollinationsModel = hasPollinations ? `pollinations/${getPollinationsImageModel()}` : null;
     const hasTranscription = Boolean(
       hasGemini || (process.env.TRANSCRIPTION_API_URL && process.env.TRANSCRIPTION_API_KEY),
     );
 
-    if (!hasGemini && !hasCustom) {
+    if (!hasGemini && !hasCustom && !hasPollinations) {
       return Response.json(
         {
           configured: false,
@@ -62,6 +70,21 @@ export async function GET(request: Request): Promise<Response> {
       );
     }
 
+    if (!hasGemini && !hasCustom && hasPollinations) {
+      return Response.json(
+        {
+          configured: true,
+          provider: "Pollinations",
+          model: null,
+          imageModel: pollinationsModel,
+          editModel: null,
+          transcription: hasTranscription,
+          features: { chat: false, image: true, edit: false, vision: false },
+        },
+        { status: 200, headers: NO_STORE },
+      );
+    }
+
     if (hasGemini && !shouldPreferCustomProvider()) {
       const customConfig = hasCustom ? getAiConfig() : null;
       return Response.json(
@@ -69,7 +92,9 @@ export async function GET(request: Request): Promise<Response> {
           configured: true,
           provider: "Gemini",
           model: GEMINI_ASSISTANT_MODEL,
-          imageModel: customConfig?.imageModel ?? GEMINI_IMAGE_MODEL,
+          imageModel: preferPollinations
+            ? pollinationsModel
+            : (customConfig?.imageModel ?? GEMINI_IMAGE_MODEL),
           editModel: customConfig?.editModel ?? GEMINI_IMAGE_MODEL,
           transcription: true,
           features: {
@@ -93,12 +118,14 @@ export async function GET(request: Request): Promise<Response> {
         // be running an internal gateway whose hostname is not public.
         provider: getProviderDisplayName(config),
         model: config.model,
-        imageModel: config.imageModel ?? (hasGemini ? GEMINI_IMAGE_MODEL : null),
+        imageModel: preferPollinations
+          ? pollinationsModel
+          : (config.imageModel ?? (hasGemini ? GEMINI_IMAGE_MODEL : pollinationsModel)),
         editModel: config.editModel ?? (hasGemini ? GEMINI_IMAGE_MODEL : null),
         transcription: hasTranscription,
         features: {
           ...features,
-          image: features.image || hasGemini,
+          image: features.image || hasGemini || hasPollinations,
           edit: features.edit || hasGemini,
           vision: features.vision || hasGemini,
         },

@@ -376,7 +376,7 @@ export function Navbar() {
                           disabled={signingIn}
                           onClick={() => {
                             setProfileOpen(false);
-                            void signIn();
+                            void signIn({ withWorkspace: true });
                           }}
                           className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-60"
                         >
@@ -478,7 +478,7 @@ export function Navbar() {
                 ) : null}
               </div>
             ) : (
-              <Tooltip content="Sign in with Google (Drive, Gmail, Calendar & Sync)">
+              <Tooltip content="Sign in with Google (Cloud Sync & AI Credits)">
                 <Button
                   variant="ghost"
                   size="icon"
@@ -615,7 +615,7 @@ export function Navbar() {
                         disabled={signingIn}
                         onClick={() => {
                           setMobileOpen(false);
-                          void signIn();
+                          void signIn({ withWorkspace: true });
                         }}
                         className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-60"
                       >
@@ -673,7 +673,7 @@ export function Navbar() {
                         Sign in with Google
                       </span>
                       <span className="block truncate text-xs text-[var(--text-muted)]">
-                        One login for Drive, Gmail, Calendar, Docs & Sync
+                        Sync favourites, AI credits &amp; settings across devices
                       </span>
                     </span>
                     <LogIn className="size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />

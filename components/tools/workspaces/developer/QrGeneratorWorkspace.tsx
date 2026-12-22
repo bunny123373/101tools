@@ -12,7 +12,7 @@ import { toast } from "@/lib/utils/toast";
 import { formatBytes, formatNumber } from "@/lib/utils/format";
 import { parseHexColor } from "@/lib/tools/engines/dev";
 
-const SAMPLE = "https://balu.tools";
+const SAMPLE = "https://120tools.netlify.app";
 
 /** Above this many characters a QR code gets too dense for a phone to read. */
 const DENSITY_WARNING = 300;

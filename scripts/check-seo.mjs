@@ -243,7 +243,7 @@ if (BASE) {
      * set to http://localhost:3000 in Vercel's environment too, so every
      * canonical tag, every og:url, the robots.txt Host line and all 119 sitemap
      * entries point at a dev server that does not exist for a crawler. Run this
-     * with BASE_URL=https://101plus.vercel.app and it fails.
+     * with BASE_URL=https://120tools.netlify.app and it fails.
      */
     const origins = new Set(urls.map((u) => new URL(u).origin));
     check(

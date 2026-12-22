@@ -22,7 +22,7 @@
  * Requires AUTH_SECRET in the shell (never read from a file into a command
  * line) and a reachable deployment.
  *
- *   $env:AUTH_SECRET="..."; node scripts/check-admin.mjs https://101plus.vercel.app
+ *   $env:AUTH_SECRET="..."; node scripts/check-admin.mjs https://120tools.netlify.app
  */
 const BASE = process.argv[2] ?? "http://localhost:3000";
 const secret = process.env.AUTH_SECRET;

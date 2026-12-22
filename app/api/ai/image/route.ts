@@ -26,6 +26,11 @@
 
 import { AiError, getAiConfig, isAiConfigured, resolveProvider, type AiImageResult, type AiImageStage } from "@/lib/ai/provider";
 import { isGeminiConfigured, runGeminiImage } from "@/lib/ai/gemini-stream";
+import {
+  isPollinationsConfigured,
+  runPollinationsImage,
+  shouldPreferPollinationsForImage,
+} from "@/lib/ai/pollinations";
 import { HttpError, NO_STORE, guardAiQuota, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
 import { IMAGE_SYSTEM_PROMPTS, IMAGE_TASK_DIRECTIVES, buildImageUserMessage } from "@/lib/ai/prompt";
 import {
@@ -48,11 +53,12 @@ export async function POST(request: Request): Promise<Response> {
     const task: AiImageTask = body.task;
     const hasGemini = isGeminiConfigured();
     const hasCustom = isAiConfigured();
+    const hasPollinations = isPollinationsConfigured();
 
-    if (!hasGemini && !hasCustom) {
+    if (!hasGemini && !hasCustom && !hasPollinations) {
       throw new HttpError(
         "not_configured",
-        "No AI provider is configured on this deployment. Set GEMINI_API_KEY or AI_API_KEY, then restart the server.",
+        "No AI provider is configured on this deployment. Set GEMINI_API_KEY, POLLINATIONS_API_KEY, or AI_API_KEY, then restart the server.",
       );
     }
 
@@ -72,7 +78,21 @@ export async function POST(request: Request): Promise<Response> {
     );
     const size = body.options.size;
 
+    const customImageModel = hasCustom ? getAiConfig().imageModel : null;
+    const usePollinations =
+      !edit &&
+      hasPollinations &&
+      (shouldPreferPollinationsForImage() || (!hasGemini && !customImageModel));
+
     const run = async (onStage?: (stage: AiImageStage) => void): Promise<AiImageResult> => {
+      if (usePollinations) {
+        return runPollinationsImage({
+          prompt,
+          ...(size ? { size } : {}),
+          onStage,
+        });
+      }
+
       if (hasGemini) {
         const fullPrompt = edit
           ? `${IMAGE_SYSTEM_PROMPTS.edit ?? ""}\n\n${prompt}`

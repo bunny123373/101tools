@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PageShell, Prose, Callout, PageCta } from "@/components/layout/PageShell";
 import { PLATFORM_STATS, TOOL_COUNT } from "@/lib/tools/registry";
+import { SITE } from "@/lib/site";
 import { clampDescription } from "@/lib/seo";
 
 export const metadata: Metadata = {
@@ -11,7 +13,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/terms" },
 };
 
-const LAST_UPDATED = "2026-01-15";
+const LAST_UPDATED = "2026-12-22";
 
 export default function TermsPage() {
   return (
@@ -39,7 +41,9 @@ export default function TermsPage() {
         </p>
         <p>
           We may add, change, deprecate or remove any tool. We aim not to break existing behaviour
-          without notice, but a utility tool carries no service-level commitment.
+          without notice, but a utility tool carries no service-level commitment. Free-tier pages
+          may show clearly labeled ads, and optional rewarded ads allow signed-in users to unlock
+          bonus AI credits subject to daily fair-use limits.
         </p>
 
         <h2>3. Acceptable use</h2>
@@ -127,7 +131,11 @@ export default function TermsPage() {
 
         <h2>11. Contact</h2>
         <p>
-          Questions about these terms? <a href="/contact">Get in touch</a> and we will respond.
+          Questions about these terms? Use our <Link href="/contact">contact page</Link> or email{" "}
+          <a href={`mailto:${SITE.contactEmail}`} className="font-mono text-[13px] underline underline-offset-2">
+            {SITE.contactEmail}
+          </a>{" "}
+          and we will respond.
         </p>
       </Prose>
 

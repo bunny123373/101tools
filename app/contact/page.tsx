@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PageShell, Prose, Callout } from "@/components/layout/PageShell";
 import { ContactForm } from "@/components/forms/ContactForm";
 import { SITE } from "@/lib/site";
@@ -23,8 +24,8 @@ export default function ContactPage() {
         <ContactForm />
       </div>
 
-      <Callout tone="info" title="Save to Firestore or send via Gmail">
-        Sign in with Google above to store your message permanently in Firebase Firestore, or click{" "}
+      <Callout tone="info" title="Submit online or email us directly">
+        Sign in with Google above to save your message and track replies, or click{" "}
         <strong>Send via Gmail</strong> to email{" "}
         <a href={`mailto:${SITE.contactEmail}`} className="underline underline-offset-2">
           {SITE.contactEmail}
@@ -56,7 +57,7 @@ export default function ContactPage() {
 
         <h2>Requesting a tool</h2>
         <p>
-          The <a href="/request-tool">tool request form</a> captures more context and feeds the
+          The <Link href="/request-tool">tool request form</Link> captures more context and feeds the
           build queue, so use that rather than email for anything feature-shaped.
         </p>
 

@@ -219,7 +219,7 @@ export function isOpenRouterEndpoint(config: ProviderConfig): boolean {
 /** Headers required or recommended by OpenRouter for free/attributed routing. */
 export function buildOpenRouterHeaders(config: ProviderConfig): Record<string, string> {
   if (!isOpenRouterEndpoint(config)) return {};
-  const referer = env("NEXT_PUBLIC_SITE_URL") ?? env("APP_URL") ?? "https://balu.tools";
+  const referer = env("NEXT_PUBLIC_SITE_URL") ?? env("APP_URL") ?? "https://120tools.netlify.app";
   return {
     "HTTP-Referer": referer,
     "X-Title": "Balu Tools",
