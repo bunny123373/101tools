@@ -33,6 +33,7 @@ export const WORKSPACES: Record<string, WorkspaceComponent> = {
   "ai-image-upscaler": dynamic(() => import("./ai/AiImageUpscalerWorkspace")),
   "ai-logo-maker": dynamic(() => import("./ai/AiLogoMakerWorkspace")),
   "ai-music-generator": dynamic(() => import("./ai/AiMusicGeneratorWorkspace")),
+  "ai-video-generator": dynamic(() => import("./ai/AiVideoGeneratorWorkspace")),
   "ai-pdf-chat": dynamic(() => import("./ai/AiPdfChatWorkspace")),
   "ai-presentation-maker": dynamic(() => import("./ai/AiPresentationMakerWorkspace")),
   "ai-prompt-generator": dynamic(() => import("./ai/AiPromptGeneratorWorkspace")),

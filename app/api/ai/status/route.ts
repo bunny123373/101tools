@@ -33,6 +33,7 @@ import {
 } from "@/lib/ai/gemini-stream";
 import {
   getPollinationsImageModel,
+  getPollinationsVideoModel,
   isPollinationsConfigured,
   shouldPreferPollinationsForImage,
 } from "@/lib/ai/pollinations";
@@ -51,6 +52,7 @@ export async function GET(request: Request): Promise<Response> {
     const hasPollinations = isPollinationsConfigured();
     const preferPollinations = shouldPreferPollinationsForImage();
     const pollinationsModel = hasPollinations ? `pollinations/${getPollinationsImageModel()}` : null;
+    const pollinationsVideoModel = hasPollinations ? `pollinations/${getPollinationsVideoModel()}` : null;
     const hasTranscription = Boolean(
       hasGemini || (process.env.TRANSCRIPTION_API_URL && process.env.TRANSCRIPTION_API_KEY),
     );
@@ -63,8 +65,9 @@ export async function GET(request: Request): Promise<Response> {
           model: null,
           imageModel: null,
           editModel: null,
+          videoModel: null,
           transcription: hasTranscription,
-          features: { chat: false, image: false, edit: false, vision: false },
+          features: { chat: false, image: false, edit: false, vision: false, video: false },
         },
         { status: 200, headers: NO_STORE },
       );
@@ -78,8 +81,9 @@ export async function GET(request: Request): Promise<Response> {
           model: null,
           imageModel: pollinationsModel,
           editModel: null,
+          videoModel: pollinationsVideoModel,
           transcription: hasTranscription,
-          features: { chat: false, image: true, edit: false, vision: false },
+          features: { chat: false, image: true, edit: false, vision: false, video: true },
         },
         { status: 200, headers: NO_STORE },
       );
@@ -96,12 +100,14 @@ export async function GET(request: Request): Promise<Response> {
             ? pollinationsModel
             : (customConfig?.imageModel ?? GEMINI_IMAGE_MODEL),
           editModel: customConfig?.editModel ?? GEMINI_IMAGE_MODEL,
+          videoModel: pollinationsVideoModel,
           transcription: true,
           features: {
             chat: true,
             image: true,
             edit: true,
             vision: true,
+            video: hasPollinations,
           },
         },
         { status: 200, headers: NO_STORE },
@@ -122,12 +128,14 @@ export async function GET(request: Request): Promise<Response> {
           ? pollinationsModel
           : (config.imageModel ?? (hasGemini ? GEMINI_IMAGE_MODEL : pollinationsModel)),
         editModel: config.editModel ?? (hasGemini ? GEMINI_IMAGE_MODEL : null),
+        videoModel: pollinationsVideoModel,
         transcription: hasTranscription,
         features: {
           ...features,
           image: features.image || hasGemini || hasPollinations,
           edit: features.edit || hasGemini,
           vision: features.vision || hasGemini,
+          video: hasPollinations,
         },
       },
       { status: 200, headers: NO_STORE },
@@ -142,7 +150,8 @@ export async function GET(request: Request): Promise<Response> {
         model: null,
         imageModel: null,
         editModel: null,
-        features: { chat: false, image: false, edit: false, vision: false },
+        videoModel: null,
+        features: { chat: false, image: false, edit: false, vision: false, video: false },
       },
       { status: 200, headers: NO_STORE },
     );

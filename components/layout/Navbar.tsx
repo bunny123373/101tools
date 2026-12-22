@@ -5,27 +5,40 @@ import Link from "next/link";
 import {
   Calendar,
   CheckCircle2,
+  CircleUserRound,
   Clock,
+  Code,
   CreditCard,
+  FileText,
   HardDrive,
+  History,
+  Home,
+  Image as ImageIcon,
   LayoutDashboard,
-  LogIn,
+  LayoutGrid,
   LogOut,
   Mail,
   Menu,
   Moon,
+  Music,
   Puzzle,
   RefreshCw,
   Search,
   Settings,
+  Sparkles,
+  Star,
   Sun,
+  Type,
   UserRoundCheck,
+  Video,
+  Wrench,
   X,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils/cn";
 import { CATEGORIES } from "@/lib/tools/categories";
 import { TOOL_COUNT } from "@/lib/tools/registry";
+import type { ToolCategory } from "@/lib/tools/types";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useAuth } from "@/components/providers/AuthProvider";
@@ -33,6 +46,16 @@ import { useTheme } from "./theme-provider";
 import { SearchDialog } from "./SearchDialog";
 import { GoogleProfileAvatar } from "./GoogleProfileAvatar";
 import { PWAInstallButton } from "@/components/pwa/PWAInstallButton";
+
+const CATEGORY_ICONS: Record<ToolCategory, React.ComponentType<{ className?: string }>> = {
+  image: ImageIcon,
+  pdf: FileText,
+  video: Video,
+  audio: Music,
+  text: Type,
+  ai: Sparkles,
+  developer: Code,
+};
 
 /* Desktop navigation links. Home + All Tools + one per category. */
 const DESKTOP_LINKS = [
@@ -43,6 +66,25 @@ const DESKTOP_LINKS = [
     href: category.route,
   })),
 ] as const;
+
+const WORKSPACE_ITEMS = [
+  { label: "Google Drive", detail: "Browse & save files", href: "/drive", icon: HardDrive },
+  { label: "Gmail", detail: "Send & manage mail", href: "/gmail", icon: Mail },
+  { label: "Calendar", detail: "Schedule & events", href: "/calendar", icon: Calendar },
+  { label: "Plugin Hub", detail: "Extensions & extras", href: "/plugins", icon: Puzzle },
+] as const;
+
+const LIBRARY_ITEMS = [
+  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Favourites", href: "/favorites", icon: Star },
+  { label: "Recently used", href: "/recent", icon: History },
+  { label: "Pricing & credits", href: "/pricing", icon: CreditCard },
+] as const;
+
+const LAUNCHER_ROUTES = [
+  ...WORKSPACE_ITEMS.map((item) => item.href),
+  ...LIBRARY_ITEMS.map((item) => item.href),
+];
 
 export function Navbar() {
   const pathname = usePathname();
@@ -56,10 +98,23 @@ export function Navbar() {
     signIn,
     logOut,
   } = useAuth();
+
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [appsOpen, setAppsOpen] = React.useState(false);
   const [profileOpen, setProfileOpen] = React.useState(false);
+  const [scrolled, setScrolled] = React.useState(false);
+
+  const appsRef = React.useRef<HTMLDivElement>(null);
   const profileRef = React.useRef<HTMLDivElement>(null);
+
+  // Subtle surface elevation once content scrolls under the sticky header.
+  React.useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   // Global Ctrl/Cmd + K, and "/" as a secondary trigger.
   React.useEffect(() => {
@@ -84,22 +139,30 @@ export function Navbar() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Close the mobile sheet and profile menu on navigation.
+  // Close menus on navigation.
   React.useEffect(() => {
     setMobileOpen(false);
+    setAppsOpen(false);
     setProfileOpen(false);
   }, [pathname]);
 
-  // Close the profile dropdown on outside click or Escape.
+  // Close desktop popovers on outside click or Escape.
   React.useEffect(() => {
-    if (!profileOpen) return;
+    if (!appsOpen && !profileOpen) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (appsOpen && appsRef.current && !appsRef.current.contains(target)) {
+        setAppsOpen(false);
+      }
+      if (profileOpen && profileRef.current && !profileRef.current.contains(target)) {
         setProfileOpen(false);
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setProfileOpen(false);
+      if (event.key === "Escape") {
+        setAppsOpen(false);
+        setProfileOpen(false);
+      }
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -107,44 +170,60 @@ export function Navbar() {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [profileOpen]);
+  }, [appsOpen, profileOpen]);
 
-  // Lock the page behind the mobile sheet.
+  // Lock background scroll and allow Escape to dismiss the mobile sheet.
   React.useEffect(() => {
     if (!mobileOpen) return;
     const { overflow } = document.body.style;
     document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = overflow;
+      document.removeEventListener("keydown", onKeyDown);
     };
   }, [mobileOpen]);
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 
+  const launcherActive = LAUNCHER_ROUTES.some((href) => isActive(href));
+
   return (
     <>
-      <header className="sticky top-0 z-50 border-b border-[var(--surface-line)] bg-[var(--surface-canvas)]/95 backdrop-blur-xs">
+      <header
+        className={cn(
+          "sticky top-0 z-50 border-b backdrop-blur-md transition-[background-color,border-color,box-shadow] duration-200",
+          scrolled
+            ? "border-[var(--surface-line-strong)] bg-[var(--surface-canvas)]/95 shadow-[0_8px_24px_-18px_rgba(0,0,0,0.55)]"
+            : "border-[var(--surface-line)] bg-[var(--surface-canvas)]/90",
+        )}
+      >
         <nav
           aria-label="Main"
-          className="mx-auto flex h-14 max-w-[1400px] items-center gap-3 px-4 sm:h-16 sm:px-6 lg:px-8"
+          className="mx-auto flex h-14 max-w-[1400px] items-center gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-6 xl:px-8"
         >
+          {/* Brand mark */}
           <Link
             href="/"
-            className="flex shrink-0 items-center gap-2 rounded-md text-[15px] font-semibold tracking-[-0.02em] text-[var(--text-ink)]"
+            className="flex shrink-0 items-center gap-2 rounded-lg py-1 pr-1 text-[15px] font-semibold tracking-[-0.02em] text-[var(--text-ink)]"
           >
             <span
               aria-hidden="true"
-              className="grid size-7 place-items-center rounded-md bg-brand-500 text-[13px] font-bold text-white"
+              className="grid size-7 shrink-0 place-items-center rounded-md bg-brand-500 text-[13px] font-bold text-white"
             >
               B
             </span>
-            <span className="hidden sm:inline">
+            <span className="hidden whitespace-nowrap min-[370px]:inline">
               Balu <span className="text-brand-500">Tools</span>
             </span>
           </Link>
 
-          <div className="hidden min-w-0 flex-1 items-center gap-0.5 lg:flex">
+          {/* Desktop primary navigation */}
+          <div className="hidden min-w-0 flex-1 items-center gap-0.5 lg:flex xl:gap-1">
             {DESKTOP_LINKS.map((link) => {
               const active = isActive(link.href);
               return (
@@ -153,17 +232,17 @@ export function Navbar() {
                   href={link.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-150",
+                    "relative shrink-0 whitespace-nowrap rounded-lg px-2 py-1.5 text-[13px] font-medium transition-colors duration-150 xl:px-2.5",
                     active
                       ? "text-[var(--text-ink)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-ink)]",
+                      : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)]/70 hover:text-[var(--text-ink)]",
                   )}
                 >
                   {link.label}
                   {active ? (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-x-2.5 -bottom-px h-0.5 rounded-full bg-brand-500"
+                      className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-brand-500 xl:inset-x-2.5"
                     />
                   ) : null}
                 </Link>
@@ -171,35 +250,10 @@ export function Navbar() {
             })}
           </div>
 
-          {/*
-           * Every icon-only control in this row is `icon` (40x40), not
-           * `icon-sm` (32x32) and not `sm`.
-           *
-           * 32px is under the 40px minimum this project already applies to
-           * touch targets, and on a phone it is a small thing to hit on its own.
-           * They are sized as a set because they sit side by side: raising only
-           * the theme button would leave two mismatched squares in one row,
-           * which reads as a mistake even though only one of them was one.
-           *
-           * Verified at 320/375/768/1024/1440 with no horizontal scroll at any
-           * of them — four 40px buttons plus the wordmark still fit a 320px
-           * viewport with room to spare.
-           */}
-          <div className="ml-auto flex items-center gap-1 lg:ml-0">
+          {/* Right action cluster */}
+          <div className="ml-auto flex shrink-0 items-center gap-1 lg:ml-0">
             <HeaderClock />
-            <PWAInstallButton variant="header" />
-            {/*
-             * Search is the one control here that widens with its content, so it
-             * is `size="md"` (auto width) rather than `size="icon"`, which pins
-             * the button to a fixed `w-10`.
-             *
-             * It used to be `size="icon"` and carried a "Search" label plus a
-             * `Ctrl K` badge, both revealed at `xl`. Inside a fixed 40px box those
-             * had nowhere to go and were clipped — the label simply never fit.
-             * Below `xl` the label and badge are hidden and the explicit
-             * `w-10 px-0` restores the square icon-button footprint, so the
-             * cluster stays exactly as compact as it was on smaller screens.
-             */}
+
             <Tooltip content="Search tools (Ctrl + K)" side="bottom">
               <Button
                 variant="ghost"
@@ -207,83 +261,126 @@ export function Navbar() {
                 onClick={() => setSearchOpen(true)}
                 aria-label="Search tools"
                 aria-keyshortcuts="Control+K"
-                className="w-10 justify-center px-0 xl:w-auto xl:justify-start xl:px-4"
+                className="w-10 justify-center px-0 xl:w-auto xl:justify-start xl:border xl:border-[var(--surface-line)] xl:bg-[var(--surface-card-2)]/60 xl:px-3 xl:hover:border-[var(--surface-line-strong)] xl:hover:bg-[var(--surface-card-2)]"
               >
                 <Search className="size-4 shrink-0" aria-hidden="true" />
-                <span className="hidden xl:inline">Search</span>
-                <kbd className="hidden shrink-0 rounded border border-[var(--surface-line-strong)] bg-[var(--surface-card-2)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-muted)] xl:inline">
+                <span className="hidden text-[13px] xl:inline">Search</span>
+                <kbd className="hidden shrink-0 rounded border border-[var(--surface-line-strong)] bg-[var(--surface-card)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-muted)] xl:inline">
                   Ctrl K
                 </kbd>
               </Button>
             </Tooltip>
 
-            <Tooltip content="Google Drive">
-              <Button
-                variant="ghost"
-                size="icon"
-                href="/drive"
-                aria-label="Open Google Drive"
-                className="hidden sm:inline-flex"
-              >
-                <HardDrive
-                  className={cn("size-4", isActive("/drive") && "text-brand-500")}
-                  aria-hidden="true"
-                />
-              </Button>
-            </Tooltip>
+            {/* Unified Workspace & Library launcher (replaces 4 separate icon buttons) */}
+            <div ref={appsRef} className="relative hidden sm:block">
+              <Tooltip content={appsOpen ? "" : "Workspace & apps"} side="bottom">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    setAppsOpen((open) => !open);
+                  }}
+                  aria-expanded={appsOpen}
+                  aria-haspopup="menu"
+                  aria-label="Open Workspace and apps menu"
+                  className={cn(
+                    appsOpen && "bg-[var(--surface-card-2)] text-[var(--text-ink)]",
+                    launcherActive && !appsOpen && "text-brand-500",
+                  )}
+                >
+                  <LayoutGrid className="size-4" aria-hidden="true" />
+                </Button>
+              </Tooltip>
 
-            <Tooltip content="Gmail">
-              <Button
-                variant="ghost"
-                size="icon"
-                href="/gmail"
-                aria-label="Open Gmail"
-                className="hidden sm:inline-flex"
-              >
-                <Mail
-                  className={cn("size-4", isActive("/gmail") && "text-brand-500")}
-                  aria-hidden="true"
-                />
-              </Button>
-            </Tooltip>
+              {appsOpen ? (
+                <div
+                  role="menu"
+                  aria-label="Workspace and apps"
+                  className="animate-fade-up absolute right-0 top-[calc(100%+8px)] z-50 w-72 overflow-hidden rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] shadow-2xl"
+                >
+                  <div className="p-2">
+                    <p className="px-2 pb-1.5 pt-1 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                      Workspace
+                    </p>
+                    <div className="grid grid-cols-1 gap-0.5">
+                      {WORKSPACE_ITEMS.map((item) => {
+                        const Icon = item.icon;
+                        const active = isActive(item.href);
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            role="menuitem"
+                            onClick={() => setAppsOpen(false)}
+                            className={cn(
+                              "flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors",
+                              active
+                                ? "bg-brand-500/10 text-brand-500"
+                                : "text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
+                            )}
+                          >
+                            <Icon
+                              className={cn(
+                                "size-4 shrink-0",
+                                active ? "text-brand-500" : "text-[var(--text-muted)]",
+                              )}
+                              aria-hidden="true"
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px] font-medium">
+                                {item.label}
+                              </span>
+                              <span className="block truncate text-[11px] text-[var(--text-muted)]">
+                                {item.detail}
+                              </span>
+                            </span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-            <Tooltip content="Google Calendar">
-              <Button
-                variant="ghost"
-                size="icon"
-                href="/calendar"
-                aria-label="Open Google Calendar"
-                className="hidden sm:inline-flex"
-              >
-                <Calendar
-                  className={cn("size-4", isActive("/calendar") && "text-brand-500")}
-                  aria-hidden="true"
-                />
-              </Button>
-            </Tooltip>
+                  <div className="border-t border-[var(--surface-line)] p-2">
+                    <p className="px-2 pb-1.5 pt-1 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                      Library
+                    </p>
+                    <div className="grid grid-cols-2 gap-1">
+                      {LIBRARY_ITEMS.map((item) => {
+                        const Icon = item.icon;
+                        const active = isActive(item.href);
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            role="menuitem"
+                            onClick={() => setAppsOpen(false)}
+                            className={cn(
+                              "flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors",
+                              active
+                                ? "bg-brand-500/10 text-brand-500"
+                                : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                            )}
+                          >
+                            <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
 
-            <Tooltip content="Plugin Hub">
-              <Button
-                variant="ghost"
-                size="icon"
-                href="/plugins"
-                aria-label="Open Plugin Hub"
-                className="hidden sm:inline-flex"
-              >
-                <Puzzle
-                  className={cn("size-4", isActive("/plugins") && "text-brand-500")}
-                  aria-hidden="true"
-                />
-              </Button>
-            </Tooltip>
-
-            <Tooltip content="Settings">
+            <Tooltip content="Settings" side="bottom">
               <Button
                 variant="ghost"
                 size="icon"
                 href="/settings"
                 aria-label="Open Settings"
-                className="hidden sm:inline-flex"
+                aria-current={isActive("/settings") ? "page" : undefined}
+                className="hidden md:inline-flex"
               >
                 <Settings
                   className={cn("size-4", isActive("/settings") && "text-brand-500")}
@@ -292,14 +389,18 @@ export function Navbar() {
               </Button>
             </Tooltip>
 
-            <Tooltip content={mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
+            <Tooltip
+              content={mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              side="bottom"
+            >
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={(event) => toggle(event)}
-                aria-label={mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+                aria-label={
+                  mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+                }
               >
-                {/* Both icons render; the theme stylesheet reveals one, so SSR has no flash. */}
                 <Sun className="dark-only theme-icon-swap size-4" aria-hidden="true" />
                 <Moon className="light-only theme-icon-swap size-4" aria-hidden="true" />
               </Button>
@@ -308,6 +409,7 @@ export function Navbar() {
             {authReady && user ? (
               <div ref={profileRef} className="relative">
                 <Tooltip
+                  side="bottom"
                   content={
                     profileOpen
                       ? ""
@@ -316,12 +418,15 @@ export function Navbar() {
                 >
                   <button
                     type="button"
-                    onClick={() => setProfileOpen((open) => !open)}
+                    onClick={() => {
+                      setAppsOpen(false);
+                      setProfileOpen((open) => !open);
+                    }}
                     aria-expanded={profileOpen}
                     aria-haspopup="menu"
                     aria-label={`Google profile menu (${user.displayName ?? user.email ?? "account"})`}
                     className={cn(
-                      "inline-flex size-10 items-center justify-center rounded-lg transition-colors duration-150",
+                      "inline-flex size-10 items-center justify-center rounded-[10px] transition-colors duration-150",
                       "hover:bg-[var(--surface-card-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40",
                       profileOpen && "bg-[var(--surface-card-2)]",
                     )}
@@ -340,7 +445,6 @@ export function Navbar() {
                     aria-label="Google profile"
                     className="animate-fade-up fixed inset-x-3 top-[calc(3.5rem+6px)] z-50 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+8px)] sm:max-h-none sm:w-80 sm:overflow-hidden"
                   >
-                    {/* Profile identity header */}
                     <div className="border-b border-[var(--surface-line)] p-4">
                       <div className="flex items-center gap-3">
                         <GoogleProfileAvatar
@@ -389,7 +493,6 @@ export function Navbar() {
                       ) : null}
                     </div>
 
-                    {/* Quick workspace links */}
                     <div className="grid grid-cols-2 gap-1 p-2">
                       {[
                         { label: "Google Drive", href: "/drive", icon: HardDrive },
@@ -418,7 +521,6 @@ export function Navbar() {
                       })}
                     </div>
 
-                    {/* Account actions */}
                     <div className="border-t border-[var(--surface-line)] p-2">
                       <Link
                         href="/pricing"
@@ -478,15 +580,20 @@ export function Navbar() {
                 ) : null}
               </div>
             ) : (
-              <Tooltip content="Sign in with Google (Cloud Sync & AI Credits)">
+              <Tooltip content="Sign in" side="bottom">
                 <Button
-                  variant="ghost"
+                  variant="secondary"
                   size="icon"
-                  loading={signingIn}
-                  onClick={() => void signIn()}
-                  aria-label="Sign in with Google"
+                  href="/login"
+                  aria-label="Sign in"
+                  aria-current={isActive("/login") ? "page" : undefined}
+                  className={cn(
+                    "border-[var(--surface-line-strong)] text-[var(--text-ink)] hover:border-brand-500/50 hover:bg-brand-500/10 hover:text-brand-500",
+                    isActive("/login") &&
+                      "border-brand-500/50 bg-brand-500/10 text-brand-500 hover:bg-brand-500/15",
+                  )}
                 >
-                  <LogIn className="size-4" aria-hidden="true" />
+                  <CircleUserRound className="size-[18px]" aria-hidden="true" />
                 </Button>
               </Tooltip>
             )}
@@ -495,7 +602,11 @@ export function Navbar() {
               variant="ghost"
               size="icon"
               className="lg:hidden"
-              onClick={() => setMobileOpen((value) => !value)}
+              onClick={() => {
+                setAppsOpen(false);
+                setProfileOpen(false);
+                setMobileOpen((value) => !value);
+              }}
               aria-expanded={mobileOpen}
               aria-controls="mobile-nav"
               aria-label={mobileOpen ? "Close menu" : "Open menu"}
@@ -508,201 +619,254 @@ export function Navbar() {
             </Button>
           </div>
         </nav>
+      </header>
 
-        {/* Mobile sheet */}
-        {mobileOpen ? (
+      {/* Mobile / tablet backdrop + slide-down navigation sheet (outside blurred header so fixed covers full viewport) */}
+      {mobileOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close navigation menu"
+            onClick={() => setMobileOpen(false)}
+            className="animate-fade-in fixed inset-x-0 bottom-0 top-14 z-40 bg-black/55 backdrop-blur-[2px] sm:top-16 lg:hidden"
+          />
+
           <div
             id="mobile-nav"
-            className="animate-fade-in max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-[var(--surface-line)] bg-[var(--surface-canvas)] lg:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile navigation"
+            className="animate-fade-in fixed inset-x-0 top-14 z-50 max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-[var(--surface-line)] bg-[var(--surface-canvas)] pb-[max(1.5rem,var(--safe-bottom))] shadow-2xl sm:top-16 sm:max-h-[calc(100dvh-4rem)] lg:hidden"
           >
-            <div className="px-4 py-4 sm:px-6">
-              <PWAInstallButton
-                variant="mobile-card"
-                onAfterAction={() => setMobileOpen(false)}
-                className="mb-4"
-              />
-              <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                Browse
-              </p>
-              <ul className="grid gap-0.5 sm:grid-cols-2">
-                {DESKTOP_LINKS.map((link) => {
-                  const active = isActive(link.href);
-                  return (
-                    <li key={link.href}>
-                      <Link
-                        href={link.href}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
-                          active
-                            ? "bg-brand-500/10 text-brand-500"
-                            : "text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
-                        )}
-                      >
-                        {link.label}
-                        {active ? (
-                          <span aria-hidden="true" className="size-1.5 rounded-full bg-brand-500" />
-                        ) : null}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
+              <div className="mx-auto max-w-2xl space-y-5 px-4 py-4 sm:px-6">
+                {/* Quick search bar */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    setSearchOpen(true);
+                  }}
+                  className="flex h-11 w-full items-center gap-2.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3.5 text-left text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--surface-line-strong)] hover:text-[var(--text-ink)]"
+                >
+                  <Search className="size-4 shrink-0" aria-hidden="true" />
+                  <span className="flex-1 truncate">Search {TOOL_COUNT} tools…</span>
+                </button>
 
-              <p className="px-1 pb-2 pt-5 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                Your tools
-              </p>
-              <ul className="grid gap-0.5 sm:grid-cols-2">
-                {[
-                  { label: "Google Drive", href: "/drive" },
-                  { label: "Gmail", href: "/gmail" },
-                  { label: "Google Calendar", href: "/calendar" },
-                  { label: "Plugin Hub", href: "/plugins" },
-                  { label: "Favourites", href: "/favorites" },
-                  { label: "Recently used", href: "/recent" },
-                  { label: "History", href: "/dashboard" },
-                  { label: "Pricing & credits", href: "/pricing" },
-                  { label: `All ${TOOL_COUNT} tools`, href: "/tools" },
-                ].map((link) => (
-                  <li key={link.href}>
-                    <Link
-                      href={link.href}
-                      className="block rounded-lg px-3 py-2.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
-                    >
-                      {link.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+                {/* Account / Sign in at top for effortless thumb access */}
+                <div>
+                  {authReady && user ? (
+                    <div className="space-y-3 rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-3.5">
+                      <div className="flex items-center gap-3">
+                        <GoogleProfileAvatar
+                          user={user}
+                          size="md"
+                          status={workspaceConnected ? "connected" : "paused"}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-[var(--text-ink)]">
+                            {user.displayName ?? "Google Account"}
+                          </p>
+                          <p className="truncate text-xs text-[var(--text-muted)]">
+                            {user.email ?? "Signed in with Google"}
+                          </p>
+                        </div>
+                      </div>
 
-              {/*
-                * A labelled control here as well as in the header.
-
-                * The header icon works at every width, but a 40px target with no
-                * visible label is a poor thing to ask someone to find on a phone,
-                * and it announces only an action rather than the current mode.
-                * This row is full width and names the state, which is what the
-                * header icon cannot do in the space available.
-
-                * `sm:hidden` because from 640px up the header icon sits beside it
-                * and the row would only repeat it.
-                */}
-              <div className="mt-5 border-t border-[var(--surface-line)] pt-4">
-                <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                  Google Profile
-                </p>
-                {authReady && user ? (
-                  <div className="space-y-2 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-3">
-                    <div className="flex items-center gap-3">
-                      <GoogleProfileAvatar
-                        user={user}
-                        size="md"
-                        status={workspaceConnected ? "connected" : "paused"}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-[var(--text-ink)]">
-                          {user.displayName ?? "Google Account"}
+                      {needsWorkspaceReconnect ? (
+                        <button
+                          type="button"
+                          disabled={signingIn}
+                          onClick={() => {
+                            setMobileOpen(false);
+                            void signIn({ withWorkspace: true });
+                          }}
+                          className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-3 text-xs font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-60"
+                        >
+                          <RefreshCw
+                            className={cn("size-3.5", signingIn && "animate-spin")}
+                            aria-hidden="true"
+                          />
+                          {signingIn ? "Syncing…" : "Sync Drive, Gmail & Calendar"}
+                        </button>
+                      ) : (
+                        <p className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                          <CheckCircle2
+                            className="size-3.5 shrink-0 text-emerald-500"
+                            aria-hidden="true"
+                          />
+                          Drive, Gmail, Calendar &amp; sync active
                         </p>
-                        <p className="truncate text-xs text-[var(--text-muted)]">
-                          {user.email ?? "Signed in with Google"}
-                        </p>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={signingIn}
+                          onClick={() => {
+                            setMobileOpen(false);
+                            void signIn({ forceAccountPicker: true });
+                          }}
+                          className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 text-xs font-medium text-[var(--text-ink)] transition-colors hover:border-[var(--surface-line-strong)] disabled:opacity-50"
+                        >
+                          <UserRoundCheck className="size-3.5 shrink-0" aria-hidden="true" />
+                          Switch account
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileOpen(false);
+                            void logOut();
+                          }}
+                          className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-brand-500/30 bg-brand-500/10 px-3 text-xs font-medium text-brand-500 transition-colors hover:bg-brand-500/15"
+                        >
+                          <LogOut className="size-3.5 shrink-0" aria-hidden="true" />
+                          Sign out
+                        </button>
                       </div>
                     </div>
-
-                    {needsWorkspaceReconnect ? (
-                      <button
-                        type="button"
-                        disabled={signingIn}
-                        onClick={() => {
-                          setMobileOpen(false);
-                          void signIn({ withWorkspace: true });
-                        }}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-60"
-                      >
-                        <RefreshCw
-                          className={cn("size-3.5", signingIn && "animate-spin")}
+                  ) : (
+                    <Link
+                      href="/login"
+                      onClick={() => setMobileOpen(false)}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 text-left transition-colors",
+                        isActive("/login")
+                          ? "border-brand-500/40 bg-brand-500/10"
+                          : "border-[var(--surface-line)] bg-[var(--surface-card)] hover:border-[var(--surface-line-strong)] hover:bg-[var(--surface-card-2)]",
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-3">
+                        <span
                           aria-hidden="true"
-                        />
-                        {signingIn ? "Syncing…" : "Sync Drive, Gmail & Calendar"}
-                      </button>
-                    ) : (
-                      <p className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                        <CheckCircle2 className="size-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
-                        Drive, Gmail, Calendar & Sync active
-                      </p>
-                    )}
-
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={signingIn}
-                        onClick={() => {
-                          setMobileOpen(false);
-                          void signIn({ forceAccountPicker: true });
-                        }}
-                        className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2 text-xs font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-canvas)] disabled:opacity-50"
-                      >
-                        <UserRoundCheck className="size-3.5" aria-hidden="true" />
-                        Switch account
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileOpen(false);
-                          void logOut();
-                        }}
-                        className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-brand-500/30 bg-brand-500/10 px-3 py-2 text-xs font-medium text-brand-500 transition-colors hover:bg-brand-500/15"
-                      >
-                        <LogOut className="size-3.5" aria-hidden="true" />
-                        Sign out
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={signingIn}
-                    onClick={() => {
-                      setMobileOpen(false);
-                      void signIn();
-                    }}
-                    className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-3 text-left text-sm transition-colors hover:bg-[var(--surface-card-2)] disabled:opacity-60"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium text-[var(--text-ink)]">
-                        Sign in with Google
+                          className={cn(
+                            "grid size-10 shrink-0 place-items-center rounded-xl border",
+                            isActive("/login")
+                              ? "border-brand-500/40 bg-brand-500/15 text-brand-500"
+                              : "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)] text-[var(--text-ink)]",
+                          )}
+                        >
+                          <CircleUserRound className="size-5" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold text-[var(--text-ink)]">
+                            Sign in with Google
+                          </span>
+                          <span className="block truncate text-xs text-[var(--text-muted)]">
+                            Sync favourites, AI credits &amp; settings
+                          </span>
+                        </span>
                       </span>
-                      <span className="block truncate text-xs text-[var(--text-muted)]">
-                        Sync favourites, AI credits &amp; settings across devices
-                      </span>
-                    </span>
-                    <LogIn className="size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
+                    </Link>
+                  )}
+                </div>
 
-              <div className="mt-5 border-t border-[var(--surface-line)] pt-4">
-                <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                  Preferences
-                </p>
-                <div className="flex flex-col gap-2">
+                {/* Categories */}
+                <div>
+                  <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                    Browse tools
+                  </p>
+                  <ul className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    <li>
+                      <Link
+                        href="/"
+                        aria-current={isActive("/") ? "page" : undefined}
+                        className={cn(
+                          "flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-sm font-medium transition-colors",
+                          isActive("/")
+                            ? "border-brand-500/35 bg-brand-500/10 text-brand-500"
+                            : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
+                        )}
+                      >
+                        <Home className="size-4 shrink-0 opacity-75" aria-hidden="true" />
+                        <span className="truncate">Home</span>
+                      </Link>
+                    </li>
+                    <li>
+                      <Link
+                        href="/tools"
+                        aria-current={pathname === "/tools" ? "page" : undefined}
+                        className={cn(
+                          "flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-sm font-medium transition-colors",
+                          pathname === "/tools"
+                            ? "border-brand-500/35 bg-brand-500/10 text-brand-500"
+                            : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
+                        )}
+                      >
+                        <Wrench className="size-4 shrink-0 opacity-75" aria-hidden="true" />
+                        <span className="truncate">All ({TOOL_COUNT})</span>
+                      </Link>
+                    </li>
+                    {CATEGORIES.map((category) => {
+                      const Icon = CATEGORY_ICONS[category.slug];
+                      const active = isActive(category.route);
+                      return (
+                        <li key={category.slug}>
+                          <Link
+                            href={category.route}
+                            aria-current={active ? "page" : undefined}
+                            className={cn(
+                              "flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-sm font-medium transition-colors",
+                              active
+                                ? "border-brand-500/35 bg-brand-500/10 text-brand-500"
+                                : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
+                            )}
+                          >
+                            <Icon className="size-4 shrink-0 opacity-75" aria-hidden="true" />
+                            <span className="truncate">{category.navLabel}</span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+
+                {/* Workspace & Library */}
+                <div>
+                  <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                    Workspace &amp; library
+                  </p>
+                  <ul className="grid grid-cols-2 gap-1">
+                    {[
+                      ...WORKSPACE_ITEMS.map(({ label, href, icon }) => ({ label, href, icon })),
+                      ...LIBRARY_ITEMS,
+                    ].map((item) => {
+                      const Icon = item.icon;
+                      const active = isActive(item.href);
+                      return (
+                        <li key={item.href}>
+                          <Link
+                            href={item.href}
+                            aria-current={active ? "page" : undefined}
+                            className={cn(
+                              "flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors",
+                              active
+                                ? "bg-brand-500/10 font-medium text-brand-500"
+                                : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+                            )}
+                          >
+                            <Icon className="size-4 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{item.label}</span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+
+                {/* Preferences row */}
+                <div className="grid grid-cols-2 gap-2 border-t border-[var(--surface-line)] pt-4">
                   <Link
                     href="/settings"
                     onClick={() => setMobileOpen(false)}
                     className={cn(
-                      "flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left text-sm transition-colors",
+                      "flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-sm font-medium transition-colors",
                       isActive("/settings")
                         ? "border-brand-500/40 bg-brand-500/10 text-brand-500"
                         : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
                     )}
                   >
-                    <span className="min-w-0">
-                      <span className="block font-medium">Settings</span>
-                      <span className="block text-xs text-[var(--text-muted)]">
-                        Theme, AI defaults, sync &amp; storage
-                      </span>
-                    </span>
-                    <Settings className="size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                    <Settings className="size-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                    <span className="truncate">Settings</span>
                   </Link>
                   <button
                     type="button"
@@ -710,25 +874,30 @@ export function Navbar() {
                     aria-label={
                       mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
                     }
-                    className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-3 text-left text-sm transition-colors hover:bg-[var(--surface-card-2)] sm:hidden"
+                    className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-2 text-left text-sm font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)]"
                   >
-                    <span className="min-w-0">
-                      <span className="block text-[var(--text-ink)]">
-                        {mounted && theme === "dark" ? "Dark mode" : "Light mode"}
-                      </span>
-                      <span className="block text-xs text-[var(--text-muted)]">
-                        Tap to switch to {mounted && theme === "dark" ? "light" : "dark"}
-                      </span>
+                    <Sun
+                      className="dark-only theme-icon-swap size-4 shrink-0 text-[var(--text-muted)]"
+                      aria-hidden="true"
+                    />
+                    <Moon
+                      className="light-only theme-icon-swap size-4 shrink-0 text-[var(--text-muted)]"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">
+                      {mounted && theme === "dark" ? "Dark mode" : "Light mode"}
                     </span>
-                    <Sun className="dark-only theme-icon-swap size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-                    <Moon className="light-only theme-icon-swap size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                   </button>
                 </div>
+
+                <PWAInstallButton
+                  variant="mobile-card"
+                  onAfterAction={() => setMobileOpen(false)}
+                />
               </div>
             </div>
-          </div>
+          </>
         ) : null}
-      </header>
 
       <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
     </>
@@ -739,25 +908,6 @@ export function Navbar() {
 /*  Live header clock                                                          */
 /* -------------------------------------------------------------------------- */
 
-/**
- * The visitor's real local time, date and year, ticking once a second.
- *
- * Why it exists: it is the one piece of ambient information the header has no
- * home for, and it is genuinely useful on a tools site — "what day is it"
- * decides whether to look at New Tools, and the clock is a fast sanity check
- * that the page is live.
- *
- * Hydration: a clock is the classic way to ship a React mismatch, because the
- * server has one "now" and the browser has another. So nothing clock-dependent
- * renders on the server — the state starts at 0, and the first real value is
- * written from a `setTimeout(0)` after mount. Until then the element renders a
- * fixed-width placeholder so the header does not visibly jump when it fills in.
- * This is the same pattern `TimestampConverterWorkspace` uses.
- *
- * Timezone: intentionally the visitor's own zone, read via `Intl` rather than
- * UTC or a fixed offset. A clock that shows the wrong local time is worse than
- * no clock.
- */
 function HeaderClock() {
   const [now, setNow] = React.useState(0);
 
@@ -770,7 +920,6 @@ function HeaderClock() {
     };
   }, []);
 
-  // Stable pieces are built once; only the second changes each tick.
   const time = React.useMemo(
     () =>
       now === 0
@@ -800,7 +949,6 @@ function HeaderClock() {
   const zone = React.useMemo(() => {
     if (now === 0) return "";
     try {
-      // `short` keeps it to something like "GMT+5:30" — a label, not a sentence.
       const part = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
         .formatToParts(now)
         .find((piece) => piece.type === "timeZoneName");
@@ -814,8 +962,7 @@ function HeaderClock() {
 
   return (
     <div
-      className="hidden items-center gap-2 rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-2.5 py-1 text-[12px] leading-none text-[var(--text-muted)] lg:flex"
-      // Announced politely so a screen reader reads it without interrupting.
+      className="hidden items-center gap-2 rounded-[10px] border border-[var(--surface-line)] bg-[var(--surface-card-2)]/60 px-2.5 py-1.5 text-[12px] leading-none text-[var(--text-muted)] xl:flex"
       role="timer"
       aria-live="off"
     >
@@ -823,17 +970,7 @@ function HeaderClock() {
       <span className="font-mono tabular-nums text-[var(--text-ink)]">
         {ready ? time : "--:--:--"}
       </span>
-      {/*
-       * The date and year are the wide part, and they are the first thing that
-       * should go when the row is tight.
-       *
-       * The navbar row is at its most crowded between `lg` (1024px) and `xl`
-       * (1280px): that is exactly where the desktop nav links and all three
-       * icon buttons are visible at once, and adding a full date there pushes
-       * the row past the viewport. So `lg` shows the clock alone and `xl` adds
-       * the rest. The separator is hidden with it so no dangling pipe is left.
-       */}
-      <span className="hidden items-center gap-2 xl:flex">
+      <span className="hidden items-center gap-2 2xl:flex">
         <span aria-hidden="true" className="text-[var(--surface-line-strong)]">
           |
         </span>

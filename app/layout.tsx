@@ -21,8 +21,6 @@ const inter = Inter({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-inter",
-  // Only the weights we actually use, to keep the font payload small.
-  weight: ["400", "500", "600", "700"],
   preload: true,
 });
 

@@ -941,4 +941,65 @@ export const AI_TOOLS: readonly Tool[] = [
     ],
     related: ["video-to-gif", "ai-image-generator", "ai-video-upscaler"],
   },
+  {
+    id: "ai-video-generator",
+    name: "AI Video Generator",
+    slug: "ai-video-generator",
+    category: "ai",
+    description:
+      "Generate short AI video clips with optional synced audio from a text prompt using LTX 2.5 Fast, Wan 2.2 Fast, P-Video, or HeyGen Video 1 via Pollinations.",
+    intro:
+      "Describe a scene, pick a model and aspect ratio, and generate a downloadable MP4 clip through your server-side Pollinations API key.",
+    icon: "Video",
+    keywords: [
+      "ai video generator",
+      "text to video",
+      "ltx 2.5",
+      "wan 2.2",
+      "pollinations video",
+      "video maker",
+    ],
+    route: "/tools/ai/ai-video-generator",
+    processing: "ai",
+    status: "setup-required",
+    popular: true,
+    addedOn: "2026-12-22",
+    actionLabel: "Generate video",
+    setupNote: `Requires a Pollinations API key on the server. Add to your environment and restart:
+
+  POLLINATIONS_API_KEY=sk_…
+  POLLINATIONS_VIDEO_MODEL=lightricks/ltx-2.5-fast   # optional default
+
+Then set this tool's status to "stable" in lib/tools/definitions/ai.ts.`,
+    features: [
+      "LTX 2.5 Fast & Pro with synced video + audio generation",
+      "Low-cost Wan 2.2 Fast, P-Video, and HeyGen Video 1 options",
+      "16:9 landscape, 9:16 vertical (Reels/Shorts), and 1:1 square framing",
+      "Duration control (2–8 seconds) with live Pollen cost estimate",
+      "Server-side key handling — your API key never leaves the backend",
+    ],
+    howItWorks: [
+      "Write a concise visual prompt describing the scene, motion, and lighting.",
+      "Choose a model (LTX 2.5 Fast default), duration (2–8 s), and aspect ratio.",
+      "Our server requests the clip from Pollinations using POLLINATIONS_API_KEY and streams the MP4 straight back for preview and download.",
+    ],
+    faq: [
+      {
+        question: "Does LTX 2.5 generate audio too?",
+        answer:
+          "Yes. LTX 2.5 Fast, LTX 2.5 Pro, and HeyGen Video 1 generate synchronized audio alongside video. Wan 2.2 Fast and P-Video output video only.",
+      },
+      {
+        question: "Is my Pollinations API key exposed to visitors?",
+        answer:
+          "No. Requests run strictly through /api/ai/video on the server so the key stays private in your environment variables.",
+      },
+      {
+        question: "Is this completely free?",
+        answer:
+          "Pollinations includes a free starter Pollen allowance (e.g. ~8 seconds of LTX 2.5 Fast or ~25 seconds of Wan 2.2 Fast per 0.25 Pollen). For unlimited local clips without an API key, use AI Image to Video instead.",
+      },
+    ],
+    related: ["ai-image-to-video", "ai-image-generator", "ai-video-upscaler"],
+  },
 ];

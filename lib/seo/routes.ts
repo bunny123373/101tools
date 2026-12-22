@@ -36,6 +36,7 @@ export const NOINDEX_ROUTES: readonly { path: string; why: string }[] = [
   { path: "/admin/tools", why: "operational area, gated by a session cookie" },
   { path: "/dashboard", why: "per-user history; empty and identical for crawlers" },
   { path: "/favorites", why: "per-user, stored in localStorage" },
+  { path: "/login", why: "authentication entry page; no standalone search value" },
   { path: "/recent", why: "per-user, stored in localStorage" },
   { path: "/offline", why: "PWA fallback shell, served only when the app is unreachable" },
 ] as const;
