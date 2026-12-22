@@ -3,7 +3,7 @@
 import * as React from "react";
 import type { User } from "firebase/auth";
 import QRCode from "qrcode";
-import { Check, Copy, ExternalLink, QrCode, ShieldCheck, X } from "lucide-react";
+import { Check, Copy, Download, ExternalLink, QrCode, ShieldCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   CREDIT_PACK_MAP,
@@ -53,7 +53,6 @@ export function DirectUpiDialog({
   const [qrError, setQrError] = React.useState<string | null>(null);
   const [qrMode, setQrMode] = React.useState<"admin" | "auto">("admin");
   const [copiedVpa, setCopiedVpa] = React.useState(false);
-  const [txRef, setTxRef] = React.useState("");
   const [utr, setUtr] = React.useState("");
   const [payerNote, setPayerNote] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
@@ -91,29 +90,26 @@ export function DirectUpiDialog({
   }, [selection]);
 
   const upiUri = React.useMemo(() => {
-    if (!open || !selection || !amountMinor || !txRef || !config.vpa || !hasVpa) return "";
+    if (!open || !selection || !amountMinor || !config.vpa || !hasVpa) return "";
     try {
       return buildUpiPaymentUri({
         vpa: config.vpa,
         payeeName: config.payeeName,
         amountMinor,
-        transactionNote: `Balu Tools - ${itemLabel}`,
-        transactionRef: txRef,
       });
     } catch {
       return "";
     }
-  }, [open, selection, amountMinor, txRef, config.vpa, config.payeeName, hasVpa, itemLabel]);
+  }, [open, selection, amountMinor, config.vpa, config.payeeName, hasVpa]);
 
   React.useEffect(() => {
     if (!open) return;
-    setTxRef(`bt${user.uid.slice(0, 6)}${Date.now().toString(36)}`);
     setQrMode(hasAdminQr ? "admin" : "auto");
     setUtr("");
     setPayerNote("");
     setFormError(null);
     setCopiedVpa(false);
-  }, [open, selection, user.uid, hasAdminQr]);
+  }, [open, selection, hasAdminQr]);
 
   React.useEffect(() => {
     if (!open || !upiUri) {
@@ -149,6 +145,19 @@ export function DirectUpiDialog({
   }, [open, submitting, onClose]);
 
   if (!open || !selection) return null;
+
+  const activeQrImage =
+    activeQrMode === "admin" && config.qrImageDataUrl ? config.qrImageDataUrl : qrDataUrl;
+
+  const downloadQr = () => {
+    if (!activeQrImage) return;
+    const link = document.createElement("a");
+    link.href = activeQrImage;
+    link.download = `upi-qr-${Math.round(amountMinor / 100)}inr.png`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
 
   const copyVpa = async () => {
     if (!config.vpa) return;
@@ -335,14 +344,31 @@ export function DirectUpiDialog({
               </p>
             )}
 
-            {upiUri ? (
-              <a
-                href={upiUri}
-                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-600"
+            {activeQrImage ? (
+              <button
+                type="button"
+                onClick={downloadQr}
+                className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 text-xs font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)]"
               >
-                Open UPI App (GPay / PhonePe / Paytm)
-                <ExternalLink className="size-3.5" aria-hidden="true" />
-              </a>
+                <Download className="size-3.5" aria-hidden="true" />
+                Save QR (upload inside UPI app)
+              </button>
+            ) : null}
+
+            {upiUri ? (
+              <div className="space-y-1.5">
+                <a
+                  href={upiUri}
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-600"
+                >
+                  Open UPI App (GPay / PhonePe / Paytm)
+                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                </a>
+                <p className="text-[11px] leading-snug text-[var(--text-muted)]">
+                  If PhonePe or GPay declines the app link for security reasons, copy the UPI ID
+                  above or tap <strong>Save QR</strong> and scan it from your UPI app&apos;s gallery.
+                </p>
+              </div>
             ) : null}
 
             {config.instructions ? (

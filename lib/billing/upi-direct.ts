@@ -83,35 +83,53 @@ export function isValidUtr(utr: string): boolean {
 }
 
 /**
- * Builds a standard NPCI `upi://pay` URI accepted by Google Pay, PhonePe,
- * Paytm, BHIM, Amazon Pay, and Indian bank UPI apps.
+ * Builds an NPCI-compatible `upi://pay` URI for personal and merchant VPAs.
+ *
+ * Intentionally omits unsigned merchant parameters (`tr`, `mc`, `sign`) and
+ * keeps `@` literal with `%20` spaces (not `+`), which avoids security declines
+ * triggered by PhonePe and Google Pay on browser-launched UPI links.
  */
 export function buildUpiPaymentUri(params: {
   vpa: string;
   payeeName: string;
-  amountMinor: number;
-  transactionNote: string;
-  transactionRef?: string;
+  amountMinor?: number;
+  transactionNote?: string;
 }): string {
   const cleanVpa = params.vpa.trim();
   if (!isValidUpiVpa(cleanVpa)) {
     throw new Error("Invalid UPI ID format.");
   }
-  const cleanName = params.payeeName.trim().slice(0, UPI_PAYEE_NAME_MAX) || "Balu Tools";
-  const amountMajor = (Math.max(100, Math.round(params.amountMinor)) / 100).toFixed(2);
-  const cleanNote = params.transactionNote.trim().slice(0, 60) || "Balu Tools payment";
+  const cleanName =
+    params.payeeName
+      .replace(/[^a-zA-Z0-9 ]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, UPI_PAYEE_NAME_MAX) || "Payee";
 
-  const query = new URLSearchParams({
-    pa: cleanVpa,
-    pn: cleanName,
-    am: amountMajor,
-    cu: "INR",
-    tn: cleanNote,
-  });
-  if (params.transactionRef) {
-    query.set("tr", params.transactionRef.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 35));
+  const parts: string[] = [
+    `pa=${cleanVpa}`,
+    `pn=${encodeURIComponent(cleanName)}`,
+  ];
+
+  if (typeof params.amountMinor === "number" && Number.isFinite(params.amountMinor) && params.amountMinor > 0) {
+    const amountMajor = (Math.max(100, Math.round(params.amountMinor)) / 100).toFixed(2);
+    parts.push(`am=${amountMajor}`);
   }
-  return `upi://pay?${query.toString()}`;
+
+  parts.push("cu=INR");
+
+  if (params.transactionNote) {
+    const cleanNote = params.transactionNote
+      .replace(/[^a-zA-Z0-9 ]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 40);
+    if (cleanNote) {
+      parts.push(`tn=${encodeURIComponent(cleanNote)}`);
+    }
+  }
+
+  return `upi://pay?${parts.join("&")}`;
 }
 
 export function formatUpiItemLabel(item: {
