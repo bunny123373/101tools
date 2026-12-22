@@ -8,6 +8,7 @@ export interface UsageRecord {
   monthKey: string;
   dailyOps: number;
   aiMonthly: number;
+  tokensMonthly?: number;
 }
 
 const usageStore = new Map<string, UsageRecord>();
@@ -51,6 +52,7 @@ function getOrResetRecord(key: string, now = new Date()): UsageRecord {
   if (existing.monthKey !== monthKey) {
     existing.monthKey = monthKey;
     existing.aiMonthly = 0;
+    existing.tokensMonthly = 0;
   }
   return existing;
 }
@@ -64,6 +66,7 @@ export function syncUsageRecord(key: string, record: UsageRecord): void {
     monthKey,
     dailyOps: record.dayKey === dayKey ? Math.max(0, Math.floor(record.dailyOps)) : 0,
     aiMonthly: record.monthKey === monthKey ? Math.max(0, Math.floor(record.aiMonthly)) : 0,
+    tokensMonthly: record.monthKey === monthKey ? Math.max(0, Math.floor(record.tokensMonthly ?? 0)) : 0,
   };
   if (!usageStore.has(key) && usageStore.size >= MAX_KEYS) {
     const oldestKey = usageStore.keys().next().value;
@@ -92,9 +95,13 @@ export function getUsageSnapshot(key: string, plan: PlanId): BillingUsageSnapsho
   return buildUsageSnapshot(record, plan, now);
 }
 
-export function recordAiUsage(key: string): void {
+export function recordAiUsage(key: string, tokensUsed = 0): void {
   const record = getOrResetRecord(key);
   record.aiMonthly += 1;
+  const safeTokens = Number.isFinite(tokensUsed) && tokensUsed > 0 ? Math.min(100_000, Math.floor(tokensUsed)) : 0;
+  if (safeTokens > 0) {
+    record.tokensMonthly = (record.tokensMonthly ?? 0) + safeTokens;
+  }
 }
 
 export function recordHeavyOpUsage(key: string): void {

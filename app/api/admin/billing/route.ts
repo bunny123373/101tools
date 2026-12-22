@@ -61,7 +61,8 @@ export async function GET(request: Request) {
         ok: false,
         error: {
           code: "not_configured",
-          message: "Admin access is not configured. Set ADMIN_SECRET or AUTH_SECRET and restart.",
+          message:
+            "Admin access is not configured. Set ADMIN_PASSWORD (or ADMIN_SECRET / AUTH_SECRET) and restart.",
         },
       },
       { status: 503, headers: NO_STORE },

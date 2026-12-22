@@ -55,27 +55,27 @@ export default async function CategoryPage({
   const rest = tools.filter((tool) => !tool.popular);
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
+    <div className="mx-auto max-w-[1400px] px-4 py-7 sm:px-6 sm:py-12 lg:px-8">
       <JsonLd data={categoryJsonLd(slug)} />
       <JsonLd data={breadcrumbJsonLdFor(slug)} />
 
       <Breadcrumb
-        className="mb-6"
+        className="mb-5 sm:mb-6"
         items={[{ label: "Home", href: "/" }, { label: "All Tools", href: "/tools" }, { label: category.name }]}
       />
 
-      <header className="motion-fade-up mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
+      <header className="motion-fade-up mb-7 flex items-start gap-3.5 sm:mb-8 sm:gap-5">
         <span
           aria-hidden="true"
-          className="grid size-12 shrink-0 place-items-center rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] text-brand-500"
+          className="grid size-10 shrink-0 place-items-center rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] text-brand-500 sm:size-12"
         >
           <ToolIcon name={category.icon} size={22} />
         </span>
-        <div className="max-w-3xl">
-          <h1 className="text-2xl font-semibold tracking-[-0.02em] text-[var(--text-ink)] sm:text-3xl">
+        <div className="min-w-0 max-w-3xl">
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-ink)] sm:text-3xl">
             {category.name}
           </h1>
-          <p className="mt-3 text-[15px] leading-relaxed text-[var(--text-muted)]">
+          <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--text-muted)] sm:mt-3 sm:text-[15px]">
             {category.blurb}
           </p>
         </div>
@@ -83,10 +83,10 @@ export default async function CategoryPage({
 
       {popular.length > 0 ? (
         <section className="mb-10">
-          <h2 className="mb-4 text-sm font-medium text-[var(--text-muted)]">
+          <h2 className="mb-3.5 text-sm font-medium text-[var(--text-muted)] sm:mb-4">
             Popular in {category.navLabel}
           </h2>
-          <div className="stagger-grid grid-auto-fill-tools grid gap-3">
+          <div className="stagger-grid grid-auto-fill-tools grid gap-2.5 sm:gap-3">
             {popular.map((tool) => (
               <ToolCard key={tool.id} tool={tool} status={statusMap[tool.id]} />
             ))}

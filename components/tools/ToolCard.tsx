@@ -39,11 +39,16 @@ export function ToolCard({ tool, status, className, variant = "grid" }: ToolCard
           row ? "card-hover-row" : "card-hover",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500",
           row
-            ? "flex-row items-center gap-4 p-3.5"
-            : "flex-col p-4",
+            ? "flex-row items-center gap-3 p-3 sm:gap-4 sm:p-3.5"
+            : "flex-col p-3 sm:p-4",
         )}
       >
-        <div className={cn("flex items-start", row ? "min-w-0 flex-1 gap-3" : "gap-3")}>
+        <div
+          className={cn(
+            "flex",
+            row ? "min-w-0 flex-1 items-center gap-3" : "flex-col items-start gap-2.5 sm:flex-row sm:gap-3",
+          )}
+        >
           <span
             aria-hidden="true"
             className={cn(
@@ -51,26 +56,26 @@ export function ToolCard({ tool, status, className, variant = "grid" }: ToolCard
               "text-[var(--text-muted)] transition-[transform,border-color,background-color,color] duration-200 ease-[var(--ease-out-soft)]",
               "group-hover:scale-[1.04] group-hover:border-brand-500/40 group-hover:bg-brand-500/10 group-hover:text-brand-500",
               "motion-reduce:group-hover:scale-100",
-              variant === "dense" ? "size-8" : row ? "size-9" : "size-10",
+              variant === "dense" ? "size-8" : row ? "size-9" : "size-9 sm:size-10",
             )}
           >
             <ToolIcon name={tool.icon} size={variant === "dense" ? 16 : 18} />
           </span>
 
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 w-full flex-1">
             <h3
               className={cn(
-                "font-semibold tracking-[-0.01em] text-[var(--text-ink)] transition-colors duration-150",
-                !row && "pr-9 sm:pr-0",
-                variant === "dense" ? "text-[13px]" : "text-sm",
+                "font-semibold leading-snug tracking-[-0.01em] text-[var(--text-ink)] transition-colors duration-150",
+                !row && "line-clamp-2 sm:line-clamp-none",
+                variant === "dense" ? "text-[13px]" : "text-[13px] sm:text-sm",
               )}
             >
               {tool.name}
             </h3>
             <p
               className={cn(
-                "mt-1 text-[12px] leading-relaxed text-[var(--text-muted)]",
-                row ? "line-clamp-1" : "line-clamp-2",
+                "mt-1 leading-relaxed text-[var(--text-muted)]",
+                row ? "line-clamp-1 text-[12px]" : "line-clamp-2 text-[11px] sm:text-[12px]",
               )}
             >
               {tool.description}
@@ -88,23 +93,28 @@ export function ToolCard({ tool, status, className, variant = "grid" }: ToolCard
         </div>
 
         {row ? null : (
-          <>
-            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <div className="mt-auto flex flex-col gap-2 pt-3">
+            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
               <Badge tone="outline">{category.navLabel}</Badge>
               {effectiveStatus === "beta" ? <Badge tone="warning">Beta</Badge> : null}
               {effectiveStatus === "setup-required" ? <Badge tone="warning">Setup</Badge> : null}
               {isLive ? <Badge tone="success">Live</Badge> : null}
-              {tool.processing === "local" ? <Badge tone="success">Local</Badge> : null}
+              {tool.processing === "local" ? (
+                <Badge tone="success" className="hidden sm:inline-flex">
+                  Local
+                </Badge>
+              ) : null}
             </div>
 
-            <span className="mt-3 inline-flex items-center gap-1 text-[12px] font-medium text-brand-500">
-              Open Tool
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-500 sm:text-[12px]">
+              <span className="sm:hidden">Open</span>
+              <span className="hidden sm:inline">Open Tool</span>
               <ArrowRight
                 aria-hidden="true"
                 className="size-3.5 transition-transform duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-1 motion-reduce:translate-x-0"
               />
             </span>
-          </>
+          </div>
         )}
 
         {row ? (
@@ -121,7 +131,7 @@ export function ToolCard({ tool, status, className, variant = "grid" }: ToolCard
       {/* Sits above the card link so it stays independently clickable. */}
       <div
         className={cn(
-          "absolute right-2 top-2 transition-[opacity,transform] duration-200 ease-[var(--ease-out-soft)]",
+          "absolute right-1.5 top-1.5 transition-[opacity,transform] duration-200 ease-[var(--ease-out-soft)] sm:right-2 sm:top-2",
           "opacity-0 scale-95 focus-within:opacity-100 focus-within:scale-100 group-hover:opacity-100 group-hover:scale-100 max-sm:opacity-100 max-sm:scale-100",
         )}
       >
@@ -148,27 +158,27 @@ export function CategoryCard({ categorySlug, toolCount, className }: CategoryCar
     <Link
       href={category.route}
       className={cn(
-        "group flex flex-col rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]",
-        "ring-hairline card-hover p-5 hover:border-brand-500/40",
+        "group flex h-full flex-col rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]",
+        "ring-hairline card-hover p-4 hover:border-brand-500/40 sm:p-5",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500",
         className,
       )}
     >
       <span
         aria-hidden="true"
-        className="grid size-11 place-items-center rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] text-[var(--text-muted)] transition-[transform,border-color,background-color,color] duration-200 ease-[var(--ease-out-soft)] group-hover:scale-[1.05] group-hover:border-brand-500/40 group-hover:bg-brand-500/10 group-hover:text-brand-500 motion-reduce:group-hover:scale-100"
+        className="grid size-9 place-items-center rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] text-[var(--text-muted)] transition-[transform,border-color,background-color,color] duration-200 ease-[var(--ease-out-soft)] group-hover:scale-[1.05] group-hover:border-brand-500/40 group-hover:bg-brand-500/10 group-hover:text-brand-500 motion-reduce:group-hover:scale-100 sm:size-11 sm:rounded-xl"
       >
         <ToolIcon name={category.icon} size={20} />
       </span>
 
-      <h3 className="mt-4 text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-ink)]">
+      <h3 className="mt-3 text-[14px] font-semibold leading-snug tracking-[-0.01em] text-[var(--text-ink)] sm:mt-4 sm:text-[15px]">
         {category.name}
       </h3>
-      <p className="mt-1.5 flex-1 text-[13px] leading-relaxed text-[var(--text-muted)]">
+      <p className="mt-1 line-clamp-2 flex-1 text-[12px] leading-relaxed text-[var(--text-muted)] sm:mt-1.5 sm:line-clamp-none sm:text-[13px]">
         {category.tagline}
       </p>
 
-      <span className="mt-4 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors duration-200 group-hover:text-brand-500">
+      <span className="mt-3 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors duration-200 group-hover:text-brand-500 sm:mt-4">
         {toolCount} {toolCount === 1 ? "tool" : "tools"}
         <ArrowRight
           aria-hidden="true"

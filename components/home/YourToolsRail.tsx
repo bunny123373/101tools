@@ -84,7 +84,7 @@ export function YourToolsRail() {
               <History className="size-3.5" aria-hidden="true" />
               Recently used
             </h3>
-            <div className="stagger-grid grid-auto-fill-tools grid gap-3">
+            <div className="stagger-grid grid-auto-fill-tools grid gap-2.5 sm:gap-3">
               {recent.slice(0, 4).map((entry) => {
                 const tool = getTool(entry.toolId);
                 return tool ? (
@@ -106,7 +106,7 @@ export function YourToolsRail() {
               <Heart className="size-3.5" aria-hidden="true" />
               Favourites ({favoriteCount})
             </h3>
-            <div className="stagger-grid grid-auto-fill-tools grid gap-3">
+            <div className="stagger-grid grid-auto-fill-tools grid gap-2.5 sm:gap-3">
               {favoriteIds.slice(0, 4).map((id) => {
                 const tool = getTool(id);
                 return tool ? (
@@ -171,7 +171,7 @@ export function TrendingRail() {
       title="Trending for you"
       description="Ranked from the tools you have actually used on this device."
     >
-      <div className="stagger-grid grid-auto-fill-tools grid gap-3">
+      <div className="stagger-grid grid-auto-fill-tools grid gap-2.5 sm:gap-3">
         {tools.map((tool) => (
           <ToolCard
             key={tool.id}

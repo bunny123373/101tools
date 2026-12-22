@@ -97,14 +97,28 @@ export async function POST(request: Request): Promise<Response> {
         });
 
     const decoder = new TextDecoder();
+    let sawDelta = false;
+    let committedStream = false;
     const meteredStream = stream.pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, controller) {
           const text = decoder.decode(chunk, { stream: true });
-          if (/"type"\s*:\s*"(?:delta|done)"/.test(text)) {
-            void quota.commit();
+          if (/"type"\s*:\s*"delta"/.test(text)) {
+            sawDelta = true;
+          }
+          if (!committedStream && /"type"\s*:\s*"done"/.test(text)) {
+            committedStream = true;
+            const match = text.match(/"totalTokens"\s*:\s*(\d+)/);
+            const totalTokens = match ? Number.parseInt(match[1] ?? "0", 10) : 0;
+            void quota.commit(Number.isFinite(totalTokens) ? totalTokens : 0);
           }
           controller.enqueue(chunk);
+        },
+        flush() {
+          if (!committedStream && sawDelta) {
+            committedStream = true;
+            void quota.commit();
+          }
         },
       }),
     );

@@ -472,7 +472,9 @@ export function PricingView({ initialConfigured }: PricingViewProps) {
             Compare plans side by side
           </h2>
           <p className="text-sm text-[var(--text-muted)]">
-            Every browser-local tool stays free with zero watermarks on every plan.
+            Every browser-local tool stays free with zero watermarks. Free accounts see quiet,
+            non-intrusive ads or a dismissible support note below tool workspaces — active Pro and
+            Business subscribers never see ads anywhere.
           </p>
         </div>
 

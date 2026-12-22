@@ -58,7 +58,7 @@ export async function POST(request: Request): Promise<Response> {
         systemInstruction: systemPrompt,
         prompt: userPrompt,
       });
-      await quota.commit();
+      await quota.commit(result.usage?.totalTokens);
 
       return Response.json(
         {
@@ -81,7 +81,7 @@ export async function POST(request: Request): Promise<Response> {
       // faithful to its input (translate, summarise) must not invent.
       temperature: temperatureForTask(task, body.options),
     });
-    await quota.commit();
+    await quota.commit(result.usage?.totalTokens);
 
     return Response.json(
       {

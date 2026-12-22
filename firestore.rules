@@ -47,6 +47,55 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
+    // Authoritative UTC Period & Subscriber Tier Helpers
+    // ------------------------------------------------------------------
+
+    function pad2(n) {
+      return n < 10 ? '0' + string(n) : string(n);
+    }
+
+    function utcMonthKey(ts) {
+      return string(ts.year()) + '-' + pad2(ts.month());
+    }
+
+    function utcDayKey(ts) {
+      return string(ts.year()) + '-' + pad2(ts.month()) + '-' + pad2(ts.day());
+    }
+
+    function subscriberTierPath(userId) {
+      return /databases/$(database)/documents/users/$(userId)/entitlements/current;
+    }
+
+    function resolveEntitlementPlan(data, userId) {
+      return ('ownerId' in data)
+        && ('status' in data)
+        && ('plan' in data)
+        && data.ownerId == userId
+        && data.status in ['active', 'trialing']
+        && data.plan in ['free', 'pro', 'business']
+        ? data.plan
+        : 'free';
+    }
+
+    function getSubscriberPlan(userId) {
+      return exists(subscriberTierPath(userId))
+        ? resolveEntitlementPlan(get(subscriberTierPath(userId)).data, userId)
+        : 'free';
+    }
+
+    function tierAiMonthlyLimit(plan) {
+      return plan == 'business' ? 20000
+        : plan == 'pro' ? 2000
+        : 50;
+    }
+
+    function tierDailyOpsLimit(plan) {
+      return plan == 'business' ? 5000
+        : plan == 'pro' ? 500
+        : 10;
+    }
+
+    // ------------------------------------------------------------------
     // Entity Validation Blueprints (Anti-Update-Gap)
     // ------------------------------------------------------------------
 
@@ -249,7 +298,7 @@ service cloud.firestore {
 
     function isValidUsageRecord(data, userId) {
       return data.keys().hasAll(['ownerId', 'dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'tokensMonthly', 'updatedAt'])
         && isValidId(data.ownerId)
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
@@ -262,10 +311,11 @@ service cloud.firestore {
         && data.dayKey[0:7] == data.monthKey
         && data.dailyOps is int
         && data.dailyOps >= 0
-        && data.dailyOps <= 1000000
+        && data.dailyOps <= 5000
         && data.aiMonthly is int
         && data.aiMonthly >= 0
-        && data.aiMonthly <= 1000000
+        && data.aiMonthly <= 20000
+        && (!('tokensMonthly' in data) || (data.tokensMonthly is int && data.tokensMonthly >= 0 && data.tokensMonthly <= 50000000))
         && data.updatedAt is timestamp;
     }
 
@@ -551,8 +601,11 @@ service cloud.firestore {
           && usageId == 'current'
           && request.auth.uid == userId
           && isValidUsageRecord(incoming(), userId)
+          && incoming().dayKey == utcDayKey(request.time)
+          && incoming().monthKey == utcMonthKey(request.time)
           && incoming().dailyOps <= 1
           && incoming().aiMonthly <= 1
+          && (!('tokensMonthly' in incoming()) || incoming().tokensMonthly <= 100000)
           && incoming().updatedAt == request.time
           && existsAfter(/databases/$(database)/documents/users/$(userId));
 
@@ -562,6 +615,8 @@ service cloud.firestore {
           && request.auth.uid == userId
           && isValidUsageRecord(incoming(), userId)
           && incoming().ownerId == existing().ownerId
+          && incoming().dayKey == utcDayKey(request.time)
+          && incoming().monthKey == utcMonthKey(request.time)
           && incoming().updatedAt == request.time
           && (
             // Action: Same-period monotonic increment (+0 or +1 only; never decrease)
@@ -570,7 +625,12 @@ service cloud.firestore {
               && incoming().dayKey == existing().dayKey
               && (incoming().aiMonthly == existing().aiMonthly || incoming().aiMonthly == existing().aiMonthly + 1)
               && (incoming().dailyOps == existing().dailyOps || incoming().dailyOps == existing().dailyOps + 1)
-              && incoming().diff(existing()).affectedKeys().hasOnly(['aiMonthly', 'dailyOps', 'updatedAt'])
+              && (
+                !('tokensMonthly' in incoming()) ||
+                (!('tokensMonthly' in existing()) && incoming().tokensMonthly <= 100000) ||
+                ('tokensMonthly' in existing() && incoming().tokensMonthly >= existing().tokensMonthly && incoming().tokensMonthly <= existing().tokensMonthly + 100000)
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['aiMonthly', 'dailyOps', 'tokensMonthly', 'updatedAt'])
             ) ||
             // Action: Period rollover strictly forward in UTC calendar
             (
@@ -585,17 +645,55 @@ service cloud.firestore {
                 (incoming().dayKey > existing().dayKey && incoming().dailyOps <= 1) ||
                 (incoming().dayKey == existing().dayKey && (incoming().dailyOps == existing().dailyOps || incoming().dailyOps == existing().dailyOps + 1))
               )
-              && incoming().diff(existing()).affectedKeys().hasOnly(['dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'updatedAt'])
+              && (
+                !('tokensMonthly' in incoming()) ||
+                (incoming().monthKey > existing().monthKey && incoming().tokensMonthly <= 100000) ||
+                (
+                  incoming().monthKey == existing().monthKey
+                  && (
+                    (!('tokensMonthly' in existing()) && incoming().tokensMonthly <= 100000) ||
+                    ('tokensMonthly' in existing() && incoming().tokensMonthly >= existing().tokensMonthly && incoming().tokensMonthly <= existing().tokensMonthly + 100000)
+                  )
+                )
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'tokensMonthly', 'updatedAt'])
             )
           )
-          && exists(/databases/$(database)/documents/users/$(userId));
+          // Relational checks (after static validation): parent gate + per-tier quota ceiling
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            incoming().aiMonthly == existing().aiMonthly ||
+            incoming().aiMonthly <= tierAiMonthlyLimit(getSubscriberPlan(userId))
+          )
+          && (
+            incoming().dailyOps == existing().dailyOps ||
+            incoming().dailyOps <= tierDailyOpsLimit(getSubscriberPlan(userId))
+          );
 
         allow delete: if false;
+      }
+
+      // Subcollection: System-managed subscriber tier entitlements (strictly read-only to clients)
+      match /entitlements/{entitlementId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(entitlementId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isAdmin() && resource.data.ownerId == userId;
+
+        allow create, update, delete: if false;
       }
     }
 
     // Admin collection-group read for aggregate usage monitoring (writes denied here)
     match /{path=**}/usage/{usageId} {
+      allow list: if isAdmin() && resource.data.ownerId is string;
+    }
+
+    // Admin collection-group read for subscriber tier breakdown (writes denied here)
+    match /{path=**}/entitlements/{entitlementId} {
       allow list: if isAdmin() && resource.data.ownerId is string;
     }
 

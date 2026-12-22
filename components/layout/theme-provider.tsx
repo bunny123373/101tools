@@ -1,20 +1,61 @@
 "use client";
 
 import * as React from "react";
+import { flushSync } from "react-dom";
 
 export type Theme = "dark" | "light";
+
+export type ThemeOrigin =
+  | { x: number; y: number }
+  | Pick<React.MouseEvent<HTMLElement>, "clientX" | "clientY" | "currentTarget">
+  | undefined;
 
 interface ThemeContextValue {
   theme: Theme;
   resolvedTheme: Theme;
-  setTheme: (theme: Theme) => void;
-  toggle: () => void;
+  setTheme: (theme: Theme, origin?: ThemeOrigin) => void;
+  toggle: (origin?: ThemeOrigin) => void;
   /** False until the client has read localStorage — use to avoid mismatches. */
   mounted: boolean;
 }
 
 const STORAGE_KEY = "balu:theme:v1";
+const TRANSITION_MS = 460;
+const FALLBACK_FADE_MS = 320;
 const ThemeContext = React.createContext<ThemeContextValue | null>(null);
+
+interface ViewTransitionLike {
+  ready: Promise<void>;
+  finished: Promise<void>;
+}
+
+type DocumentWithViewTransition = Document & {
+  startViewTransition?: (update: () => void) => ViewTransitionLike;
+};
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined") return true;
+  if (document.documentElement.dataset.reduceMotion === "true") return true;
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+}
+
+function resolveOrigin(origin?: ThemeOrigin): { x: number; y: number } {
+  const fallback = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  if (!origin) return fallback;
+  if ("x" in origin && "y" in origin) {
+    return { x: origin.x, y: origin.y };
+  }
+  if (origin.currentTarget) {
+    const rect = origin.currentTarget.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }
+  }
+  if (origin.clientX || origin.clientY) {
+    return { x: origin.clientX, y: origin.clientY };
+  }
+  return fallback;
+}
 
 /**
  * Dark is the product default. Light mode is opt-in and persisted.
@@ -27,6 +68,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // Server render always assumes dark, matching the inline script's default.
   const [theme, setThemeState] = React.useState<Theme>("dark");
   const [mounted, setMounted] = React.useState(false);
+  const fadeTimerRef = React.useRef<number | null>(null);
+  const currentThemeRef = React.useRef<Theme>("dark");
 
   React.useEffect(() => {
     const stored = window.localStorage.getItem(STORAGE_KEY);
@@ -36,23 +79,109 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         : window.matchMedia?.("(prefers-color-scheme: light)").matches
           ? "light"
           : "dark";
+    currentThemeRef.current = initial;
     setThemeState(initial);
     setMounted(true);
+
+    return () => {
+      if (fadeTimerRef.current !== null) {
+        window.clearTimeout(fadeTimerRef.current);
+      }
+    };
   }, []);
 
-  const setTheme = React.useCallback((next: Theme) => {
-    setThemeState(next);
+  const applyTheme = React.useCallback((next: Theme) => {
+    currentThemeRef.current = next;
     document.documentElement.dataset.theme = next;
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
     } catch {
       // Private mode: the theme still applies for this session.
     }
+    setThemeState(next);
   }, []);
 
-  const toggle = React.useCallback(() => {
-    setTheme(theme === "dark" ? "light" : "dark");
-  }, [theme, setTheme]);
+  const setTheme = React.useCallback(
+    (next: Theme, origin?: ThemeOrigin) => {
+      if (next === currentThemeRef.current) return;
+
+      const root = document.documentElement;
+      if (fadeTimerRef.current !== null) {
+        window.clearTimeout(fadeTimerRef.current);
+        fadeTimerRef.current = null;
+      }
+
+      if (prefersReducedMotion()) {
+        delete root.dataset.themeTransitioning;
+        applyTheme(next);
+        return;
+      }
+
+      const doc = document as DocumentWithViewTransition;
+      if (typeof doc.startViewTransition === "function") {
+        const { x, y } = resolveOrigin(origin);
+        const endRadius = Math.hypot(
+          Math.max(x, window.innerWidth - x),
+          Math.max(y, window.innerHeight - y),
+        );
+
+        root.dataset.themeTransitioning = "vt";
+        const transition = doc.startViewTransition(() => {
+          flushSync(() => {
+            applyTheme(next);
+          });
+        });
+
+        transition.ready
+          .then(() => {
+            root.animate(
+              {
+                clipPath: [
+                  `circle(0px at ${x}px ${y}px)`,
+                  `circle(${endRadius}px at ${x}px ${y}px)`,
+                ],
+              },
+              {
+                duration: TRANSITION_MS,
+                easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+                pseudoElement: "::view-transition-new(root)",
+              },
+            );
+          })
+          .catch(() => {
+            // View transition aborted (e.g. rapid toggles or hidden tab).
+          });
+
+        transition.finished
+          .catch(() => {})
+          .finally(() => {
+            if (root.dataset.themeTransitioning === "vt") {
+              delete root.dataset.themeTransitioning;
+            }
+          });
+        return;
+      }
+
+      // Smooth cross-fade fallback when the View Transitions API is unavailable.
+      root.dataset.themeTransitioning = "fade";
+      void root.offsetWidth;
+      applyTheme(next);
+      fadeTimerRef.current = window.setTimeout(() => {
+        if (root.dataset.themeTransitioning === "fade") {
+          delete root.dataset.themeTransitioning;
+        }
+        fadeTimerRef.current = null;
+      }, FALLBACK_FADE_MS);
+    },
+    [applyTheme],
+  );
+
+  const toggle = React.useCallback(
+    (origin?: ThemeOrigin) => {
+      setTheme(currentThemeRef.current === "dark" ? "light" : "dark", origin);
+    },
+    [setTheme],
+  );
 
   React.useEffect(() => {
     document.documentElement.dataset.theme = theme;

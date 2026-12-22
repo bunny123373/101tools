@@ -356,7 +356,10 @@
 }
 
 @utility grid-auto-fill-tools {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  @media (width >= 40rem) {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  }
 }
 
 @utility grid-auto-fill-cats {
@@ -373,6 +376,37 @@
 
 .motion-fade-in {
   animation: fade-in 0.28s var(--ease-out-soft) both;
+}
+
+@keyframes chart-tooltip-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.recharts-tooltip-glass {
+  background-color: color-mix(in srgb, var(--surface-card) 72%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
+  backdrop-filter: blur(14px) saturate(155%);
+  box-shadow:
+    0 14px 34px -10px rgba(0, 0, 0, 0.55),
+    0 4px 12px -4px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 0 color-mix(in srgb, var(--text-ink) 12%, transparent);
+  animation: chart-tooltip-enter 180ms var(--ease-out-soft) both;
+  will-change: opacity, transform;
+}
+
+[data-theme="light"] .recharts-tooltip-glass {
+  background-color: color-mix(in srgb, var(--surface-card) 76%, transparent);
+  box-shadow:
+    0 14px 30px -10px rgba(10, 10, 18, 0.16),
+    0 4px 10px -4px rgba(10, 10, 18, 0.08),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
 }
 
 /* Gentle cascade for card grids — capped at 260ms so long grids stay snappy. */
@@ -456,6 +490,56 @@
 
 [data-theme="dark"] .light-only {
   display: none !important;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Smooth theme switching (View Transitions API + CSS fade fallback) */
+/* ------------------------------------------------------------------ */
+
+html[data-theme-transitioning="vt"],
+html[data-theme-transitioning="vt"] *,
+html[data-theme-transitioning="vt"] *::before,
+html[data-theme-transitioning="vt"] *::after {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+html[data-theme-transitioning="fade"],
+html[data-theme-transitioning="fade"] *,
+html[data-theme-transitioning="fade"] *::before,
+html[data-theme-transitioning="fade"] *::after {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow !important;
+  transition-duration: 300ms !important;
+  transition-timing-function: var(--ease-out-soft) !important;
+}
+
+@keyframes theme-icon-pop {
+  from {
+    opacity: 0;
+    transform: rotate(-45deg) scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+.theme-icon-swap {
+  animation: theme-icon-pop 280ms var(--ease-out-soft) both;
+  transform-origin: center;
 }
 
 /* ------------------------------------------------------------------ */

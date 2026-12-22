@@ -158,7 +158,7 @@ export const COMPARISON_ROWS: readonly BillingComparisonRow[] = [
   { label: "AI operations per month", free: "50 / mo", pro: "2,000 / mo", business: "20,000 / mo" },
   { label: "Non-expiring credit packs", free: "Optional", pro: "Optional", business: "Optional" },
   { label: "History storage", free: "Local browser", pro: "Cloud sync", business: "Cloud sync" },
-  { label: "Ad-free experience", free: "Light support note", pro: "Guaranteed ad-free", business: "Guaranteed ad-free" },
+  { label: "Ads & workspace", free: "Ad-supported (non-intrusive)", pro: "100% ad-free", business: "100% ad-free" },
   { label: "API access (BYO key)", free: "—", pro: "—", business: "Planned" },
   { label: "Shared team seats", free: "—", pro: "—", business: "10 seats (planned)" },
   { label: "Priority processing queue", free: "—", pro: "—", business: "Planned" },

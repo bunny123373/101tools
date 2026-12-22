@@ -27,6 +27,7 @@ interface FirestoreDocResponse {
     monthKey?: { stringValue?: string };
     dailyOps?: { integerValue?: string; doubleValue?: number };
     aiMonthly?: { integerValue?: string; doubleValue?: number };
+    tokensMonthly?: { integerValue?: string; doubleValue?: number };
   };
 }
 
@@ -112,6 +113,7 @@ async function readUsageDoc(
         typeof doc.fields?.monthKey?.stringValue === "string" ? doc.fields.monthKey.stringValue : fallbackMonth,
       dailyOps: parseIntField(doc.fields?.dailyOps),
       aiMonthly: parseIntField(doc.fields?.aiMonthly),
+      tokensMonthly: parseIntField(doc.fields?.tokensMonthly),
     };
 
     return {
@@ -153,6 +155,7 @@ async function commitUsageIncrement(
   user: VerifiedFirebaseUser,
   idToken: string,
   kind: "ai" | "dailyOp",
+  tokensUsed = 0,
 ): Promise<boolean> {
   const target = getFirestoreTarget();
   if (!target || !UID_RE.test(user.uid)) return false;
@@ -181,56 +184,79 @@ async function commitUsageIncrement(
       return false;
     }
 
+    const safeTokens =
+      kind === "ai" && Number.isFinite(tokensUsed) && tokensUsed > 0
+        ? Math.min(100_000, Math.floor(tokensUsed))
+        : 0;
     const baseDailyOps = dayChanged ? 0 : existing.record.dailyOps;
     const baseAiMonthly = monthChanged ? 0 : existing.record.aiMonthly;
+    const baseTokensMonthly = monthChanged ? 0 : (existing.record.tokensMonthly ?? 0);
     const nextDailyOps = kind === "dailyOp" ? baseDailyOps + 1 : baseDailyOps;
     const nextAiMonthly = kind === "ai" ? baseAiMonthly + 1 : baseAiMonthly;
+    const nextTokensMonthly = safeTokens > 0 ? Math.min(50_000_000, baseTokensMonthly + safeTokens) : baseTokensMonthly;
+    const includeTokens = safeTokens > 0;
 
     const isCreate = !existing.exists;
     const isRollover = existing.exists && (dayChanged || monthChanged);
 
     let writePayload: Record<string, unknown>;
     if (isCreate) {
+      const fields: Record<string, unknown> = {
+        ownerId: { stringValue: user.uid },
+        dayKey: { stringValue: today },
+        monthKey: { stringValue: thisMonth },
+        dailyOps: { integerValue: String(nextDailyOps) },
+        aiMonthly: { integerValue: String(nextAiMonthly) },
+      };
+      if (includeTokens) {
+        fields.tokensMonthly = { integerValue: String(nextTokensMonthly) };
+      }
       writePayload = {
         update: {
           name: docName,
-          fields: {
-            ownerId: { stringValue: user.uid },
-            dayKey: { stringValue: today },
-            monthKey: { stringValue: thisMonth },
-            dailyOps: { integerValue: String(nextDailyOps) },
-            aiMonthly: { integerValue: String(nextAiMonthly) },
-          },
+          fields,
         },
         currentDocument: { exists: false },
         updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
       };
     } else if (isRollover) {
+      const fields: Record<string, unknown> = {
+        dayKey: { stringValue: today },
+        monthKey: { stringValue: thisMonth },
+        dailyOps: { integerValue: String(nextDailyOps) },
+        aiMonthly: { integerValue: String(nextAiMonthly) },
+      };
+      const fieldPaths = ["dayKey", "monthKey", "dailyOps", "aiMonthly"];
+      if (includeTokens || monthChanged) {
+        fields.tokensMonthly = { integerValue: String(monthChanged ? safeTokens : nextTokensMonthly) };
+        fieldPaths.push("tokensMonthly");
+      }
       writePayload = {
         update: {
           name: docName,
-          fields: {
-            dayKey: { stringValue: today },
-            monthKey: { stringValue: thisMonth },
-            dailyOps: { integerValue: String(nextDailyOps) },
-            aiMonthly: { integerValue: String(nextAiMonthly) },
-          },
+          fields,
         },
-        updateMask: { fieldPaths: ["dayKey", "monthKey", "dailyOps", "aiMonthly"] },
+        updateMask: { fieldPaths },
         currentDocument: existing.updateTime ? { updateTime: existing.updateTime } : { exists: true },
         updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
       };
     } else {
       const changedField = kind === "ai" ? "aiMonthly" : "dailyOps";
       const nextValue = kind === "ai" ? nextAiMonthly : nextDailyOps;
+      const fields: Record<string, unknown> = {
+        [changedField]: { integerValue: String(nextValue) },
+      };
+      const fieldPaths = [changedField];
+      if (includeTokens) {
+        fields.tokensMonthly = { integerValue: String(nextTokensMonthly) };
+        fieldPaths.push("tokensMonthly");
+      }
       writePayload = {
         update: {
           name: docName,
-          fields: {
-            [changedField]: { integerValue: String(nextValue) },
-          },
+          fields,
         },
-        updateMask: { fieldPaths: [changedField] },
+        updateMask: { fieldPaths },
         currentDocument: existing.updateTime ? { updateTime: existing.updateTime } : { exists: true },
         updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
       };
@@ -252,6 +278,7 @@ async function commitUsageIncrement(
           monthKey: thisMonth,
           dailyOps: nextDailyOps,
           aiMonthly: nextAiMonthly,
+          tokensMonthly: includeTokens || monthChanged ? (monthChanged ? safeTokens : nextTokensMonthly) : baseTokensMonthly,
         });
         return true;
       }
@@ -272,12 +299,13 @@ export async function recordPersistedAiUsage(
   user: VerifiedFirebaseUser | null,
   usageKey: string,
   idToken?: string | null,
+  tokensUsed = 0,
 ): Promise<void> {
   if (user && user.emailVerified && idToken) {
-    const persisted = await commitUsageIncrement(user, idToken, "ai");
+    const persisted = await commitUsageIncrement(user, idToken, "ai", tokensUsed);
     if (persisted) return;
   }
-  recordAiUsage(usageKey);
+  recordAiUsage(usageKey, tokensUsed);
 }
 
 export async function recordPersistedHeavyOpUsage(

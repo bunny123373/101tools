@@ -76,6 +76,7 @@ export function getEnvRequirements(): readonly EnvRequirement[] {
     { name: "PDF_ENCRYPTION_API_KEY", required: false, purpose: "Enables PDF password protect / remove" },
     { name: "TRANSCRIPTION_API_KEY", required: false, purpose: "Optional override transcription provider key" },
     { name: "DATABASE_URL", required: false, purpose: "Persists favourites, history, usage and tool requests for signed-in users" },
+    { name: "ADMIN_PASSWORD", required: false, purpose: "Password that unlocks /admin login" },
     { name: "AUTH_SECRET", required: false, purpose: "Session signing secret for authentication" },
     { name: "ADMIN_SECRET", required: false, purpose: "Unlocks /admin when no auth provider is configured" },
     { name: "STRIPE_SECRET_KEY", required: false, purpose: "Enables one-time contributions on /support" },

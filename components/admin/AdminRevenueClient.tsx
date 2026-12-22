@@ -9,8 +9,10 @@ import { Callout } from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/form";
 import { formatMoney, type BillingCurrency } from "@/lib/billing/catalog";
+import { isPlanId, type PlanId } from "@/lib/billing/plans";
 import { formatDateTime } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
+import { TierUsageBreakdownChart, type TierUsageRecord } from "./TierUsageBreakdownChart";
 
 type AdminPaymentKind = "subscription" | "credits" | "donation";
 type CurrencyFilter = "ALL" | BillingCurrency;
@@ -54,14 +56,7 @@ interface AdminBillingResponse {
   recentPayments: AdminPaymentRow[];
 }
 
-interface UsageAggregateRow {
-  ownerId: string;
-  dayKey: string;
-  monthKey: string;
-  dailyOps: number;
-  aiMonthly: number;
-  updatedAt: string | null;
-}
+type UsageAggregateRow = TierUsageRecord;
 
 function kindLabel(kind: AdminPaymentKind): string {
   if (kind === "subscription") return "Subscription";
@@ -96,6 +91,7 @@ export function AdminRevenueClient() {
   const [usageLoading, setUsageLoading] = React.useState(false);
   const [usageError, setUsageError] = React.useState<string | null>(null);
   const [usageDenied, setUsageDenied] = React.useState(false);
+  const [entitlementsLoaded, setEntitlementsLoaded] = React.useState(false);
 
   const loadBilling = React.useCallback(async () => {
     setBillingLoading(true);
@@ -134,21 +130,43 @@ export function AdminRevenueClient() {
     setUsageError(null);
     setUsageDenied(false);
     try {
-      const snapshot = await getDocs(query(collectionGroup(db, "usage"), limit(100)));
+      const [usageSnapshot, entSnapshot] = await Promise.all([
+        getDocs(query(collectionGroup(db, "usage"), limit(100))),
+        getDocs(query(collectionGroup(db, "entitlements"), limit(100))).catch(() => null),
+      ]);
+
+      const tierByOwner = new Map<string, PlanId>();
+      if (entSnapshot) {
+        for (const docSnap of entSnapshot.docs) {
+          const d = docSnap.data();
+          const ownerId = typeof d.ownerId === "string" ? d.ownerId : "";
+          const rawPlan = typeof d.plan === "string" ? d.plan : "";
+          const status = typeof d.status === "string" ? d.status : "";
+          if (ownerId && isPlanId(rawPlan) && (status === "active" || status === "trialing")) {
+            tierByOwner.set(ownerId, rawPlan);
+          }
+        }
+        setEntitlementsLoaded(true);
+      } else {
+        setEntitlementsLoaded(false);
+      }
+
       const rows: UsageAggregateRow[] = [];
-      for (const docSnap of snapshot.docs) {
+      for (const docSnap of usageSnapshot.docs) {
         const d = docSnap.data();
         const ownerId = typeof d.ownerId === "string" ? d.ownerId : docSnap.id;
         rows.push({
           ownerId,
+          plan: tierByOwner.get(ownerId) ?? "free",
           dayKey: typeof d.dayKey === "string" ? d.dayKey : "—",
           monthKey: typeof d.monthKey === "string" ? d.monthKey : "—",
           dailyOps: typeof d.dailyOps === "number" ? d.dailyOps : 0,
           aiMonthly: typeof d.aiMonthly === "number" ? d.aiMonthly : 0,
+          tokensMonthly: typeof d.tokensMonthly === "number" ? d.tokensMonthly : 0,
           updatedAt: toIsoMaybe(d.updatedAt),
         });
       }
-      rows.sort((a, b) => b.aiMonthly - a.aiMonthly || b.dailyOps - a.dailyOps);
+      rows.sort((a, b) => b.aiMonthly - a.aiMonthly || b.tokensMonthly - a.tokensMonthly || b.dailyOps - a.dailyOps);
       setUsageRows(rows);
     } catch (err) {
       const code = (err as { code?: string })?.code ?? "";
@@ -190,11 +208,15 @@ export function AdminRevenueClient() {
   const usageSummary = React.useMemo(() => {
     let aiThisMonth = 0;
     let opsToday = 0;
+    let tokensThisMonth = 0;
     for (const row of usageRows) {
-      if (row.monthKey === currentUtcMonth) aiThisMonth += row.aiMonthly;
+      if (row.monthKey === currentUtcMonth) {
+        aiThisMonth += row.aiMonthly;
+        tokensThisMonth += row.tokensMonthly;
+      }
       if (row.dayKey === currentUtcDay) opsToday += row.dailyOps;
     }
-    return { users: usageRows.length, aiThisMonth, opsToday };
+    return { users: usageRows.length, aiThisMonth, opsToday, tokensThisMonth };
   }, [usageRows, currentUtcDay, currentUtcMonth]);
 
   const setupMessage = React.useMemo(() => {
@@ -451,7 +473,7 @@ export function AdminRevenueClient() {
           </Callout>
         ) : (
           <>
-            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <MetricCard
                 label="Tracked users"
                 value={usageSummary.users.toLocaleString()}
@@ -463,19 +485,33 @@ export function AdminRevenueClient() {
                 meta="Current UTC month total"
               />
               <MetricCard
+                label={`Tokens (${currentUtcMonth})`}
+                value={usageSummary.tokensThisMonth.toLocaleString()}
+                meta="Persisted provider totals"
+              />
+              <MetricCard
                 label={`Heavy ops (${currentUtcDay})`}
                 value={usageSummary.opsToday.toLocaleString()}
                 meta="Current UTC day total"
               />
             </dl>
 
+            <TierUsageBreakdownChart
+              rows={usageRows}
+              currentUtcMonth={currentUtcMonth}
+              currentUtcDay={currentUtcDay}
+              entitlementsLoaded={entitlementsLoaded}
+            />
+
             <div className="overflow-x-auto rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)]">
-              <table className="w-full min-w-[600px] text-left text-[13px]">
+              <table className="w-full min-w-[700px] text-left text-[13px]">
                 <thead>
                   <tr className="border-b border-[var(--surface-line)] text-[11px] uppercase tracking-[0.06em] text-[var(--text-muted)]">
                     <th scope="col" className="px-4 py-2.5 font-semibold">User ID</th>
+                    <th scope="col" className="px-4 py-2.5 font-semibold">Tier</th>
                     <th scope="col" className="px-4 py-2.5 font-semibold">Month / Day (UTC)</th>
                     <th scope="col" className="px-4 py-2.5 text-right font-semibold">AI runs (mo)</th>
+                    <th scope="col" className="px-4 py-2.5 text-right font-semibold">Tokens (mo)</th>
                     <th scope="col" className="px-4 py-2.5 text-right font-semibold">Heavy ops (day)</th>
                     <th scope="col" className="px-4 py-2.5 text-right font-semibold">Last updated</th>
                   </tr>
@@ -483,13 +519,13 @@ export function AdminRevenueClient() {
                 <tbody>
                   {usageLoading && usageRows.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-[var(--text-muted)]">
+                      <td colSpan={7} className="px-4 py-8 text-center text-[var(--text-muted)]">
                         Loading usage records…
                       </td>
                     </tr>
                   ) : usageRows.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-[var(--text-muted)]">
+                      <td colSpan={7} className="px-4 py-8 text-center text-[var(--text-muted)]">
                         No persisted user usage records yet. They appear after a signed-in user runs
                         an AI tool.
                       </td>
@@ -506,11 +542,17 @@ export function AdminRevenueClient() {
                         >
                           {shortId(row.ownerId)}
                         </td>
+                        <td className="px-4 py-3 text-xs capitalize text-[var(--text-ink)]">
+                          {row.plan}
+                        </td>
                         <td className="px-4 py-3 font-mono text-xs tabular-nums text-[var(--text-muted)]">
                           {row.monthKey} · {row.dayKey}
                         </td>
                         <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--text-ink)]">
                           {row.aiMonthly.toLocaleString()}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--text-ink)]">
+                          {row.tokensMonthly.toLocaleString()}
                         </td>
                         <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-[var(--text-muted)]">
                           {row.dailyOps.toLocaleString()}

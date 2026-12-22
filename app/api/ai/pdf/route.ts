@@ -113,7 +113,7 @@ export async function POST(request: Request): Promise<Response> {
         history: body.history,
         pdfBase64: nativePdfBase64,
       });
-      await quota.commit();
+      await quota.commit(result.usage?.totalTokens);
 
       return Response.json(
         {
@@ -153,7 +153,7 @@ export async function POST(request: Request): Promise<Response> {
           history: body.history,
           temperature: 0.1,
         });
-    await quota.commit();
+    await quota.commit(result.usage?.totalTokens);
 
     return Response.json(
       {

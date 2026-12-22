@@ -51,11 +51,11 @@ export default function ToolsPage() {
       {/* useSearchParams needs a Suspense boundary to keep this page static. */}
       <Suspense
         fallback={
-          <div className="grid-auto-fill-tools grid gap-3" aria-hidden="true">
+          <div className="grid-auto-fill-tools grid gap-2.5 sm:gap-3" aria-hidden="true">
             {Array.from({ length: 12 }).map((_, index) => (
               <div
                 key={index}
-                className="h-[7.5rem] animate-pulse rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]"
+                className="h-[8.5rem] animate-pulse rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] sm:h-[7.5rem]"
               />
             ))}
           </div>

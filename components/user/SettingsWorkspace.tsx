@@ -132,7 +132,7 @@ function ThemeOption({
   description,
 }: {
   active: boolean;
-  onClick: () => void;
+  onClick: React.MouseEventHandler<HTMLButtonElement>;
   icon: React.ReactNode;
   label: string;
   description: string;
@@ -349,14 +349,14 @@ export function SettingsWorkspace({ embedded = false }: { embedded?: boolean }) 
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
           <ThemeOption
             active={theme === "dark"}
-            onClick={() => setTheme("dark")}
+            onClick={(event) => setTheme("dark", event)}
             icon={<Moon className="size-4" />}
             label="Dark"
             description="Pure black, the intended look"
           />
           <ThemeOption
             active={theme === "light"}
-            onClick={() => setTheme("light")}
+            onClick={(event) => setTheme("light", event)}
             icon={<Sun className="size-4" />}
             label="Light"
             description="For bright rooms and high-glare screens"

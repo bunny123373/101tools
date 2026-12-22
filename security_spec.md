@@ -28,4 +28,11 @@
 11. Mutating contact messages after send -> Denied (`allow update: if false`).
 12. Unscoped collection list queries -> Denied (`list` enforces `resource.data.ownerId == request.auth.uid || isAdmin()`).
 13. Decrementing or deleting `/users/{uid}/usage/current` to reset AI quota -> Denied (`allow delete: if false`; same-period updates require `incoming().aiMonthly >= existing().aiMonthly` and `<= existing().aiMonthly + 1`; rollover requires strictly newer `monthKey`/`dayKey`).
-14. Spoofing a future/backward period key or shadow field on `/users/{uid}/usage/current` -> Denied by `isValidUsageRecord` (`hasAll` + `hasOnly`, regex `YYYY-MM-DD` / `YYYY-MM`, `updatedAt == request.time`).
+14. Spoofing a future/backward period key or shadow field on `/users/{uid}/usage/current` -> Denied by `isValidUsageRecord` (`hasAll` + `hasOnly`, regex `YYYY-MM-DD` / `YYYY-MM`, `updatedAt == request.time`, and exact UTC match `dayKey == utcDayKey(request.time)` & `monthKey == utcMonthKey(request.time)`).
+15. Client self-upgrading subscriber tier via `/users/{uid}/entitlements/current` -> Denied (`allow create, update, delete: if false` — strictly system-managed out-of-band).
+16. Exceeding per-tier monthly AI ceiling (`free`: 50, `pro`: 2,000, `business`: 20,000) or daily heavy-op ceiling (`free`: 10, `pro`: 500, `business`: 5,000) -> Denied by `tierAiMonthlyLimit(getSubscriberPlan(userId))` and `tierDailyOpsLimit(getSubscriberPlan(userId))` on any counter increment.
+17. Canceled, `past_due`, `incomplete`, missing, or mismatched `ownerId` entitlement document -> Fails closed to `'free'` tier limits (50 AI / mo, 10 heavy ops / day).
+18. Resource-poisoning integers above Business tier caps (`aiMonthly > 20000` or `dailyOps > 5000`) -> Rejected statically inside `isValidUsageRecord` before any `get()`/`exists()` DB lookup runs.
+19. Decrementing or poisoning `tokensMonthly` -> Denied by optional non-negative int check (`<= 50000000`), single-write jump cap (`<= 100000`), and monotonic same-month enforcement (`>= existing`).
+20. Non-admin `collectionGroup('entitlements')` query -> Denied by `match /{path=**}/entitlements/{entitlementId} { allow list: if isAdmin() && resource.data.ownerId is string; }`.
+

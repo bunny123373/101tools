@@ -155,11 +155,13 @@ export default function AdminSettingsPage() {
         <div className="mt-3">
           <Notice tone={getAdminMode() === "disabled" ? "warning" : "success"}>
             Mode: <code className="font-mono text-[12px]">{getAdminMode()}</code>.{" "}
-            {getAdminMode() === "session"
-              ? "Sessions are signed with AUTH_SECRET."
-              : getAdminMode() === "token"
-                ? "A bearer token or cookie must match ADMIN_SECRET."
-                : "Set ADMIN_SECRET or AUTH_SECRET to enable /admin at all."}
+            {getAdminMode() === "password"
+              ? "Protected by ADMIN_PASSWORD with signed httpOnly session cookies."
+              : getAdminMode() === "session"
+                ? "Sessions are signed with AUTH_SECRET."
+                : getAdminMode() === "token"
+                  ? "Sign-in cookies are signed with ADMIN_SECRET; bearer tokens also accepted."
+                  : "Set ADMIN_PASSWORD (or ADMIN_SECRET / AUTH_SECRET) to enable /admin."}
           </Notice>
         </div>
       </section>

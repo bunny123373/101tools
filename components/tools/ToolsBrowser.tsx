@@ -87,11 +87,14 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
   }, [query, category, sort, lockedCategory]);
 
   const results = React.useMemo(() => {
+    const activeCat = lockedCategory ?? (category === "all" ? undefined : category);
     const searched = query.trim()
-      ? searchTools(query, { category: lockedCategory ?? undefined, limit: 200 })
-      : tools;
+      ? searchTools(query, { category: activeCat, limit: 200 })
+      : activeCat
+        ? tools.filter((tool) => tool.category === activeCat)
+        : tools;
     return sortTools(searched, sort);
-  }, [query, sort, tools, lockedCategory]);
+  }, [query, sort, tools, lockedCategory, category]);
 
   const categoryCounts = React.useMemo(() => {
     const counts = new Map<ToolCategory, number>();
@@ -201,14 +204,14 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[12px] text-[var(--text-muted)]">Sort</span>
+        <div className="scrollbar-none -mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-0.5">
+          <span className="shrink-0 text-[12px] text-[var(--text-muted)]">Sort</span>
           <Segmented
             label="Sort tools"
             size="sm"
             value={sort}
             onChange={setSort}
-            className="w-auto"
+            className="w-auto shrink-0"
             options={SORT_OPTIONS}
           />
         </div>
@@ -243,7 +246,7 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
           </ToolEmptyState>
         </div>
       ) : density === "grid" ? (
-        <div className="stagger-grid grid-auto-fill-tools grid gap-3">
+        <div className="stagger-grid grid-auto-fill-tools grid gap-2.5 sm:gap-3">
           {results.map((tool) => (
             <ToolCard key={tool.id} tool={tool} status={statusMap?.[tool.id]} />
           ))}

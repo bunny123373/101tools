@@ -182,7 +182,7 @@
     },
     "UsageRecord": {
       "title": "User Usage Record",
-      "description": "Per-user persisted daily heavy-operation and monthly AI run counters.",
+      "description": "Per-user persisted daily heavy-operation (max 5,000 on Business), monthly AI run (max 20,000 on Business), and optional monthly token counters enforced against SubscriptionEntitlement.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
@@ -190,9 +190,25 @@
         "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "minLength": 7, "maxLength": 7 },
         "dailyOps": { "type": "integer" },
         "aiMonthly": { "type": "integer" },
+        "tokensMonthly": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "dayKey", "monthKey", "dailyOps", "aiMonthly", "updatedAt"]
+    },
+    "SubscriptionEntitlement": {
+      "title": "Subscription Entitlement",
+      "description": "System-managed subscriber tier record synced out-of-band from billing; strictly read-only to clients.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "plan": { "type": "string", "enum": ["free", "pro", "business"] },
+        "status": {
+          "type": "string",
+          "enum": ["none", "active", "trialing", "past_due", "canceled", "incomplete"]
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "plan", "status", "updatedAt"]
     }
   },
   "firestore": {
@@ -223,6 +239,10 @@
     "/users/{userId}/usage/{usageId}": {
       "schema": { "$ref": "#/entities/UsageRecord" },
       "description": "Private per-user persisted daily and monthly usage counters."
+    },
+    "/users/{userId}/entitlements/{entitlementId}": {
+      "schema": { "$ref": "#/entities/SubscriptionEntitlement" },
+      "description": "System-managed read-only subscriber tier used by rules to enforce per-tier AI and daily operation limits."
     },
     "/toolRequests/{requestId}": {
       "schema": { "$ref": "#/entities/ToolRequest" },

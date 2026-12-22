@@ -110,7 +110,7 @@ export const PLANS: readonly Plan[] = [
       FEATURES.dailyOps(10),
       FEATURES.aiMonthly(50),
       { key: "cloudHistory", label: "Local history in your browser", implemented: true },
-      { key: "noAds", label: "Light support notes (ad-free on Pro)", implemented: true },
+      { key: "noAds", label: "Ad-supported free tier (no popups)", implemented: true },
     ],
     highlights: [
       "All tools, no paywall",

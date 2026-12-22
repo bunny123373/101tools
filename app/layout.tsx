@@ -14,6 +14,7 @@ import { AuthProvider } from "@/components/providers/AuthProvider";
 import { FirebaseProvider } from "@/components/providers/FirebaseProvider";
 import { PluginProvider } from "@/components/providers/PluginProvider";
 import { AppSettingsEffects } from "@/components/user/AppSettingsEffects";
+import { getAdsConfig } from "@/lib/billing/ads";
 import { SITE } from "@/lib/site";
 
 const inter = Inter({
@@ -101,6 +102,7 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const adsConfig = getAdsConfig();
   return (
     <html lang="en" data-theme="dark" data-scroll-behavior="smooth" suppressHydrationWarning className={inter.variable}>
       <body suppressHydrationWarning className="flex min-h-dvh flex-col font-sans antialiased">
@@ -110,6 +112,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Script id="pwa-install-capture" strategy="beforeInteractive">
           {`window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__baluDeferredInstallPrompt=e;},{once:true});`}
         </Script>
+        {adsConfig.enabled && adsConfig.client ? (
+          <Script
+            id="google-adsense"
+            strategy="afterInteractive"
+            async
+            crossOrigin="anonymous"
+            src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(adsConfig.client)}`}
+          />
+        ) : null}
         <ThemeProvider>
           <AuthProvider>
             <FirebaseProvider>

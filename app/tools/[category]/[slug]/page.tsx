@@ -13,6 +13,7 @@ import { ToolWorkspace } from "@/components/tools/workspaces/registry";
 import { ToolCard } from "@/components/tools/ToolCard";
 import { TrackToolView } from "@/components/user/TrackToolView";
 import { ShareTool } from "@/components/tools/ShareTool";
+import { FreeTierAdSlot } from "@/components/billing/FreeTierAdSlot";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -91,6 +92,8 @@ export default async function ToolPage({
       <div className="mt-8">
         <ToolWorkspace tool={tool} />
       </div>
+
+      <FreeTierAdSlot placement="tool" className="mt-8" />
 
       {/* ---------------------------------------------------------------- */}
       {/*  SEO + help content                                              */}
@@ -175,7 +178,7 @@ export default async function ToolPage({
           <p className="mt-1.5 text-[13px] text-[var(--text-muted)]">
             Frequently used alongside {tool.name.toLowerCase()}.
           </p>
-          <div className="stagger-grid mt-5 grid-auto-fill-tools grid gap-3">
+          <div className="stagger-grid mt-5 grid-auto-fill-tools grid gap-2.5 sm:gap-3">
             {related.map((item) => (
               <ToolCard key={item.id} tool={item} status={resolveToolStatus(item)} />
             ))}

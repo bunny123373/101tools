@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight, Cpu, CloudUpload, Lock } from "lucide-react";
 import { CATEGORIES } from "@/lib/tools/categories";
 import { PLATFORM_STATS, getCategoryCount } from "@/lib/tools/registry";
-import { CategoryCard } from "@/components/tools/ToolCard";
+import { CategoriesRail } from "@/components/home/CategoriesRail";
 
 /* ------------------------------------------------------------------ */
 /*  Section shell                                                      */
@@ -73,15 +73,12 @@ export function CategoriesSection() {
       title="Everything, by category"
       description="Seven focused collections. Pick a category or use the search box to jump straight to a tool."
     >
-      <div className="stagger-grid grid-auto-fill-cats grid gap-3">
-        {CATEGORIES.map((category) => (
-          <CategoryCard
-            key={category.slug}
-            categorySlug={category.slug}
-            toolCount={getCategoryCount(category.slug)}
-          />
-        ))}
-      </div>
+      <CategoriesRail
+        items={CATEGORIES.map((category) => ({
+          slug: category.slug,
+          toolCount: getCategoryCount(category.slug),
+        }))}
+      />
     </Section>
   );
 }

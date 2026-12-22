@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { DollarSign, Gauge, Inbox, Settings2, Wrench } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { DollarSign, Gauge, Inbox, LogOut, Settings2, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
 const LINKS = [
@@ -16,6 +16,22 @@ const LINKS = [
 
 export function AdminNav() {
   const pathname = usePathname();
+  const router = useRouter();
+  const [signingOut, setSigningOut] = React.useState(false);
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await fetch("/api/admin/session", {
+        method: "DELETE",
+        headers: { "x-requested-with": "fetch" },
+      });
+      router.refresh();
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   return (
     <div>
@@ -28,12 +44,23 @@ export function AdminNav() {
             Real data only. Nothing on this page is a placeholder number.
           </p>
         </div>
-        <Link
-          href="/"
-          className="text-[13px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-ink)]"
-        >
-          Back to site →
-        </Link>
+        <div className="flex items-center gap-3">
+          <Link
+            href="/"
+            className="text-[13px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-ink)]"
+          >
+            Back to site →
+          </Link>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            disabled={signingOut}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)] disabled:opacity-60"
+          >
+            <LogOut className="size-3.5" aria-hidden="true" />
+            {signingOut ? "Signing out…" : "Sign out"}
+          </button>
+        </div>
       </div>
 
       <nav aria-label="Admin sections" className="mt-5 border-b border-[var(--surface-line)]">

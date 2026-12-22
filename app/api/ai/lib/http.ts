@@ -153,7 +153,7 @@ export type AiQuotaGuard =
       allowed: true;
       plan: PlanId;
       usedCredit: boolean;
-      commit: () => Promise<void>;
+      commit: (tokensUsed?: number | null) => Promise<void>;
     };
 
 /**
@@ -194,7 +194,7 @@ export async function guardAiQuota(
   }
 
   let committed = false;
-  const commit = async (): Promise<void> => {
+  const commit = async (tokensUsed?: number | null): Promise<void> => {
     if (committed) return;
     committed = true;
     if (quota.usedCredit && user) {
@@ -203,7 +203,7 @@ export async function guardAiQuota(
       });
       return;
     }
-    await recordPersistedAiUsage(user, usageKey, idToken);
+    await recordPersistedAiUsage(user, usageKey, idToken, tokensUsed ?? 0);
   };
 
   return {

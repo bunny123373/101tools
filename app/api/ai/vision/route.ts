@@ -93,7 +93,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!result.text) {
       throw new AiError("upstream", { detail: "the model returned an empty answer" });
     }
-    await quota.commit();
+    await quota.commit(result.usage?.totalTokens);
 
     return Response.json(
       {

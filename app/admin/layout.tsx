@@ -30,7 +30,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   if (mode === "disabled") {
     const requirements = getEnvRequirements().filter((r) =>
-      ["ADMIN_SECRET", "AUTH_SECRET", "DATABASE_URL", "TOOL_REQUESTS_ENDPOINT"].includes(r.name),
+      ["ADMIN_PASSWORD", "ADMIN_SECRET", "AUTH_SECRET", "DATABASE_URL", "TOOL_REQUESTS_ENDPOINT"].includes(r.name),
     );
 
     return (
@@ -50,10 +50,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             Set one of these in your environment, then restart the server:
           </p>
           <pre className="mt-3 overflow-x-auto rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3 font-mono text-[12px] leading-relaxed text-[var(--text-ink)]">
-            {`# Simple: a shared secret sent as a bearer token or cookie
+            {`# Password login (recommended)
+ADMIN_PASSWORD=choose-a-strong-password
+
+# Or: a shared secret sent as a bearer token or signed in via the form
 ADMIN_SECRET=choose-a-long-random-string
 
-# Or: session cookies signed with a secret (use this with a real auth provider)
+# Or: session cookies signed with a secret
 AUTH_SECRET=another-long-random-string`}
           </pre>
 
@@ -104,7 +107,7 @@ AUTH_SECRET=another-long-random-string`}
           Admin sign in
         </h1>
         <p className="mt-2.5 text-[14px] leading-relaxed text-[var(--text-muted)]">
-          This deployment requires an admin credential.
+          Sign in with your admin password from <code className="font-mono text-[13px]">.env</code>.
         </p>
         <div className="mt-6">
           <AdminSignIn />

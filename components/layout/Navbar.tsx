@@ -296,12 +296,12 @@ export function Navbar() {
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={toggle}
+                onClick={(event) => toggle(event)}
                 aria-label={mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
               >
                 {/* Both icons render; the theme stylesheet reveals one, so SSR has no flash. */}
-                <Sun className="dark-only size-4" aria-hidden="true" />
-                <Moon className="light-only size-4" aria-hidden="true" />
+                <Sun className="dark-only theme-icon-swap size-4" aria-hidden="true" />
+                <Moon className="light-only theme-icon-swap size-4" aria-hidden="true" />
               </Button>
             </Tooltip>
 
@@ -706,7 +706,7 @@ export function Navbar() {
                   </Link>
                   <button
                     type="button"
-                    onClick={toggle}
+                    onClick={(event) => toggle(event)}
                     aria-label={
                       mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
                     }
@@ -720,8 +720,8 @@ export function Navbar() {
                         Tap to switch to {mounted && theme === "dark" ? "light" : "dark"}
                       </span>
                     </span>
-                    <Sun className="dark-only size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-                    <Moon className="light-only size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                    <Sun className="dark-only theme-icon-swap size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                    <Moon className="light-only theme-icon-swap size-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                   </button>
                 </div>
               </div>
