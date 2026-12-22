@@ -17,6 +17,8 @@ import {
 import { PaymentError, safeReturnUrl } from "./provider";
 import { getPersistedUsageSnapshot } from "./firestore-usage";
 import type { VerifiedFirebaseUser } from "./auth";
+import { getRazorpayEntitlement, isRazorpayConfigured } from "./razorpay-provider";
+import { getPersistedUpiOverlay } from "./upi-server";
 
 interface CachedCustomerBilling {
   customerId: string | null;
@@ -184,11 +186,18 @@ export async function getUserBillingSnapshot(
   usageKey: string,
   idToken?: string | null,
 ): Promise<BillingSnapshot> {
-  const configured = isStripeBillingConfigured();
+  const stripeConfigured = isStripeBillingConfigured();
+  const razorpayConfigured = isRazorpayConfigured();
+  const upi = await getPersistedUpiOverlay(user, idToken);
+  const directUpiConfigured = upi.directUpiConfigured;
+  const configured = stripeConfigured || razorpayConfigured || directUpiConfigured;
 
   if (!user) {
     return {
       configured,
+      stripeConfigured,
+      razorpayConfigured,
+      directUpiConfigured,
       authenticated: false,
       plan: "free",
       status: "none",
@@ -202,37 +211,62 @@ export async function getUserBillingSnapshot(
     };
   }
 
-  if (!configured) {
+  const rzp = getRazorpayEntitlement(user.uid);
+  const rzpPlanActive = rzp?.status === "active" && rzp.plan !== "free";
+  const rzpCredits = rzp?.creditBalance ?? 0;
+  const upiPlanActive = upi.status === "active" && upi.plan !== "free";
+  const extraCredits = rzpCredits + upi.approvedCredits;
+
+  if (!stripeConfigured) {
+    const useUpiPlan = upiPlanActive;
+    const plan: PlanId = useUpiPlan ? upi.plan : rzpPlanActive && rzp ? rzp.plan : "free";
     return {
-      configured: false,
+      configured,
+      stripeConfigured,
+      razorpayConfigured,
+      directUpiConfigured,
       authenticated: true,
-      plan: "free",
-      status: "none",
-      interval: null,
-      currency: null,
-      currentPeriodEnd: null,
+      plan,
+      status: useUpiPlan ? upi.status : rzpPlanActive ? "active" : "none",
+      interval: useUpiPlan ? upi.interval : rzpPlanActive && rzp ? rzp.interval : null,
+      currency: useUpiPlan ? upi.currency : rzpPlanActive && rzp ? rzp.currency : rzp?.currency ?? null,
+      currentPeriodEnd: useUpiPlan
+        ? upi.currentPeriodEnd
+        : rzpPlanActive && rzp
+          ? rzp.currentPeriodEnd
+          : null,
       cancelAtPeriodEnd: false,
-      creditBalance: 0,
+      creditBalance: extraCredits,
       hasPortalAccess: false,
-      usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, "free", idToken),
+      usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, plan, idToken),
     };
   }
 
   const now = Date.now();
   const cached = billingCache.get(user.uid);
   if (cached && cached.expiresAt > now) {
+    const useUpiPlan = upiPlanActive && cached.plan === "free";
+    const useRzpPlan = !useUpiPlan && rzpPlanActive && cached.plan === "free" && rzp;
+    const mergedPlan: PlanId = useUpiPlan ? upi.plan : useRzpPlan ? rzp.plan : cached.plan;
     return {
-      configured: true,
+      configured,
+      stripeConfigured,
+      razorpayConfigured,
+      directUpiConfigured,
       authenticated: true,
-      plan: cached.plan,
-      status: cached.status,
-      interval: cached.interval,
-      currency: cached.currency,
-      currentPeriodEnd: cached.currentPeriodEnd,
-      cancelAtPeriodEnd: cached.cancelAtPeriodEnd,
-      creditBalance: cached.creditBalance,
+      plan: mergedPlan,
+      status: useUpiPlan ? upi.status : useRzpPlan ? "active" : cached.status,
+      interval: useUpiPlan ? upi.interval : useRzpPlan ? rzp.interval : cached.interval,
+      currency: useUpiPlan ? upi.currency : useRzpPlan ? rzp.currency : cached.currency,
+      currentPeriodEnd: useUpiPlan
+        ? upi.currentPeriodEnd
+        : useRzpPlan
+          ? rzp.currentPeriodEnd
+          : cached.currentPeriodEnd,
+      cancelAtPeriodEnd: useUpiPlan || useRzpPlan ? false : cached.cancelAtPeriodEnd,
+      creditBalance: cached.creditBalance + extraCredits,
       hasPortalAccess: Boolean(cached.customerId),
-      usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, cached.plan, idToken),
+      usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, mergedPlan, idToken),
     };
   }
 
@@ -283,35 +317,55 @@ export async function getUserBillingSnapshot(
       "[billing] could not load Stripe billing snapshot; falling back to free tier:",
       error instanceof Error ? error.message : String(error),
     );
+    const useUpiPlan = upiPlanActive;
+    const fallbackPlan: PlanId = useUpiPlan ? upi.plan : rzpPlanActive && rzp ? rzp.plan : "free";
+    const stripeOk = !isStripeAuthOrKeyError(error);
     return {
-      configured: !isStripeAuthOrKeyError(error),
+      configured: stripeOk || razorpayConfigured || directUpiConfigured,
+      stripeConfigured: stripeOk,
+      razorpayConfigured,
+      directUpiConfigured,
       authenticated: true,
-      plan: "free",
-      status: "none",
-      interval: null,
-      currency: null,
-      currentPeriodEnd: null,
+      plan: fallbackPlan,
+      status: useUpiPlan ? upi.status : rzpPlanActive ? "active" : "none",
+      interval: useUpiPlan ? upi.interval : rzpPlanActive && rzp ? rzp.interval : null,
+      currency: useUpiPlan ? upi.currency : rzpPlanActive && rzp ? rzp.currency : rzp?.currency ?? null,
+      currentPeriodEnd: useUpiPlan
+        ? upi.currentPeriodEnd
+        : rzpPlanActive && rzp
+          ? rzp.currentPeriodEnd
+          : null,
       cancelAtPeriodEnd: false,
-      creditBalance: 0,
+      creditBalance: extraCredits,
       hasPortalAccess: false,
-      usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, "free", idToken),
+      usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, fallbackPlan, idToken),
     };
   }
 
   billingCache.set(user.uid, resolved);
 
+  const useUpiPlan = upiPlanActive && resolved.plan === "free";
+  const useRzpPlan = !useUpiPlan && rzpPlanActive && resolved.plan === "free" && rzp;
+  const mergedPlan: PlanId = useUpiPlan ? upi.plan : useRzpPlan ? rzp.plan : resolved.plan;
   return {
-    configured: true,
+    configured,
+    stripeConfigured,
+    razorpayConfigured,
+    directUpiConfigured,
     authenticated: true,
-    plan: resolved.plan,
-    status: resolved.status,
-    interval: resolved.interval,
-    currency: resolved.currency,
-    currentPeriodEnd: resolved.currentPeriodEnd,
-    cancelAtPeriodEnd: resolved.cancelAtPeriodEnd,
-    creditBalance: resolved.creditBalance,
+    plan: mergedPlan,
+    status: useUpiPlan ? upi.status : useRzpPlan ? "active" : resolved.status,
+    interval: useUpiPlan ? upi.interval : useRzpPlan ? rzp.interval : resolved.interval,
+    currency: useUpiPlan ? upi.currency : useRzpPlan ? rzp.currency : resolved.currency,
+    currentPeriodEnd: useUpiPlan
+      ? upi.currentPeriodEnd
+      : useRzpPlan
+        ? rzp.currentPeriodEnd
+        : resolved.currentPeriodEnd,
+    cancelAtPeriodEnd: useUpiPlan || useRzpPlan ? false : resolved.cancelAtPeriodEnd,
+    creditBalance: resolved.creditBalance + extraCredits,
     hasPortalAccess: Boolean(resolved.customerId),
-    usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, resolved.plan, idToken),
+    usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, mergedPlan, idToken),
   };
 }
 

@@ -206,9 +206,66 @@
           "type": "string",
           "enum": ["none", "active", "trialing", "past_due", "canceled", "incomplete"]
         },
+        "interval": { "type": "string", "enum": ["monthly", "yearly"] },
+        "currency": { "type": "string", "enum": ["USD", "INR"] },
+        "currentPeriodEnd": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "plan", "status", "updatedAt"]
+    },
+    "DirectUpiConfig": {
+      "title": "Direct UPI Receiver Config",
+      "description": "Admin-configured personal or merchant UPI VPA settings for zero-gateway direct INR payments.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "vpa": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 256,
+          "pattern": "^[a-zA-Z0-9._\\-]{2,256}@[a-zA-Z]{2,64}$"
+        },
+        "payeeName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "instructions": { "type": "string", "maxLength": 240 },
+        "updatedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "vpa", "payeeName", "updatedBy", "updatedAt"]
+    },
+    "UpiPayment": {
+      "title": "Direct UPI Payment Claim",
+      "description": "User-submitted direct UPI payment claim keyed by utr_{12-digit-UTR} awaiting admin verification.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "payerEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "kind": { "type": "string", "enum": ["plan", "credits"] },
+        "plan": { "type": "string", "enum": ["pro", "business"] },
+        "interval": { "type": "string", "enum": ["monthly", "yearly"] },
+        "packId": { "type": "string", "enum": ["starter", "creator", "studio"] },
+        "credits": { "type": "integer" },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "utr": { "type": "string", "pattern": "^[0-9]{12}$", "minLength": 12, "maxLength": 12 },
+        "payerNote": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 160 },
+        "reviewedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "payerEmail",
+        "kind",
+        "amountMinor",
+        "currency",
+        "utr",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "CreditAlertConfig": {
       "title": "Admin Credit Alert Config",
@@ -297,7 +354,11 @@
     },
     "/adminSettings/{settingId}": {
       "schema": { "$ref": "#/entities/CreditAlertConfig" },
-      "description": "Admin-only configuration documents (such as creditAlerts email threshold settings)."
+      "description": "Admin-only configuration documents (creditAlerts and upiConfig)."
+    },
+    "/upiPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/UpiPayment" },
+      "description": "Direct UPI payment claims keyed by utr_{12-digit-UTR}; readable by owner and admins, reviewed exclusively by admins."
     }
   }
 }

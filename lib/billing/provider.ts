@@ -164,6 +164,11 @@ export function isPaymentsConfigured(): boolean {
   if (provider === "stripe" && (key.startsWith("sk_") || key.startsWith("rk_"))) {
     return true;
   }
+  const rzpKey = process.env.RAZORPAY_KEY_ID?.trim() ?? "";
+  const rzpSecret = process.env.RAZORPAY_KEY_SECRET?.trim() ?? "";
+  if ((rzpKey.startsWith("rzp_test_") || rzpKey.startsWith("rzp_live_")) && rzpSecret.length >= 8) {
+    return true;
+  }
   return getPaymentProvider().isConfigured();
 }
 

@@ -175,6 +175,9 @@ export interface BillingUsageSnapshot {
 
 export interface BillingSnapshot {
   configured: boolean;
+  stripeConfigured?: boolean;
+  razorpayConfigured?: boolean;
+  directUpiConfigured?: boolean;
   authenticated: boolean;
   plan: PlanId;
   status: "none" | "active" | "trialing" | "past_due" | "canceled" | "incomplete";

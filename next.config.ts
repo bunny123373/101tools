@@ -74,7 +74,7 @@ const nextConfig: NextConfig = {
           key: "Content-Security-Policy",
           value: [
             "default-src 'self'",
-            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://www.google.com",
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://www.google.com https://checkout.razorpay.com",
             // Tailwind and Next inject styles at runtime.
             "style-src 'self' 'unsafe-inline'",
             // Canvas exports, object URLs, inline SVG, and Google account avatars.
@@ -86,8 +86,8 @@ const nextConfig: NextConfig = {
             "connect-src 'self' https: wss: ws: data: blob:",
             // ffmpeg.wasm runs its codec in a worker.
             "worker-src 'self' blob:",
-            // Allow Stripe checkout, local blob: PDF previews, and Firebase Auth / Google Sign-In popup/auth iframes.
-            "frame-src 'self' blob: https://js.stripe.com https://hooks.stripe.com https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://apis.google.com https://www.google.com",
+            // Allow Stripe & Razorpay checkout, local blob: PDF previews, and Firebase Auth / Google Sign-In popup/auth iframes.
+            "frame-src 'self' blob: https://js.stripe.com https://hooks.stripe.com https://api.razorpay.com https://checkout.razorpay.com https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://apis.google.com https://www.google.com",
             "object-src 'none'",
             "base-uri 'self'",
             "form-action 'self'",

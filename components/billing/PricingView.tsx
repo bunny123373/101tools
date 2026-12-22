@@ -30,12 +30,118 @@ import { PLATFORM_STATS, TOOL_COUNT } from "@/lib/tools/registry";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
 import { isTrustedStripeRedirect, useBilling } from "./useBilling";
+import { DirectUpiDialog, type DirectUpiSelection } from "./DirectUpiDialog";
+import {
+  formatUpiItemLabel,
+  type DirectUpiConfig,
+  type UpiPaymentRecord,
+} from "@/lib/billing/upi-direct";
+import { getDirectUpiConfig, listUserUpiPayments } from "@/lib/firebase/upi";
+
+interface RazorpaySuccessPayload {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayFailurePayload {
+  error?: {
+    description?: string;
+    reason?: string;
+  };
+}
+
+interface RazorpayCheckoutOptions {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  prefill?: {
+    email?: string;
+    name?: string;
+  };
+  theme?: {
+    color?: string;
+  };
+  handler: (response: RazorpaySuccessPayload) => void | Promise<void>;
+  modal?: {
+    ondismiss?: () => void;
+  };
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (event: "payment.failed", listener: (payload: RazorpayFailurePayload) => void) => void;
+}
+
+interface RazorpayConstructor {
+  new (options: RazorpayCheckoutOptions): RazorpayInstance;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: RazorpayConstructor;
+  }
+}
+
+const RAZORPAY_SCRIPT_SRC = "https://checkout.razorpay.com/v1/checkout.js";
+let razorpayScriptPromise: Promise<void> | null = null;
+
+function loadRazorpayScript(): Promise<void> {
+  if (typeof window === "undefined") {
+    return Promise.reject(new Error("Razorpay Checkout can only open in a browser."));
+  }
+  if (window.Razorpay) {
+    return Promise.resolve();
+  }
+  if (razorpayScriptPromise) {
+    return razorpayScriptPromise;
+  }
+  razorpayScriptPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      `script[src="${RAZORPAY_SCRIPT_SRC}"]`,
+    );
+    if (existing) {
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener(
+        "error",
+        () => {
+          razorpayScriptPromise = null;
+          reject(new Error("Could not load Razorpay Checkout."));
+        },
+        { once: true },
+      );
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = RAZORPAY_SCRIPT_SRC;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      script.remove();
+      razorpayScriptPromise = null;
+      reject(new Error("Could not load Razorpay Checkout."));
+    };
+    document.head.appendChild(script);
+  });
+  return razorpayScriptPromise;
+}
 
 export interface PricingViewProps {
   initialConfigured: boolean;
+  initialStripeConfigured?: boolean;
+  initialRazorpayConfigured?: boolean;
+  initialDirectUpiConfig?: DirectUpiConfig | null;
 }
 
-export function PricingView({ initialConfigured }: PricingViewProps) {
+export function PricingView({
+  initialConfigured,
+  initialStripeConfigured = false,
+  initialRazorpayConfigured = false,
+  initialDirectUpiConfig = null,
+}: PricingViewProps) {
   const searchParams = useSearchParams();
   const { user, signIn, signingIn } = useAuth();
   const { snapshot, currency, setCurrency, refresh, getIdToken } = useBilling();
@@ -43,8 +149,59 @@ export function PricingView({ initialConfigured }: PricingViewProps) {
   const [interval, setInterval] = React.useState<BillingInterval>("yearly");
   const [busyKey, setBusyKey] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
+  const [razorpayNotice, setRazorpayNotice] = React.useState<{
+    title: string;
+    body: string;
+  } | null>(null);
+  const [directUpiConfig, setDirectUpiConfig] = React.useState<DirectUpiConfig | null>(
+    initialDirectUpiConfig,
+  );
+  const [upiDialogSelection, setUpiDialogSelection] = React.useState<DirectUpiSelection | null>(
+    null,
+  );
+  const [upiClaims, setUpiClaims] = React.useState<UpiPaymentRecord[]>([]);
 
-  const configured = snapshot ? snapshot.configured : initialConfigured;
+  React.useEffect(() => {
+    if (!user?.emailVerified) {
+      setDirectUpiConfig(initialDirectUpiConfig);
+      setUpiClaims([]);
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([getDirectUpiConfig(), listUserUpiPayments(user.uid)]).then(
+      ([remoteConfig, claims]) => {
+        if (cancelled) return;
+        if (remoteConfig) {
+          setDirectUpiConfig(remoteConfig);
+        } else {
+          setDirectUpiConfig(initialDirectUpiConfig);
+        }
+        setUpiClaims(claims);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid, user?.emailVerified, initialDirectUpiConfig]);
+
+  const directUpiEnabled = Boolean(directUpiConfig?.enabled && directUpiConfig.vpa);
+  const stripeConfigured = snapshot?.stripeConfigured ?? initialStripeConfigured;
+  const razorpayConfigured = snapshot?.razorpayConfigured ?? initialRazorpayConfigured;
+  const configured = Boolean(
+    stripeConfigured || razorpayConfigured || directUpiEnabled || (snapshot?.configured ?? initialConfigured),
+  );
+  const useDirectUpi = Boolean(currency === "INR" && directUpiEnabled);
+  const useRazorpay = Boolean(
+    !useDirectUpi && razorpayConfigured && (currency === "INR" || !stripeConfigured),
+  );
+  const activeGatewayLabel = useDirectUpi
+    ? "Direct UPI (zero gateway fees, admin-verified)"
+    : useRazorpay
+      ? "Razorpay (UPI, Cards & Netbanking)"
+      : stripeConfigured
+        ? "Stripe"
+        : "Direct UPI, Razorpay, or Stripe";
+
   const activePlan = snapshot?.plan ?? "free";
   const checkoutState = searchParams.get("checkout");
   const creditsState = searchParams.get("credits");
@@ -57,26 +214,222 @@ export function PricingView({ initialConfigured }: PricingViewProps) {
     }
   }, [checkoutState, creditsState, refresh]);
 
+  const ensureAuthToken = async (): Promise<string | null> => {
+    let token = await getIdToken();
+    if (!token) {
+      const signed = await signIn();
+      if (!signed) return null;
+      token = await signed.user.getIdToken().catch(() => null);
+      if (!token) {
+        setActionError("Could not verify your sign-in session. Please try again.");
+        return null;
+      }
+    }
+    return token;
+  };
+
+  const startRazorpayCheckout = async (
+    orderBody:
+      | { kind: "plan"; plan: PaidPlanId; interval: BillingInterval; currency: BillingCurrency }
+      | { kind: "credits"; packId: CreditPackId; currency: BillingCurrency },
+    busyId: string,
+  ) => {
+    setActionError(null);
+    setRazorpayNotice(null);
+
+    const token = await ensureAuthToken();
+    if (!token) return;
+
+    setBusyKey(busyId);
+    let modalOpened = false;
+    try {
+      const [orderRes] = await Promise.all([
+        fetch("/api/billing/razorpay/order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify(orderBody),
+        }),
+        loadRazorpayScript(),
+      ]);
+
+      const orderData = (await orderRes.json().catch(() => null)) as
+        | {
+            ok: true;
+            orderId: string;
+            amount: number;
+            currency: BillingCurrency;
+            keyId: string;
+            name: string;
+            description: string;
+          }
+        | { ok: false; error?: { message?: string } }
+        | null;
+
+      if (!orderRes.ok || !orderData || !orderData.ok || !orderData.orderId || !orderData.keyId) {
+        setActionError(
+          orderData && !orderData.ok && orderData.error?.message
+            ? orderData.error.message
+            : `Could not create Razorpay order (HTTP ${orderRes.status}).`,
+        );
+        return;
+      }
+
+      const RazorpayCtor = window.Razorpay;
+      if (!RazorpayCtor) {
+        setActionError("Razorpay Checkout script did not initialize. Please disable blockers and retry.");
+        return;
+      }
+
+      const rzp = new RazorpayCtor({
+        key: orderData.keyId,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: orderData.name,
+        description: orderData.description,
+        order_id: orderData.orderId,
+        prefill: {
+          email: user?.email ?? undefined,
+          name: user?.displayName ?? undefined,
+        },
+        theme: { color: "#ff3b30" },
+        handler: async (payment) => {
+          setBusyKey(busyId);
+          setActionError(null);
+          try {
+            const verifyToken = (await getIdToken()) ?? token;
+            const verifyRes = await fetch("/api/billing/razorpay/verify", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${verifyToken}`,
+              },
+              body: JSON.stringify({
+                razorpay_order_id: payment.razorpay_order_id,
+                razorpay_payment_id: payment.razorpay_payment_id,
+                razorpay_signature: payment.razorpay_signature,
+              }),
+            });
+            const verifyData = (await verifyRes.json().catch(() => null)) as
+              | {
+                  ok: true;
+                  alreadyProcessed?: boolean;
+                  kind: "plan" | "credits";
+                  plan?: string;
+                  creditsAdded?: number;
+                  method?: string;
+                }
+              | { ok: false; error?: { message?: string } }
+              | null;
+
+            if (!verifyRes.ok || !verifyData || !verifyData.ok) {
+              setActionError(
+                verifyData && !verifyData.ok && verifyData.error?.message
+                  ? verifyData.error.message
+                  : `Payment verification failed (HTTP ${verifyRes.status}). Contact support with payment ID ${payment.razorpay_payment_id}.`,
+              );
+              return;
+            }
+
+            await refresh();
+            const methodLabel = verifyData.method ? ` via ${verifyData.method.toUpperCase()}` : "";
+            if (verifyData.kind === "credits") {
+              const title = "AI credits added";
+              const body = `Razorpay verified payment ${payment.razorpay_payment_id}${methodLabel}. ${
+                verifyData.creditsAdded
+                  ? `${verifyData.creditsAdded.toLocaleString()} credits are now available in your balance.`
+                  : "Your credit balance has been updated."
+              }`;
+              setRazorpayNotice({ title, body });
+              toast.success(title, body);
+            } else {
+              const title = "Payment verified";
+              const body = `Razorpay verified payment ${payment.razorpay_payment_id}${methodLabel}. Your ${
+                verifyData.plan ? verifyData.plan.toUpperCase() : "paid"
+              } plan limits are active now.`;
+              setRazorpayNotice({ title, body });
+              toast.success(title, body);
+            }
+          } catch {
+            setActionError(
+              `Network error while verifying payment ${payment.razorpay_payment_id}. Please refresh your dashboard before retrying.`,
+            );
+          } finally {
+            setBusyKey(null);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setBusyKey(null);
+          },
+        },
+      });
+
+      rzp.on("payment.failed", (failure) => {
+        const message =
+          failure.error?.description ?? "Razorpay could not complete the payment. No entitlement was changed.";
+        setActionError(message);
+        setBusyKey(null);
+      });
+
+      rzp.open();
+      modalOpened = true;
+    } catch (error) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : "Network error while starting Razorpay Checkout.",
+      );
+    } finally {
+      if (!modalOpened) {
+        setBusyKey(null);
+      }
+    }
+  };
+
+  const openDirectUpiFor = async (selection: DirectUpiSelection) => {
+    setActionError(null);
+    setRazorpayNotice(null);
+    let activeUser = user;
+    if (!activeUser) {
+      const signed = await signIn();
+      if (!signed) return;
+      activeUser = signed.user;
+    }
+    const cfg = directUpiConfig ?? (await getDirectUpiConfig());
+    if (!cfg || !cfg.enabled) {
+      setActionError("Direct UPI is not enabled yet. Set your UPI ID in Admin → Revenue first.");
+      return;
+    }
+    setDirectUpiConfig(cfg);
+    setUpiDialogSelection(selection);
+  };
+
   const startSubscriptionCheckout = async (planId: PaidPlanId) => {
     setActionError(null);
+    setRazorpayNotice(null);
     if (!configured) {
       toast.info(
-        "Stripe is not connected yet",
-        "Set PAYMENT_PROVIDER=stripe, STRIPE_SECRET_KEY, and STRIPE_WEBHOOK_SECRET to enable live checkout.",
+        "Payments are not configured yet",
+        "Add your own UPI ID in Admin → Revenue (no Razorpay needed), or connect Razorpay/Stripe keys.",
       );
       return;
     }
 
-    let token = await getIdToken();
-    if (!token) {
-      const signed = await signIn();
-      if (!signed) return;
-      token = await signed.user.getIdToken().catch(() => null);
-      if (!token) {
-        setActionError("Could not verify your sign-in session. Please try again.");
-        return;
-      }
+    if (useDirectUpi) {
+      await openDirectUpiFor({ kind: "plan", plan: planId, interval });
+      return;
     }
+
+    if (useRazorpay) {
+      await startRazorpayCheckout(
+        { kind: "plan", plan: planId, interval, currency },
+        `plan:${planId}`,
+      );
+      return;
+    }
+
+    const token = await ensureAuthToken();
+    if (!token) return;
 
     setBusyKey(`plan:${planId}`);
     try {
@@ -118,24 +471,27 @@ export function PricingView({ initialConfigured }: PricingViewProps) {
 
   const startCreditCheckout = async (packId: CreditPackId) => {
     setActionError(null);
+    setRazorpayNotice(null);
     if (!configured) {
       toast.info(
-        "Stripe is not connected yet",
-        "Set PAYMENT_PROVIDER=stripe, STRIPE_SECRET_KEY, and STRIPE_WEBHOOK_SECRET to enable credit packs.",
+        "Payments are not configured yet",
+        "Add your own UPI ID in Admin → Revenue (no Razorpay needed), or connect Razorpay/Stripe keys.",
       );
       return;
     }
 
-    let token = await getIdToken();
-    if (!token) {
-      const signed = await signIn();
-      if (!signed) return;
-      token = await signed.user.getIdToken().catch(() => null);
-      if (!token) {
-        setActionError("Could not verify your sign-in session. Please try again.");
-        return;
-      }
+    if (useDirectUpi) {
+      await openDirectUpiFor({ kind: "credits", packId });
+      return;
     }
+
+    if (useRazorpay) {
+      await startRazorpayCheckout({ kind: "credits", packId, currency }, `pack:${packId}`);
+      return;
+    }
+
+    const token = await ensureAuthToken();
+    if (!token) return;
 
     setBusyKey(`pack:${packId}`);
     try {
@@ -245,17 +601,73 @@ export function PricingView({ initialConfigured }: PricingViewProps) {
         </Callout>
       ) : null}
 
-      {!configured ? (
-        <Callout tone="warning" title="Stripe checkout is awaiting your keys">
-          The pricing, USD/INR switcher, credit packs, and Stripe webhook endpoints are wired up.
-          Live payments stay turned off until <code>PAYMENT_PROVIDER=stripe</code>,{" "}
-          <code>STRIPE_SECRET_KEY</code>, and <code>STRIPE_WEBHOOK_SECRET</code> are configured on
-          the server — nothing will ever simulate a fake charge.
+      {razorpayNotice ? (
+        <Callout tone="success" title={razorpayNotice.title}>
+          {razorpayNotice.body} Check your updated allowance in your{" "}
+          <Link href="/dashboard" className="text-brand-500 underline underline-offset-2">
+            Dashboard
+          </Link>
+          .
         </Callout>
       ) : null}
 
+      {!configured ? (
+        <Callout tone="warning" title="Set up your own UPI ID or connect a gateway">
+          For <strong>Direct UPI with no Razorpay or fees</strong>, add your personal or merchant
+          UPI ID in{" "}
+          <Link href="/admin/revenue" className="font-medium text-brand-500 underline underline-offset-2">
+            Admin → Revenue
+          </Link>{" "}
+          (accepts Google Pay, PhonePe, Paytm &amp; BHIM via QR + UTR verification). You can also
+          connect Razorpay or Stripe keys later if you want automated webhooks. Nothing will ever
+          simulate a fake charge.
+        </Callout>
+      ) : null}
+
+      {upiClaims.length > 0 ? (
+        <div className="rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[var(--text-ink)]">Your Direct UPI submissions</h2>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Updated when verified by admin
+            </span>
+          </div>
+          <div className="mt-3 divide-y divide-[var(--surface-line)]">
+            {upiClaims.slice(0, 5).map((claim) => (
+              <div
+                key={claim.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-[var(--text-ink)]">
+                    {formatUpiItemLabel(claim)} ·{" "}
+                    <span className="font-mono">{formatMoney(claim.amountMinor, "INR")}</span>
+                  </p>
+                  <p className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">
+                    UTR: {claim.utr}
+                    {claim.adminNote ? ` · ${claim.adminNote}` : ""}
+                  </p>
+                </div>
+                <span
+                  className={cn(
+                    "shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-[0.04em]",
+                    claim.status === "approved"
+                      ? "bg-emerald-500/15 text-emerald-500"
+                      : claim.status === "rejected"
+                        ? "bg-red-500/15 text-red-500"
+                        : "bg-amber-500/15 text-amber-500",
+                  )}
+                >
+                  {claim.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {actionError ? (
-        <Callout tone="warning" title="Could not continue to Stripe">
+        <Callout tone="warning" title="Could not complete checkout">
           {actionError}
         </Callout>
       ) : null}
@@ -311,7 +723,7 @@ export function PricingView({ initialConfigured }: PricingViewProps) {
               <span className="font-mono tabular-nums text-[var(--text-ink)]">
                 {snapshot.creditBalance.toLocaleString()} credits
               </span>
-              {snapshot.hasPortalAccess && configured ? (
+              {snapshot.hasPortalAccess && stripeConfigured ? (
                 <button
                   type="button"
                   disabled={busyKey === "portal"}
@@ -362,6 +774,9 @@ export function PricingView({ initialConfigured }: PricingViewProps) {
             interval={interval}
             highlighted={plan.id === "pro"}
             configured={configured}
+            stripeConfigured={stripeConfigured}
+            useDirectUpi={useDirectUpi}
+            useRazorpay={useRazorpay}
             isCurrent={activePlan === plan.id}
             hasPortalAccess={Boolean(snapshot?.hasPortalAccess)}
             busy={busyKey === `plan:${plan.id}` || busyKey === "portal" || signingIn}
@@ -455,7 +870,13 @@ export function PricingView({ initialConfigured }: PricingViewProps) {
                   disabled={!configured || busyKey !== null}
                   onClick={() => void startCreditCheckout(pack.id)}
                 >
-                  {configured ? `Buy ${pack.credits.toLocaleString()} credits` : "Connect Stripe to buy"}
+                  {configured
+                    ? useDirectUpi
+                      ? `Pay via Direct UPI (${formatMoney(minor, currency)})`
+                      : useRazorpay
+                        ? `Pay with UPI / Card (${formatMoney(minor, currency)})`
+                        : `Buy ${pack.credits.toLocaleString()} credits`
+                    : "Set up Direct UPI or Stripe"}
                 </Button>
               </div>
             );
@@ -546,21 +967,23 @@ export function PricingView({ initialConfigured }: PricingViewProps) {
         <h2>Security &amp; billing guarantees</h2>
         <ul>
           <li>
-            <strong>No card data touches this app.</strong> Subscriptions, credit packs, and
-            invoices run directly on hosted Stripe Checkout and the Stripe Billing Portal.
+            <strong>No card data or UPI PIN touches this app.</strong> Direct UPI payments go
+            straight to the receiver&apos;s UPI ID using your own GPay, PhonePe, Paytm, or BHIM app;
+            optional Razorpay or Stripe checkouts remain hosted on their servers.
           </li>
           <li>
-            <strong>Server-authoritative pricing.</strong> Amounts in USD ($) and INR (₹) are
-            always looked up on the server before creating a checkout session.
+            <strong>Authoritative pricing &amp; unique UTRs.</strong> Amounts in USD ($) and INR (₹)
+            come from the server catalog, and Direct UPI claims use the 12-digit UTR as a unique key
+            so the same transfer can never be submitted or credited twice.
           </li>
           <li>
-            <strong>Verified webhook fulfillment.</strong> Plans and credits only activate after a
-            signature-verified Stripe webhook confirms payment, with idempotency protection so
-            duplicate events can never double-grant credits.
+            <strong>Verified fulfillment.</strong> Direct UPI claims stay <em>pending</em> until an
+            admin confirms the transfer in their bank/UPI app and clicks Approve; gateway payments
+            verify via HMAC-SHA256 signatures.
           </li>
           <li>
-            <strong>Cancel anytime.</strong> Manage or cancel your subscription directly inside the
-            Stripe Customer Portal from your Dashboard.
+            <strong>Cancel anytime.</strong> Stripe subscribers can manage or cancel directly inside
+            the Customer Portal from the Dashboard.
           </li>
         </ul>
 
@@ -579,7 +1002,7 @@ export function PricingView({ initialConfigured }: PricingViewProps) {
         <ShieldCheck className="size-4 shrink-0 text-emerald-500" aria-hidden="true" />
         <span>
           Prices are displayed in {currency === "INR" ? "Indian Rupees (INR)" : "US Dollars (USD)"} and
-          processed securely by Stripe.
+          processed securely by {activeGatewayLabel}.
         </span>
       </div>
 
@@ -587,6 +1010,19 @@ export function PricingView({ initialConfigured }: PricingViewProps) {
         title="Need custom volume or team billing?"
         body="Tell us what workflows you run most often and we will tailor the roadmap around real usage."
       />
+
+      {user && directUpiConfig ? (
+        <DirectUpiDialog
+          open={upiDialogSelection !== null}
+          onClose={() => setUpiDialogSelection(null)}
+          user={user}
+          config={directUpiConfig}
+          selection={upiDialogSelection}
+          onSubmitted={(record) => {
+            setUpiClaims((prev) => [record, ...prev.filter((item) => item.id !== record.id)]);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -597,6 +1033,9 @@ interface PlanCardProps {
   interval: BillingInterval;
   highlighted: boolean;
   configured: boolean;
+  stripeConfigured: boolean;
+  useDirectUpi: boolean;
+  useRazorpay: boolean;
   isCurrent: boolean;
   hasPortalAccess: boolean;
   busy: boolean;
@@ -611,6 +1050,9 @@ function PlanCard({
   interval,
   highlighted,
   configured,
+  stripeConfigured,
+  useDirectUpi,
+  useRazorpay,
   isCurrent,
   hasPortalAccess,
   busy,
@@ -679,7 +1121,7 @@ function PlanCard({
           <Button variant="secondary" href="/tools" className="w-full">
             {isCurrent ? "Keep using Free" : "Explore free tools"}
           </Button>
-        ) : isCurrent && hasPortalAccess && configured ? (
+        ) : isCurrent && hasPortalAccess && stripeConfigured ? (
           <Button
             type="button"
             variant="secondary"
@@ -699,10 +1141,18 @@ function PlanCard({
             onClick={() => onSubscribe(paidPlanId)}
           >
             {!configured
-              ? "Connect Stripe to enable"
-              : signedIn
-                ? `Upgrade to ${plan.name}`
-                : `Sign in & choose ${plan.name}`}
+              ? "Set up Direct UPI or Stripe"
+              : useDirectUpi
+                ? signedIn
+                  ? "Pay via Direct UPI"
+                  : "Sign in & pay via UPI"
+                : useRazorpay
+                  ? signedIn
+                    ? "Pay with UPI / Card"
+                    : "Sign in & pay via UPI"
+                  : signedIn
+                    ? `Upgrade to ${plan.name}`
+                    : `Sign in & choose ${plan.name}`}
           </Button>
         )}
       </div>

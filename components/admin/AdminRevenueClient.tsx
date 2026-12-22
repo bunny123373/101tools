@@ -14,6 +14,7 @@ import { isPlanId, type PlanId } from "@/lib/billing/plans";
 import { formatDateTime } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
 import { TierUsageBreakdownChart, type TierUsageRecord } from "./TierUsageBreakdownChart";
+import { DirectUpiAdminSection } from "./DirectUpiAdminSection";
 
 type AdminPaymentKind = "subscription" | "credits" | "donation";
 type CurrencyFilter = "ALL" | BillingCurrency;
@@ -233,8 +234,11 @@ export function AdminRevenueClient() {
 
   return (
     <div className="flex flex-col gap-10">
+      {/* Section 0: Direct UPI (Zero-gateway, no Razorpay) */}
+      <DirectUpiAdminSection />
+
       {/* Section 1: Stripe Revenue & Subscriptions */}
-      <section className="space-y-5">
+      <section className="space-y-5 border-t border-[var(--surface-line)] pt-8">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-[var(--text-ink)]">

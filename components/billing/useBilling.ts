@@ -107,6 +107,9 @@ async function fetchBillingSnapshotShared(
 
       const next: BillingSnapshot = {
         configured: data.configured,
+        stripeConfigured: data.stripeConfigured,
+        razorpayConfigured: data.razorpayConfigured,
+        directUpiConfigured: data.directUpiConfigured,
         authenticated: data.authenticated,
         plan: data.plan,
         status: data.status,

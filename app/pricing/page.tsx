@@ -3,6 +3,9 @@ import type { Metadata } from "next";
 import { PageShell } from "@/components/layout/PageShell";
 import { PricingView } from "@/components/billing/PricingView";
 import { isPaymentsConfigured } from "@/lib/billing/provider";
+import { isStripeBillingConfigured } from "@/lib/billing/stripe-provider";
+import { isRazorpayConfigured } from "@/lib/billing/razorpay-provider";
+import { getEnvDirectUpiConfig } from "@/lib/billing/upi-server";
 import { clampDescription } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -10,13 +13,16 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Pricing",
   description: clampDescription(
-    "Keep using all browser-local Balu Tools free forever, or upgrade to Pro, Business, or non-expiring AI credit packs in USD ($) or INR (₹) via Stripe.",
+    "Keep using all browser-local Balu Tools free forever, or upgrade to Pro, Business, or non-expiring AI credit packs in INR (₹) via Direct UPI, Razorpay, or USD ($) via Stripe.",
   ),
   alternates: { canonical: "/pricing" },
 };
 
 export default function PricingPage() {
-  const paymentsConfigured = isPaymentsConfigured();
+  const envUpi = getEnvDirectUpiConfig();
+  const stripeConfigured = isStripeBillingConfigured();
+  const razorpayConfigured = isRazorpayConfigured();
+  const paymentsConfigured = isPaymentsConfigured() || Boolean(envUpi);
 
   return (
     <PageShell
@@ -37,7 +43,12 @@ export default function PricingPage() {
           </div>
         }
       >
-        <PricingView initialConfigured={paymentsConfigured} />
+        <PricingView
+          initialConfigured={paymentsConfigured}
+          initialStripeConfigured={stripeConfigured}
+          initialRazorpayConfigured={razorpayConfigured}
+          initialDirectUpiConfig={envUpi}
+        />
       </React.Suspense>
     </PageShell>
   );

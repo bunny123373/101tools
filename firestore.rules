@@ -418,6 +418,80 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSubscriptionEntitlement(data, userId) {
+      return data.keys().hasAll(['ownerId', 'plan', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'plan', 'status', 'interval', 'currency', 'currentPeriodEnd', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.plan is string
+        && data.plan in ['free', 'pro', 'business']
+        && data.status is string
+        && data.status in ['none', 'active', 'trialing', 'past_due', 'canceled', 'incomplete']
+        && (!('interval' in data) || (data.interval is string && data.interval in ['monthly', 'yearly']))
+        && (!('currency' in data) || (data.currency is string && data.currency in ['USD', 'INR']))
+        && (!('currentPeriodEnd' in data) || (data.currentPeriodEnd is string && data.currentPeriodEnd.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDirectUpiConfig(data) {
+      return data.keys().hasAll(['enabled', 'vpa', 'payeeName', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['enabled', 'vpa', 'payeeName', 'instructions', 'updatedBy', 'updatedAt'])
+        && data.enabled is bool
+        && data.vpa is string
+        && data.vpa.size() >= 5
+        && data.vpa.size() <= 256
+        && data.vpa.matches('^[a-zA-Z0-9._\\-]{2,256}@[a-zA-Z]{2,64}$')
+        && data.payeeName is string
+        && data.payeeName.size() >= 2
+        && data.payeeName.size() <= 80
+        && isValidOptionalString(data, 'instructions', 240)
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUpiPayment(data) {
+      return data.keys().hasAll(['ownerId', 'payerEmail', 'kind', 'amountMinor', 'currency', 'utr', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'payerEmail', 'kind', 'plan', 'interval', 'packId', 'credits',
+          'amountMinor', 'currency', 'utr', 'payerNote', 'status',
+          'adminNote', 'reviewedBy', 'reviewedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.payerEmail is string
+        && data.payerEmail.size() >= 3
+        && data.payerEmail.size() <= 254
+        && data.kind is string
+        && data.kind in ['plan', 'credits']
+        && (
+          (data.kind == 'plan'
+            && ('plan' in data) && data.plan is string && data.plan in ['pro', 'business']
+            && ('interval' in data) && data.interval is string && data.interval in ['monthly', 'yearly']
+            && !('packId' in data)
+            && !('credits' in data)) ||
+          (data.kind == 'credits'
+            && ('packId' in data) && data.packId is string && data.packId in ['starter', 'creator', 'studio']
+            && ('credits' in data) && data.credits is int && data.credits >= 1 && data.credits <= 10000
+            && !('plan' in data)
+            && !('interval' in data))
+        )
+        && data.amountMinor is int
+        && data.amountMinor >= 100
+        && data.amountMinor <= 10000000
+        && data.currency == 'INR'
+        && data.utr is string
+        && data.utr.size() == 12
+        && data.utr.matches('^[0-9]{12}$')
+        && isValidOptionalString(data, 'payerNote', 160)
+        && data.status is string
+        && data.status in ['pending', 'approved', 'rejected']
+        && isValidOptionalString(data, 'adminNote', 160)
+        && (!('reviewedBy' in data) || isValidId(data.reviewedBy))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ------------------------------------------------------------------
     // Collections
     // ------------------------------------------------------------------
@@ -729,7 +803,7 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Subcollection: System-managed subscriber tier entitlements (strictly read-only to clients)
+      // Subcollection: System/admin-managed subscriber tier entitlements (strictly read-only to non-admin clients)
       match /entitlements/{entitlementId} {
         allow get: if isVerifiedSignedIn()
           && isValidId(userId)
@@ -739,7 +813,14 @@ service cloud.firestore {
 
         allow list: if isAdmin() && resource.data.ownerId == userId;
 
-        allow create, update, delete: if false;
+        allow create, update: if isAdmin()
+          && isValidId(userId)
+          && entitlementId == 'current'
+          && isValidSubscriptionEntitlement(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if false;
       }
     }
 
@@ -823,38 +904,99 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Admin Settings — email alert thresholds and operator configuration (strictly admin-only)
+    // Admin Settings — email alert thresholds and Direct UPI receiver config
     match /adminSettings/{settingId} {
-      allow get: if isAdmin()
-        && isValidId(settingId)
-        && settingId == 'creditAlerts';
+      allow get: if (isAdmin() && isValidId(settingId) && settingId == 'creditAlerts')
+        || (isVerifiedSignedIn() && isValidId(settingId) && settingId == 'upiConfig');
 
       allow list: if false;
 
       allow create: if isAdmin()
         && isValidId(settingId)
-        && settingId == 'creditAlerts'
-        && isValidCreditAlertConfig(incoming())
-        && incoming().updatedAt == request.time;
+        && (
+          (settingId == 'creditAlerts' && isValidCreditAlertConfig(incoming()) && incoming().updatedAt == request.time) ||
+          (settingId == 'upiConfig' && isValidDirectUpiConfig(incoming()) && incoming().updatedAt == request.time)
+        );
 
       allow update: if isAdmin()
         && isValidId(settingId)
-        && settingId == 'creditAlerts'
-        && isValidCreditAlertConfig(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (
+            settingId == 'creditAlerts'
+            && isValidCreditAlertConfig(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'enabled',
+              'recipientEmail',
+              'monthlyTokenThreshold',
+              'monthlyAiRunThreshold',
+              'quotaUtilizationPct',
+              'cooldownHours',
+              'notifyOnFreeTierSpike',
+              'notifyOnProTierSpike',
+              'notifyOnBusinessTierSpike',
+              'lastTriggeredAt',
+              'lastTriggeredReason',
+              'updatedBy',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            settingId == 'upiConfig'
+            && isValidDirectUpiConfig(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'enabled',
+              'vpa',
+              'payeeName',
+              'instructions',
+              'updatedBy',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Direct UPI Payment Claims — keyed by utr_{12-digit-UTR} for uniqueness, verified by admins only
+    match /upiPayments/{paymentId} {
+      allow get: if isVerifiedSignedIn()
+        && isValidId(paymentId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow list: if isVerifiedSignedIn()
+        && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedSignedIn()
+        && isValidId(paymentId)
+        && isValidUpiPayment(incoming())
+        && incoming().ownerId == request.auth.uid
+        && paymentId == 'utr_' + incoming().utr
+        && incoming().status == 'pending'
+        && !('adminNote' in incoming())
+        && !('reviewedBy' in incoming())
+        && !('reviewedAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(paymentId)
+        && isValidUpiPayment(incoming())
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().ownerId == existing().ownerId
+        && incoming().utr == existing().utr
+        && incoming().amountMinor == existing().amountMinor
+        && incoming().currency == existing().currency
+        && incoming().createdAt == existing().createdAt
+        && incoming().reviewedBy == request.auth.uid
+        && incoming().reviewedAt == request.time
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'enabled',
-          'recipientEmail',
-          'monthlyTokenThreshold',
-          'monthlyAiRunThreshold',
-          'quotaUtilizationPct',
-          'cooldownHours',
-          'notifyOnFreeTierSpike',
-          'notifyOnProTierSpike',
-          'notifyOnBusinessTierSpike',
-          'lastTriggeredAt',
-          'lastTriggeredReason',
-          'updatedBy',
+          'status',
+          'adminNote',
+          'reviewedBy',
+          'reviewedAt',
           'updatedAt'
         ]);
 
