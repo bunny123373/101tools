@@ -666,7 +666,9 @@ function PlanCard({
         <p className="mt-1 min-h-[1.25rem] text-xs text-[var(--text-muted)]">
           {priceEntry
             ? interval === "yearly"
-              ? `Billed ${formatMoney(priceEntry.yearlyMinor, currency)} yearly (save ~${priceEntry.yearlySavingsPercent}%)`
+              ? priceEntry.yearlySavingsPercent > 0
+                ? `Billed ${formatMoney(priceEntry.yearlyMinor, currency)} yearly (save ~${priceEntry.yearlySavingsPercent}%)`
+                : `Billed ${formatMoney(priceEntry.yearlyMinor, currency)} yearly`
               : "Billed monthly · cancel anytime"
             : "Forever free · no card needed"}
         </p>

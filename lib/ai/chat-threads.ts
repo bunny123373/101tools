@@ -68,13 +68,55 @@ function isSafeHttpUrl(raw: string): boolean {
   }
 }
 
+const utf8Encoder = typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
+
+function utf8ByteLength(value: string): number {
+  if (utf8Encoder) return utf8Encoder.encode(value).byteLength;
+  let bytes = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      bytes += 4;
+      i += 1;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+export function truncateToUtf8Bytes(value: string, maxBytes: number): string {
+  if (utf8ByteLength(value) <= maxBytes) return value;
+  let bytes = 0;
+  let end = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    let charBytes = 3;
+    let step = 1;
+    if (code < 0x80) charBytes = 1;
+    else if (code < 0x800) charBytes = 2;
+    else if (code >= 0xd800 && code <= 0xdbff) {
+      charBytes = 4;
+      step = 2;
+    }
+    if (bytes + charBytes > maxBytes) break;
+    bytes += charBytes;
+    end = i + step;
+    if (step === 2) i += 1;
+  }
+  return value.slice(0, end);
+}
+
 export function sanitizeTitle(raw: string): string {
-  const cleaned = raw.replace(/\s+/g, " ").trim().slice(0, CHAT_THREAD_LIMITS.titleMax);
+  const cleaned = truncateToUtf8Bytes(raw.replace(/\s+/g, " ").trim(), CHAT_THREAD_LIMITS.titleMax);
   return cleaned.length > 0 ? cleaned : "New chat";
 }
 
 export function sanitizePreview(raw: string): string {
-  return raw.replace(/[#*_`>~]+/g, " ").replace(/\s+/g, " ").trim().slice(0, CHAT_THREAD_LIMITS.previewMax);
+  return truncateToUtf8Bytes(
+    raw.replace(/[#*_`>~]+/g, " ").replace(/\s+/g, " ").trim(),
+    CHAT_THREAD_LIMITS.previewMax,
+  );
 }
 
 export function deriveThreadTitle(
@@ -148,7 +190,8 @@ export function sanitizeSavedMessages(messages: SavedChatMessage[]): SavedChatMe
 
 /**
  * Serializes sanitized messages into a JSON string strictly bounded below
- * `CHAT_THREAD_LIMITS.messagesJsonMax`, dropping oldest turns if needed.
+ * `CHAT_THREAD_LIMITS.messagesJsonMax` UTF-8 bytes (matching firestore.rules),
+ * dropping oldest turns if needed.
  */
 export function serializeMessagesForStorage(messages: SavedChatMessage[]): {
   json: string;
@@ -156,12 +199,15 @@ export function serializeMessagesForStorage(messages: SavedChatMessage[]): {
 } {
   let list = sanitizeSavedMessages(messages);
   let json = JSON.stringify(list);
-  while (json.length > CHAT_THREAD_LIMITS.messagesJsonMax && list.length > 1) {
+  while (utf8ByteLength(json) > CHAT_THREAD_LIMITS.messagesJsonMax && list.length > 1) {
     list = list.slice(1);
     json = JSON.stringify(list);
   }
-  if (json.length > CHAT_THREAD_LIMITS.messagesJsonMax && list.length === 1) {
-    const single = { ...list[0]!, content: list[0]!.content.slice(0, 40_000) };
+  if (utf8ByteLength(json) > CHAT_THREAD_LIMITS.messagesJsonMax && list.length === 1) {
+    const single = {
+      ...list[0]!,
+      content: truncateToUtf8Bytes(list[0]!.content, 40_000),
+    };
     list = [single];
     json = JSON.stringify(list);
   }

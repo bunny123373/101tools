@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { collectionGroup, getDocs, limit, query, type Timestamp } from "firebase/firestore";
-import { LogIn, RefreshCw, Search } from "lucide-react";
+import { BellRing, LogIn, RefreshCw, Search } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { db } from "@/lib/firebase/client";
 import { Callout } from "@/components/layout/PageShell";
@@ -429,18 +430,27 @@ export function AdminRevenueClient() {
               Firebase admin account.
             </p>
           </div>
-          {user ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              loading={usageLoading}
-              onClick={() => void loadUsage()}
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/admin/settings#credit-alerts"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 text-xs font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)]"
             >
-              <RefreshCw className={cn("size-3.5", usageLoading && "animate-spin")} aria-hidden="true" />
-              Refresh usage
-            </Button>
-          ) : null}
+              <BellRing className="size-3.5 text-brand-500" aria-hidden="true" />
+              Email alerts
+            </Link>
+            {user ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={usageLoading}
+                onClick={() => void loadUsage()}
+              >
+                <RefreshCw className={cn("size-3.5", usageLoading && "animate-spin")} aria-hidden="true" />
+                Refresh usage
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         {!user ? (

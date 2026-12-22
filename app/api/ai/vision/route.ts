@@ -17,7 +17,12 @@
  * becoming a general-purpose file uploader.
  */
 
-import { AiError, isAiConfigured, resolveProvider } from "@/lib/ai/provider";
+import {
+  AiError,
+  isAiConfigured,
+  resolveProvider,
+  shouldPreferCustomProvider,
+} from "@/lib/ai/provider";
 import { isGeminiConfigured, runGeminiVision } from "@/lib/ai/gemini-stream";
 import { HttpError, NO_STORE, guardAiQuota, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
 import {
@@ -59,7 +64,7 @@ export async function POST(request: Request): Promise<Response> {
     ].join("\n");
     const userPrompt = buildImageUserMessage(taskInstruction, body.options);
 
-    if (hasGemini) {
+    if (hasGemini && !shouldPreferCustomProvider()) {
       const geminiResult = await runGeminiVision({
         systemInstruction: systemPrompt,
         prompt: userPrompt,
@@ -77,6 +82,48 @@ export async function POST(request: Request): Promise<Response> {
         },
         { status: 200, headers: NO_STORE },
       );
+    }
+
+    if (shouldPreferCustomProvider() && hasGemini) {
+      try {
+        const provider = resolveProvider();
+        const result = await provider.chat({
+          system: systemPrompt,
+          prompt: userPrompt,
+          images: [{ mime: body.image.mime, base64: body.image.base64 }],
+          maxOutputTokens: 1_200,
+        });
+        if (!result.text) {
+          throw new AiError("upstream", { detail: "the model returned an empty answer" });
+        }
+        await quota.commit(result.usage?.totalTokens);
+        return Response.json(
+          {
+            ok: true as const,
+            output: result.text,
+            model: result.model,
+            usage: result.usage,
+          },
+          { status: 200, headers: NO_STORE },
+        );
+      } catch {
+        const geminiResult = await runGeminiVision({
+          systemInstruction: systemPrompt,
+          prompt: userPrompt,
+          mime: body.image.mime,
+          base64: body.image.base64,
+          maxOutputTokens: 1_500,
+        });
+        await quota.commit();
+        return Response.json(
+          {
+            ok: true as const,
+            output: geminiResult.text,
+            model: geminiResult.model,
+          },
+          { status: 200, headers: NO_STORE },
+        );
+      }
     }
 
     const provider = resolveProvider();

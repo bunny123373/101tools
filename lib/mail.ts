@@ -36,7 +36,11 @@ export interface MailMessage {
   replyTo?: string;
   /** Pre-escaped HTML, or undefined to send text only. */
   html?: string;
+  /** Optional validated override recipient address (admin alerts only). */
+  to?: string;
 }
+
+const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function env(name: string): string | undefined {
   const value = process.env[name];
@@ -49,9 +53,17 @@ export function isMailConfigured(): boolean {
   return Boolean(env("RESEND_API_KEY") && env("MAIL_FROM"));
 }
 
-/** Where mail goes. Kept in one place so both routes agree. */
-function recipient(): string | null {
+/** Where mail goes by default. Kept in one place so routes agree. */
+export function getDefaultMailRecipient(): string {
   return env("MAIL_TO") ?? env("NEXT_PUBLIC_CONTACT_EMAIL") ?? "steveharringtone999@gmail.com";
+}
+
+function recipient(override?: string): string | null {
+  const candidate = override?.trim();
+  if (candidate && candidate.length <= 254 && SIMPLE_EMAIL_RE.test(candidate)) {
+    return candidate;
+  }
+  return getDefaultMailRecipient();
 }
 
 /**
@@ -64,7 +76,7 @@ function recipient(): string | null {
 export async function sendMail(message: MailMessage): Promise<MailOutcome> {
   const apiKey = env("RESEND_API_KEY");
   const from = env("MAIL_FROM");
-  const to = recipient();
+  const to = recipient(message.to);
 
   if (!apiKey || !from || !to) return "not-configured";
 
@@ -221,5 +233,58 @@ export function toolRequestMessage(record: {
       .filter((line) => line !== null)
       .join("\n"),
     html: renderHtml("New tool request", fields),
+  };
+}
+
+export function creditAlertMessage(record: {
+  kind: "test" | "threshold";
+  monthKey: string;
+  reasons: readonly string[];
+  totalTokens: number;
+  monthlyTokenThreshold: number;
+  totalAiRuns: number;
+  monthlyAiRunThreshold: number;
+  quotaUtilizationPct: number;
+  tiers?: readonly { tier: string; users: number; aiRuns: number; tokens: number; utilizationPct: number }[];
+}): { subject: string; text: string; html: string } {
+  const isTest = record.kind === "test";
+  const subject = isTest
+    ? `[Balu Tools] Test API credit alert (${record.monthKey})`
+    : `[Balu Tools] API credit threshold alert (${record.monthKey})`;
+
+  const summary = record.reasons.length > 0 ? record.reasons.join("\n") : "All thresholds are currently within limits.";
+  const tierLines = (record.tiers ?? []).map(
+    (t) => `${t.tier}: ${t.aiRuns.toLocaleString()} runs, ${t.tokens.toLocaleString()} tokens, ${t.utilizationPct.toFixed(1)}% quota (${t.users} users)`,
+  );
+
+  const fields: Field[] = [
+    ["Alert type", isTest ? "Test notification" : "Threshold breached"],
+    ["Period (UTC)", record.monthKey],
+    ["Triggers", summary],
+    ["Monthly tokens", `${record.totalTokens.toLocaleString()} / ${record.monthlyTokenThreshold.toLocaleString()}`],
+    ["Monthly AI runs", `${record.totalAiRuns.toLocaleString()} / ${record.monthlyAiRunThreshold.toLocaleString()}`],
+    ["Quota alert cap", `${record.quotaUtilizationPct}%`],
+    ...(tierLines.length > 0 ? ([["Tier breakdown", tierLines.join("\n")]] satisfies Field[]) : []),
+    ["Sent at", formatWhen(new Date().toISOString())],
+  ];
+
+  return {
+    subject,
+    text: [
+      isTest ? "Balu Tools — Test API Credit Alert" : "Balu Tools — API Credit Threshold Alert",
+      "",
+      `Period (UTC): ${record.monthKey}`,
+      `Monthly tokens: ${record.totalTokens.toLocaleString()} / ${record.monthlyTokenThreshold.toLocaleString()}`,
+      `Monthly AI runs: ${record.totalAiRuns.toLocaleString()} / ${record.monthlyAiRunThreshold.toLocaleString()}`,
+      `Quota alert threshold: ${record.quotaUtilizationPct}%`,
+      "",
+      "Triggers:",
+      summary,
+      ...(tierLines.length > 0 ? ["", "Tier breakdown:", ...tierLines] : []),
+    ].join("\n"),
+    html: renderHtml(
+      isTest ? "Test API credit alert" : "API credit threshold alert",
+      fields,
+    ),
   };
 }

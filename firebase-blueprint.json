@@ -209,6 +209,45 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "plan", "status", "updatedAt"]
+    },
+    "CreditAlertConfig": {
+      "title": "Admin Credit Alert Config",
+      "description": "Admin-only email threshold alert settings for monitoring high API credit and token consumption.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "recipientEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "monthlyTokenThreshold": { "type": "integer" },
+        "monthlyAiRunThreshold": { "type": "integer" },
+        "quotaUtilizationPct": { "type": "integer" },
+        "cooldownHours": { "type": "integer" },
+        "notifyOnFreeTierSpike": { "type": "boolean" },
+        "notifyOnProTierSpike": { "type": "boolean" },
+        "notifyOnBusinessTierSpike": { "type": "boolean" },
+        "lastTriggeredAt": { "type": "string", "format": "date-time" },
+        "lastTriggeredReason": { "type": "string", "maxLength": 240 },
+        "updatedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enabled",
+        "recipientEmail",
+        "monthlyTokenThreshold",
+        "monthlyAiRunThreshold",
+        "quotaUtilizationPct",
+        "cooldownHours",
+        "notifyOnFreeTierSpike",
+        "notifyOnProTierSpike",
+        "notifyOnBusinessTierSpike",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -255,6 +294,10 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Out-of-band admin role registry; never writable by clients."
+    },
+    "/adminSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/CreditAlertConfig" },
+      "description": "Admin-only configuration documents (such as creditAlerts email threshold settings)."
     }
   }
 }

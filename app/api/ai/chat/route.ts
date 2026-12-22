@@ -18,7 +18,12 @@
  * request, the response, or any error text.
  */
 
-import { AiError, isAiConfigured, resolveProvider } from "@/lib/ai/provider";
+import {
+  AiError,
+  isAiConfigured,
+  resolveProvider,
+  shouldPreferCustomProvider,
+} from "@/lib/ai/provider";
 import { isGeminiConfigured, runGeminiText } from "@/lib/ai/gemini-stream";
 import { chatRequestSchema, type AiTextTask } from "@/lib/ai/schemas";
 import { TEXT_SYSTEM_PROMPTS, buildTextUserMessage } from "@/lib/ai/prompt";
@@ -52,6 +57,33 @@ export async function POST(request: Request): Promise<Response> {
       .filter(Boolean)
       .join("\n\n");
     const userPrompt = buildTextUserMessage(task, body.prompt, body.options);
+
+    const preferCustom = shouldPreferCustomProvider();
+
+    if (preferCustom) {
+      try {
+        const provider = resolveProvider();
+        const result = await provider.chat({
+          system: TEXT_SYSTEM_PROMPTS[task],
+          ...(body.system ? { extraSystem: `Additional instructions from the user:\n${body.system}` } : {}),
+          prompt: userPrompt,
+          temperature: temperatureForTask(task, body.options),
+        });
+        await quota.commit(result.usage?.totalTokens);
+
+        return Response.json(
+          {
+            ok: true as const,
+            output: result.text,
+            model: result.model,
+            usage: result.usage,
+          },
+          { status: 200, headers: NO_STORE },
+        );
+      } catch (err) {
+        if (!hasGemini) throw err;
+      }
+    }
 
     if (hasGemini) {
       const result = await runGeminiText({

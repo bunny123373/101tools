@@ -1300,6 +1300,16 @@ export const DEVELOPER_TOOLS: readonly Tool[] = [
         answer:
           "For safety, the checker only fetches publicly routable HTTP/HTTPS domains and blocks localhost and private IP ranges.",
       },
+      {
+        question: "What does TTFB measure?",
+        answer:
+          "Time to First Byte (TTFB) measures how quickly the server begins responding after the request is sent, before the rest of the HTML finishes downloading.",
+      },
+      {
+        question: "Does this check security and compression headers?",
+        answer:
+          "Yes — it reports gzip/Brotli compression, Cache-Control, HSTS, CSP, and X-Content-Type-Options alongside asset counts.",
+      },
     ],
     related: ["meta-tags-generator", "sitemap-generator", "robots-txt-generator"],
   },
@@ -1337,6 +1347,16 @@ export const DEVELOPER_TOOLS: readonly Tool[] = [
         answer:
           "Aim for 50–60 characters for page titles and 140–160 characters for meta descriptions so snippets avoid truncation.",
       },
+      {
+        question: "Does it generate OpenGraph and Twitter Card tags?",
+        answer:
+          "Yes — it outputs standard SEO tags along with OpenGraph and Twitter Card tags and previews how links appear when shared.",
+      },
+      {
+        question: "Where do I paste the generated HTML?",
+        answer:
+          "Paste the snippet inside your page's <head> element, replacing any duplicate title, description, or og:* tags.",
+      },
     ],
     related: ["sitemap-generator", "robots-txt-generator", "website-speed-checker"],
   },
@@ -1373,6 +1393,16 @@ export const DEVELOPER_TOOLS: readonly Tool[] = [
         answer:
           "Host it at your site root (https://yourdomain.com/sitemap.xml) and reference it in your robots.txt file.",
       },
+      {
+        question: "Can I paste relative paths instead of full URLs?",
+        answer:
+          "Yes — set your base domain once and paste relative paths like /about or /pricing; the generator normalizes and deduplicates them automatically.",
+      },
+      {
+        question: "Are special URL characters escaped properly?",
+        answer:
+          "Yes — query strings and special XML characters are properly escaped so the output stays valid for search engine crawlers.",
+      },
     ],
     related: ["robots-txt-generator", "meta-tags-generator", "website-speed-checker"],
   },
@@ -1408,6 +1438,16 @@ export const DEVELOPER_TOOLS: readonly Tool[] = [
         question: "Does robots.txt block unauthorized access?",
         answer:
           "No — robots.txt instructs well-behaved crawlers which paths to skip. Always protect private pages with authentication.",
+      },
+      {
+        question: "Can I include a preset to block AI crawlers?",
+        answer:
+          "Yes — use the Block AI Crawlers preset or add custom User-agent rules for any bot you want to manage.",
+      },
+      {
+        question: "Where should I upload robots.txt?",
+        answer:
+          "Save it as robots.txt at the root directory of your domain so crawlers can fetch https://yourdomain.com/robots.txt.",
       },
     ],
     related: ["sitemap-generator", "meta-tags-generator", "website-speed-checker"],
@@ -1523,6 +1563,11 @@ export const DEVELOPER_TOOLS: readonly Tool[] = [
         answer:
           "Yes. All brand text, labels, and URLs are escaped before rendering into HTML or the sandboxed preview iframe.",
       },
+      {
+        question: "Can I export Tailwind CSS instead of plain HTML and CSS?",
+        answer:
+          "Yes — switch between Pure HTML + CSS and Tailwind CSS markup anytime and copy directly into your codebase.",
+      },
     ],
     related: ["website-builder", "css-layout-builder", "html-formatter", "css-formatter"],
   },
@@ -1571,6 +1616,11 @@ export const DEVELOPER_TOOLS: readonly Tool[] = [
         question: "Can I download the layout as a standalone demo page?",
         answer:
           "Yes. Download generates a complete HTML page with the layout styles embedded so you can open and tweak it directly in your browser or editor.",
+      },
+      {
+        question: "Can I switch between CSS Grid and Flexbox?",
+        answer:
+          "Yes — toggle between Grid and Flexbox modes in one workspace and load starter presets such as Bento Grid or Dashboard Sidebar.",
       },
     ],
     related: ["website-builder", "navbar-footer-builder", "css-formatter", "html-formatter"],

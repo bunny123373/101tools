@@ -7,6 +7,7 @@ import { getAdminMode } from "@/lib/admin/auth";
 import { describeStore } from "@/lib/storage";
 import { Notice } from "@/components/tools/states";
 import { Badge } from "@/components/ui/badge";
+import { CreditAlertsPanel } from "@/components/admin/CreditAlertsPanel";
 
 export const metadata: Metadata = { title: "Settings" };
 export const dynamic = "force-dynamic";
@@ -20,6 +21,8 @@ export default function AdminSettingsPage() {
 
   return (
     <div className="flex flex-col gap-8">
+      <CreditAlertsPanel />
+
       <section>
         <h2 className="text-sm font-semibold text-[var(--text-ink)]">Environment</h2>
         <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-muted)]">

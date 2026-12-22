@@ -1122,6 +1122,11 @@ export const IMAGE_TOOLS: readonly Tool[] = [
         answer:
           "Yes — click Export 4×6 Sheet to generate a 1200×1800 px print layout tiled with cut lines.",
       },
+      {
+        question: "Which country ID photo sizes are included?",
+        answer:
+          "Presets cover US (2×2 in), UK/EU/India (35×45 mm), Canada (50×70 mm), Australia, Japan, and Square formats.",
+      },
     ],
     related: ["image-cropper", "image-resizer", "image-compressor", "ai-background-remover"],
   },
@@ -1159,6 +1164,16 @@ export const IMAGE_TOOLS: readonly Tool[] = [
         answer:
           "The model predicts plausible natural colours based on lighting, clothing, and context. Add optional colour hints if you know specific details.",
       },
+      {
+        question: "What kind of photos work best?",
+        answer:
+          "Clear black-and-white or sepia scans with good contrast produce the most natural skin tones and background colours.",
+      },
+      {
+        question: "Can I compare the colorized image with the original?",
+        answer:
+          "Yes — inspect the side-by-side Original vs Colorized preview before downloading or saving to Google Drive.",
+      },
     ],
     related: ["ai-image-enhancer", "ai-image-upscaler", "ai-background-remover"],
   },
@@ -1194,6 +1209,16 @@ export const IMAGE_TOOLS: readonly Tool[] = [
         question: "Can I 3D print the exported STL?",
         answer:
           "Yes — the STL exporter builds a solid flat-backed relief plate with side walls and your chosen base thickness.",
+      },
+      {
+        question: "Does it also export OBJ files for 3D software?",
+        answer:
+          "Yes — choose Wavefront .OBJ to open the generated heightmap mesh inside Blender or other 3D editors.",
+      },
+      {
+        question: "Is my image uploaded anywhere?",
+        answer:
+          "No. Mesh generation, live 3D orbiting, and STL/OBJ export all happen locally inside your browser.",
       },
     ],
     related: ["image-converter", "image-resizer", "image-compressor"],

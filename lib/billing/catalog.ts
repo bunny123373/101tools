@@ -31,10 +31,10 @@ export const PLAN_PRICING: Readonly<Record<PaidPlanId, Readonly<Record<BillingCu
       yearlySavingsPercent: 22,
     },
     INR: {
-      monthlyMinor: 49900,
-      yearlyMinor: 478800,
-      yearlyMonthlyEquivalentMinor: 39900,
-      yearlySavingsPercent: 20,
+      monthlyMinor: 100,
+      yearlyMinor: 100,
+      yearlyMonthlyEquivalentMinor: 100,
+      yearlySavingsPercent: 0,
     },
   },
   business: {
@@ -45,10 +45,10 @@ export const PLAN_PRICING: Readonly<Record<PaidPlanId, Readonly<Record<BillingCu
       yearlySavingsPercent: 17,
     },
     INR: {
-      monthlyMinor: 149900,
-      yearlyMinor: 1438800,
-      yearlyMonthlyEquivalentMinor: 119900,
-      yearlySavingsPercent: 20,
+      monthlyMinor: 100,
+      yearlyMinor: 100,
+      yearlyMonthlyEquivalentMinor: 100,
+      yearlySavingsPercent: 0,
     },
   },
 } as const;
@@ -68,7 +68,7 @@ export const CREDIT_PACKS: readonly CreditPack[] = [
     name: "Starter pack",
     credits: 100,
     description: "Good for extra AI website builds, images, or short creative runs.",
-    priceMinor: { USD: 500, INR: 29900 },
+    priceMinor: { USD: 500, INR: 100 },
   },
   {
     id: "creator",
@@ -76,14 +76,14 @@ export const CREDIT_PACKS: readonly CreditPack[] = [
     credits: 500,
     description: "Best balance for regular AI music, image, and website generation.",
     popular: true,
-    priceMinor: { USD: 1900, INR: 119900 },
+    priceMinor: { USD: 1900, INR: 100 },
   },
   {
     id: "studio",
     name: "Studio pack",
     credits: 1500,
     description: "High-volume non-expiring credits for agencies and frequent projects.",
-    priceMinor: { USD: 4900, INR: 299900 },
+    priceMinor: { USD: 4900, INR: 100 },
   },
 ] as const;
 

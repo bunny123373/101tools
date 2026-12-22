@@ -29,6 +29,7 @@ import "server-only";
 
 import {
   AiError,
+  buildOpenRouterHeaders,
   classifyHttpError,
   getAiConfig,
   type ProviderConfig,
@@ -200,6 +201,7 @@ async function openStream(
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Accept: "text/event-stream",
+    ...buildOpenRouterHeaders(config),
   };
   if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
 

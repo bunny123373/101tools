@@ -311,6 +311,7 @@ export function SettingsWorkspace({ embedded = false }: { embedded?: boolean }) 
     settings.cloudSyncChatThreads !== DEFAULT_APP_SETTINGS.cloudSyncChatThreads ||
     settings.chatEnterToSend !== DEFAULT_APP_SETTINGS.chatEnterToSend ||
     settings.defaultChatPersona !== DEFAULT_APP_SETTINGS.defaultChatPersona ||
+    Math.abs(settings.defaultChatTemperature - DEFAULT_APP_SETTINGS.defaultChatTemperature) > 0.01 ||
     settings.autoSaveImages !== DEFAULT_APP_SETTINGS.autoSaveImages ||
     settings.defaultImageSize !== DEFAULT_APP_SETTINGS.defaultImageSize ||
     settings.defaultImageType !== DEFAULT_APP_SETTINGS.defaultImageType ||
@@ -617,6 +618,35 @@ export function SettingsWorkspace({ embedded = false }: { embedded?: boolean }) 
               onChange={(value) => update({ cloudSyncChatThreads: value })}
               icon={<Cloud className="size-3.5 text-[var(--text-muted)]" aria-hidden="true" />}
             />
+          </div>
+
+          <div className="border-t border-[var(--surface-line)] pt-4">
+            <div className="flex flex-col gap-2">
+              <label
+                htmlFor="setting-chat-temperature"
+                className="flex items-baseline justify-between gap-3 text-[13px] font-medium text-[var(--text-ink)]"
+              >
+                <span>Default creativity (temperature)</span>
+                <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
+                  {settings.defaultChatTemperature.toFixed(1)}
+                </span>
+              </label>
+              <input
+                id="setting-chat-temperature"
+                type="range"
+                min={0}
+                max={2}
+                step={0.1}
+                value={settings.defaultChatTemperature}
+                onChange={(event) =>
+                  update({ defaultChatTemperature: Number(event.target.value) })
+                }
+                className="w-full accent-brand-500"
+              />
+              <p className="text-[12px] text-[var(--text-muted)]">
+                Lower values (0.0–0.4) stay focused and factual; higher values (0.8–2.0) explore more creative replies.
+              </p>
+            </div>
           </div>
 
           <div className="border-t border-[var(--surface-line)] pt-4">

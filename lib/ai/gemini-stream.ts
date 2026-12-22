@@ -6,7 +6,7 @@ import type { AiErrorCode, AiUsage } from "./schemas";
 import type { StreamChatMessage } from "./stream";
 
 export const GEMINI_ASSISTANT_MODEL = "gemini-4-hydrogen";
-export const GEMINI_FALLBACK_MODEL = "gemini-3.1-flash-lite";
+export const GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
 export const GEMINI_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
 export const GEMINI_PRO_IMAGE_MODEL = "gemini-nano-banana-3";
 export const GEMINI_TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
@@ -21,6 +21,9 @@ function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({
     apiKey: process.env.GEMINI_API_KEY,
     httpOptions: {
+      // Fail fast so our explicit model/grounding fallback chain runs immediately
+      // instead of stalling ~30s inside the SDK's hidden 429 retry backoff.
+      retryOptions: { attempts: 1 },
       headers: {
         "User-Agent": "aistudio-build",
       },
@@ -79,6 +82,14 @@ function classifyGeminiError(error: unknown): {
     lower.includes("resource_exhausted") ||
     lower.includes("quota")
   ) {
+    if (isBillingOrFreeTierBlocked(status, lower)) {
+      return {
+        code: "billing",
+        message:
+          "This AI feature is blocked by the API key's Free Tier quota. Select a billing-enabled API key in Settings → Secrets.",
+        retryable: false,
+      };
+    }
     return {
       code: "rate_limited",
       message: "The AI service is temporarily busy. Please try again in a moment.",
@@ -150,9 +161,18 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
+ * When an API key's Google Search grounding quota is exhausted (429), avoid
+ * wasting a failed round-trip on every subsequent turn for a short window so
+ * chat replies stay fast while automatically re-probing later.
+ */
+let searchGroundingCooldownUntil = 0;
+const SEARCH_GROUNDING_COOLDOWN_MS = 5 * 60 * 1000;
+
+/**
  * Streams a multi-turn chat reply from Gemini (`gemini-4-hydrogen`, with
- * automatic fallback to `gemini-3.1-flash-lite` on temporary 503/429 demand
- * spikes) as SSE frames matching the `/api/ai/chat/stream` wire format.
+ * automatic fallback to `gemini-3.5-flash-lite` on temporary 503/429 demand
+ * spikes and graceful fallback without `googleSearch` when grounding quota is
+ * exhausted) as SSE frames matching the `/api/ai/chat/stream` wire format.
  */
 export function streamGeminiChat(
   systemInstruction: string,
@@ -217,35 +237,62 @@ export function streamGeminiChat(
             };
           });
 
-        const tools: Array<
-          { googleSearch: Record<string, never> } | { urlContext: Record<string, never> }
-        > = [];
-        if (options.plugins?.webSearch) {
-          tools.push({ googleSearch: {} });
-        }
-        if (options.plugins?.urlContext) {
-          tools.push({ urlContext: {} });
-        }
+        const searchRequested = Boolean(options.plugins?.webSearch);
+        const allowSearchFirst = searchRequested && Date.now() >= searchGroundingCooldownUntil;
+        const hasUrlInTurns = turns.some((turn) => /https?:\/\/\S+/i.test(turn.content));
+        const urlContextEnabled = Boolean(options.plugins?.urlContext) && hasUrlInTurns;
 
-        const modelAttempts: { model: string; useLowThinking: boolean }[] = [
-          { model: GEMINI_ASSISTANT_MODEL, useLowThinking: true },
-          { model: GEMINI_FALLBACK_MODEL, useLowThinking: false },
-        ];
+        const buildTools = (includeSearch: boolean) => {
+          const list: Array<
+            { googleSearch: Record<string, never> } | { urlContext: Record<string, never> }
+          > = [];
+          if (includeSearch) list.push({ googleSearch: {} });
+          if (urlContextEnabled) list.push({ urlContext: {} });
+          return list;
+        };
+
+        const modelAttempts: {
+          model: string;
+          useLowThinking: boolean;
+          includeSearch: boolean;
+        }[] = [];
+
+        if (allowSearchFirst) {
+          modelAttempts.push({
+            model: GEMINI_ASSISTANT_MODEL,
+            useLowThinking: true,
+            includeSearch: true,
+          });
+        }
+        // Always include non-search attempts so chat keeps working cleanly even
+        // when Google Search grounding quota is exhausted (429) on the API key.
+        modelAttempts.push({
+          model: GEMINI_ASSISTANT_MODEL,
+          useLowThinking: true,
+          includeSearch: false,
+        });
+        modelAttempts.push({
+          model: GEMINI_FALLBACK_MODEL,
+          useLowThinking: false,
+          includeSearch: false,
+        });
 
         let emitted = false;
         let lastError: unknown = null;
+        let searchRateLimited = false;
         const sourceMap = new Map<string, { title: string; uri: string }>();
 
         for (let attempt = 0; attempt < modelAttempts.length; attempt += 1) {
           if (closed || options.signal?.aborted) break;
           const target = modelAttempts[attempt]!;
+          const attemptTools = buildTools(target.includeSearch);
           try {
             const responseStream = await ai.models.generateContentStream({
               model: target.model,
               contents,
               config: {
                 systemInstruction,
-                ...(tools.length > 0 ? { tools } : {}),
+                ...(attemptTools.length > 0 ? { tools: attemptTools } : {}),
                 ...(target.useLowThinking
                   ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
                   : {}),
@@ -287,22 +334,33 @@ export function streamGeminiChat(
             }
 
             if (emitted) {
+              if (searchRateLimited && !target.includeSearch) {
+                searchGroundingCooldownUntil = Date.now() + SEARCH_GROUNDING_COOLDOWN_MS;
+              }
               lastError = null;
               break;
             }
           } catch (error) {
             lastError = error;
             const classified = classifyGeminiError(error);
+            const isSearchQuotaFallback =
+              target.includeSearch &&
+              (classified.code === "rate_limited" || classified.code === "billing");
+            if (isSearchQuotaFallback) {
+              searchRateLimited = true;
+            }
             if (
               emitted ||
-              !classified.retryable ||
+              (!classified.retryable && !isSearchQuotaFallback) ||
               attempt >= modelAttempts.length - 1 ||
               options.signal?.aborted
             ) {
               throw error;
             }
-            const delayMs = attempt === 0 ? 150 : 500;
-            await sleep(delayMs, options.signal);
+            const delayMs = isSearchQuotaFallback ? 0 : attempt === 0 ? 400 : 1000;
+            if (delayMs > 0) {
+              await sleep(delayMs, options.signal);
+            }
           }
         }
 

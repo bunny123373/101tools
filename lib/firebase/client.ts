@@ -83,11 +83,16 @@ function createFirestoreInstance(): Firestore {
   // real Firestore errors (offline, configuration, permission-denied) visible.
   setLogLevel("error");
   try {
-    // Auto-detect buffering proxies (falls back to long-polling only when needed)
-    // instead of forcing legacy XHR long-polling with a tight 8s timeout, which
-    // can cycle requests and hit Firestore's 10s OnlineStateTracker offline error.
+    // Force XHR long-polling with the maximum 30s timeout instead of WebChannel
+    // streaming (experimentalAutoDetectLongPolling is already the SDK default and
+    // still opens a streaming Listen channel first, which can abort immediately with
+    // `code=unavailable: The operation could not be completed` in sandboxed iframes,
+    // buffering proxies, or restrictive networks).
     const settings: FirestoreSettings = {
-      experimentalAutoDetectLongPolling: true,
+      experimentalForceLongPolling: true,
+      experimentalLongPollingOptions: {
+        timeoutSeconds: 30,
+      },
       ignoreUndefinedProperties: true,
     };
     return initializeFirestore(app, settings, firestoreDatabaseId);
@@ -236,11 +241,14 @@ export function handleFirestoreError(
 }
 
 let connectionTestStarted = false;
+let connectionTestRetryBound = false;
 
-async function isFirestoreConfigInvalid(): Promise<boolean> {
+type EndpointProbeResult = "ok" | "invalid" | "unreachable";
+
+async function probeFirestoreEndpoint(): Promise<EndpointProbeResult> {
   const cfg = firebaseConfig as { projectId?: string; apiKey?: string };
   if (!cfg.projectId || !cfg.apiKey || !firestoreDatabaseId) {
-    return true;
+    return "invalid";
   }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
@@ -251,10 +259,13 @@ async function isFirestoreConfigInvalid(): Promise<boolean> {
     );
     // 200 or 403 proves the project, API key, and named Firestore database are valid and reachable.
     // 400 or 404 indicates an invalid API key, project ID, or missing database ID.
-    return res.status === 400 || res.status === 404;
+    if (res.status === 400 || res.status === 404) {
+      return "invalid";
+    }
+    return "ok";
   } catch {
     // Network abort or transient connectivity issue — do not misreport as bad config.
-    return false;
+    return "unreachable";
   } finally {
     clearTimeout(timeout);
   }
@@ -274,13 +285,57 @@ async function waitForPageSettled(): Promise<void> {
   });
 }
 
+function scheduleConnectionRetryOnOnline(): void {
+  if (connectionTestRetryBound || typeof window === "undefined") return;
+  connectionTestRetryBound = true;
+  window.addEventListener(
+    "online",
+    () => {
+      connectionTestRetryBound = false;
+      connectionTestStarted = false;
+      void testConnection();
+    },
+    { once: true },
+  );
+}
+
 async function testConnection() {
   if (connectionTestStarted) return;
   connectionTestStarted = true;
 
   try {
     await waitForPageSettled();
-    if (navigator.onLine === false) return;
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.onLine === false
+    ) {
+      scheduleConnectionRetryOnOnline();
+      return;
+    }
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      connectionTestStarted = false;
+      const onVisibilityChange = () => {
+        if (document.visibilityState === "visible") {
+          document.removeEventListener("visibilitychange", onVisibilityChange);
+          void testConnection();
+        }
+      };
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      return;
+    }
+
+    const endpoint = await probeFirestoreEndpoint();
+    if (endpoint === "invalid") {
+      console.error("Please check your Firebase configuration.");
+      return;
+    }
+    if (endpoint === "unreachable") {
+      // Avoid opening a WebChannel stream that will immediately emit a noisy
+      // offline error while connectivity is unavailable; retry once online.
+      scheduleConnectionRetryOnOnline();
+      return;
+    }
+
     await Promise.race([
       auth.authStateReady(),
       new Promise<void>((resolve) => setTimeout(resolve, 3000)),
@@ -290,7 +345,7 @@ async function testConnection() {
     if (
       error instanceof Error &&
       error.message.includes("the client is offline") &&
-      (await isFirestoreConfigInvalid())
+      (await probeFirestoreEndpoint()) === "invalid"
     ) {
       console.error("Please check your Firebase configuration.");
     }
@@ -298,6 +353,6 @@ async function testConnection() {
   }
 }
 
-if (typeof window !== "undefined" && navigator.onLine !== false) {
+if (typeof window !== "undefined") {
   void testConnection();
 }

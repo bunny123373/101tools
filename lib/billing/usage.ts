@@ -130,3 +130,30 @@ export function evaluateAiQuotaFromUsage(
 export function evaluateAiQuota(key: string, plan: PlanId, creditBalance: number): QuotaCheckResult {
   return evaluateAiQuotaFromUsage(getUsageSnapshot(key, plan), creditBalance);
 }
+
+export interface MonthlyPlatformUsageSummary {
+  monthKey: string;
+  activeUsers: number;
+  totalAiRuns: number;
+  totalTokens: number;
+}
+
+/**
+ * Aggregates current UTC-month AI runs and tokens held in the server-side
+ * usage store. Returns counts only — never user IDs or session keys.
+ */
+export function getMonthlyPlatformUsageSummary(now = new Date()): MonthlyPlatformUsageSummary {
+  const monthKey = getUtcMonthKey(now);
+  let activeUsers = 0;
+  let totalAiRuns = 0;
+  let totalTokens = 0;
+
+  for (const record of usageStore.values()) {
+    if (record.monthKey !== monthKey) continue;
+    activeUsers += 1;
+    totalAiRuns += Math.max(0, Math.floor(record.aiMonthly));
+    totalTokens += Math.max(0, Math.floor(record.tokensMonthly ?? 0));
+  }
+
+  return { monthKey, activeUsers, totalAiRuns, totalTokens };
+}

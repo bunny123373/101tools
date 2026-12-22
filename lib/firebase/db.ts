@@ -35,6 +35,7 @@ import {
   sanitizeTitle,
   serializeMessagesForStorage,
   sortThreads,
+  truncateToUtf8Bytes,
   type SavedChatThread,
 } from "@/lib/ai/chat-threads";
 import {
@@ -802,8 +803,12 @@ export async function upsertChatThreadInCloud(
   const { json: messagesJson, count: messageCount } = serializeMessagesForStorage(thread.messages);
   const safeTitle = sanitizeTitle(thread.title);
   const safePreview = sanitizePreview(thread.preview);
-  const safeDocTitle = thread.activeDocTitle?.trim().slice(0, CHAT_THREAD_LIMITS.docTitleMax);
-  const safeDocContent = thread.activeDocContent?.slice(0, CHAT_THREAD_LIMITS.docContentMax);
+  const safeDocTitle = thread.activeDocTitle
+    ? truncateToUtf8Bytes(thread.activeDocTitle.trim(), CHAT_THREAD_LIMITS.docTitleMax)
+    : undefined;
+  const safeDocContent = thread.activeDocContent
+    ? truncateToUtf8Bytes(thread.activeDocContent, CHAT_THREAD_LIMITS.docContentMax)
+    : undefined;
 
   try {
     const profileReady = await ensureUserProfileReady(user);

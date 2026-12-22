@@ -36,9 +36,10 @@ import "server-only";
 
 import {
   getAiConfig,
-  getConfiguredProviderName,
+  getProviderDisplayName,
   isAiConfigured as isCustomAiConfigured,
   isLocalEndpoint,
+  shouldPreferCustomProvider,
   type ProviderConfig,
 } from "./provider";
 import { GEMINI_ASSISTANT_MODEL, isGeminiConfigured } from "./gemini-stream";
@@ -87,7 +88,7 @@ export function getAiPublicStatus(): AiPublicStatus {
 
   const config = getAiConfig();
 
-  if (hasGemini) {
+  if (hasGemini && !shouldPreferCustomProvider()) {
     return {
       configured: true,
       provider: "Gemini",
@@ -107,9 +108,9 @@ export function getAiPublicStatus(): AiPublicStatus {
 
   return {
     configured: true,
-    provider: getConfiguredProviderName(),
+    provider: getProviderDisplayName(config),
     model: config.model,
-    imageModel: config.imageModel !== null,
+    imageModel: config.imageModel !== null || hasGemini,
     baseUrlHost,
     localProvider: isLocalEndpoint(config),
   };

@@ -158,6 +158,8 @@ const IMAGE_JOB_TIMEOUT_MS = 240_000;
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_MODEL = "gpt-4o-mini";
+export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+export const DEFAULT_OPENROUTER_MODEL = "qwen/qwen3.8-omni-flash:free";
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 300_000;
 const DEFAULT_MAX_OUTPUT_TOKENS = 4_096;
@@ -180,12 +182,19 @@ function parsePositiveInt(value: string | undefined, fallback: number, max: numb
 export function getAiConfig(): ProviderConfig {
   assertServerOnly();
 
-  const rawBase = env("AI_BASE_URL") ?? DEFAULT_BASE_URL;
+  const openRouterKey = env("OPENROUTER_API_KEY");
+  const aiApiKey = env("AI_API_KEY");
+  const hasExplicitOpenRouter = Boolean(openRouterKey && !aiApiKey);
+  const rawBase =
+    env("AI_BASE_URL") ?? (hasExplicitOpenRouter ? OPENROUTER_BASE_URL : DEFAULT_BASE_URL);
+  const rawModel =
+    env("AI_MODEL") ??
+    (rawBase.toLowerCase().includes("openrouter.ai") ? DEFAULT_OPENROUTER_MODEL : DEFAULT_MODEL);
 
   return {
     baseUrl: rawBase.replace(/\/+$/, ""),
-    apiKey: env("AI_API_KEY") ?? "",
-    model: env("AI_MODEL") ?? DEFAULT_MODEL,
+    apiKey: aiApiKey ?? openRouterKey ?? "",
+    model: rawModel,
     imageModel: env("AI_IMAGE_MODEL") ?? null,
     editModel: env("AI_EDIT_MODEL") ?? null,
     timeoutMs: parsePositiveInt(env("AI_TIMEOUT_MS"), DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS),
@@ -195,6 +204,47 @@ export function getAiConfig(): ProviderConfig {
       32_000,
     ),
   };
+}
+
+/** True when the configured endpoint targets OpenRouter. */
+export function isOpenRouterEndpoint(config: ProviderConfig): boolean {
+  try {
+    const host = new URL(config.baseUrl).hostname.toLowerCase();
+    return host === "openrouter.ai" || host.endsWith(".openrouter.ai");
+  } catch {
+    return false;
+  }
+}
+
+/** Headers required or recommended by OpenRouter for free/attributed routing. */
+export function buildOpenRouterHeaders(config: ProviderConfig): Record<string, string> {
+  if (!isOpenRouterEndpoint(config)) return {};
+  const referer = env("NEXT_PUBLIC_SITE_URL") ?? env("APP_URL") ?? "https://balu.tools";
+  return {
+    "HTTP-Referer": referer,
+    "X-Title": "Balu Tools",
+  };
+}
+
+/** Display label shown in status responses (e.g. "OpenRouter" vs "OpenAI-compatible API"). */
+export function getProviderDisplayName(config: ProviderConfig): string {
+  if (isOpenRouterEndpoint(config)) return "OpenRouter";
+  return providerLabel(getConfiguredProviderName());
+}
+
+/**
+ * True when an operator explicitly configured a custom OpenAI-compatible
+ * provider (such as OpenRouter + `qwen/qwen3.8-omni-flash:free`) and it should
+ * take priority over the built-in Gemini fallback for text/chat/vision/PDF-text.
+ */
+export function shouldPreferCustomProvider(): boolean {
+  if (!isAiConfigured()) return false;
+  return Boolean(
+    env("OPENROUTER_API_KEY") ||
+      env("AI_API_KEY") ||
+      env("AI_MODEL") ||
+      env("AI_BASE_URL"),
+  );
 }
 
 /** The provider id an operator asked for, defaulting to the OpenAI-compatible adapter. */
@@ -564,7 +614,10 @@ async function providerFetch(
 
     let response: Response;
     try {
-      const headers: Record<string, string> = { Accept: "application/json" };
+      const headers: Record<string, string> = {
+        Accept: "application/json",
+        ...buildOpenRouterHeaders(config),
+      };
       if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
       if (!options.formData) headers["Content-Type"] = "application/json";
 

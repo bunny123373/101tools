@@ -787,6 +787,16 @@ export const AI_TOOLS: readonly Tool[] = [
         answer:
           "Yes — the exported .MID file loads cleanly in Ableton, FL Studio, Logic Pro, GarageBand, and any other DAW.",
       },
+      {
+        question: "Can I download playable audio without a DAW?",
+        answer:
+          "Yes — click Export WAV to render and download the live Web Audio synthesizer track directly as a standard audio file.",
+      },
+      {
+        question: "Can I change tempo or key after generating a pattern?",
+        answer:
+          "Yes — adjust the BPM and key controls anytime and preview the updated arrangement live before exporting.",
+      },
     ],
     related: ["audio-to-midi-converter", "ai-vocal-remover", "ai-prompt-generator"],
   },
@@ -823,6 +833,16 @@ export const AI_TOOLS: readonly Tool[] = [
         question: "Can I save logos to compare later?",
         answer:
           "Yes — every logo generated is added to your saved gallery where you can preview, download, or remix its settings.",
+      },
+      {
+        question: "Why are logos previewed on both dark and light backgrounds?",
+        answer:
+          "Testing both surfaces helps you verify contrast and readability before using the mark on websites, headers, or app icons.",
+      },
+      {
+        question: "What file format do generated logos download as?",
+        answer:
+          "Generated concepts download as high-resolution raster images you can save locally or send straight to Google Drive.",
       },
     ],
     related: ["ai-image-generator", "ai-background-remover", "image-to-3d-converter"],
@@ -861,6 +881,16 @@ export const AI_TOOLS: readonly Tool[] = [
         answer:
           "Yes — it downloads as a single self-contained HTML file you can open in any browser and present with arrow keys.",
       },
+      {
+        question: "Can I edit slide wording after the deck is generated?",
+        answer:
+          "Yes — every slide title, bullet list, and speaker note is editable inline before you present or export.",
+      },
+      {
+        question: "Can I export the outline as Markdown too?",
+        answer:
+          "Yes — download the .MD file anytime to paste into docs, slide software, or study notes.",
+      },
     ],
     related: ["ai-chat", "ai-text-generator", "ai-summarizer"],
   },
@@ -897,6 +927,16 @@ export const AI_TOOLS: readonly Tool[] = [
         question: "Does this upload my photo to render the video?",
         answer:
           "No. Animation and WebM encoding run completely inside your browser via Canvas and MediaRecorder.",
+      },
+      {
+        question: "Which aspect ratios are supported?",
+        answer:
+          "You can export in 16:9 landscape, 9:16 vertical for Reels and Shorts, 1:1 square, or 4:5 portrait framing.",
+      },
+      {
+        question: "Can I reuse images from my saved AI Image Gallery?",
+        answer:
+          "Yes — pick any image directly from your saved gallery or upload a photo from your device.",
       },
     ],
     related: ["video-to-gif", "ai-image-generator", "ai-video-upscaler"],

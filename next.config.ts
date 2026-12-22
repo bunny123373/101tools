@@ -86,8 +86,8 @@ const nextConfig: NextConfig = {
             "connect-src 'self' https: wss: ws: data: blob:",
             // ffmpeg.wasm runs its codec in a worker.
             "worker-src 'self' blob:",
-            // Allow Stripe checkout and Firebase Auth / Google Sign-In popup/auth iframes.
-            "frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://apis.google.com https://www.google.com",
+            // Allow Stripe checkout, local blob: PDF previews, and Firebase Auth / Google Sign-In popup/auth iframes.
+            "frame-src 'self' blob: https://js.stripe.com https://hooks.stripe.com https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://apis.google.com https://www.google.com",
             "object-src 'none'",
             "base-uri 'self'",
             "form-action 'self'",

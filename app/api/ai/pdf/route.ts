@@ -17,7 +17,7 @@
  *    tables, charts, and diagrams are read directly!
  */
 
-import { isAiConfigured, resolveProvider } from "@/lib/ai/provider";
+import { isAiConfigured, resolveProvider, shouldPreferCustomProvider } from "@/lib/ai/provider";
 import { isGeminiConfigured, runGeminiPdfChat } from "@/lib/ai/gemini-stream";
 import { AI_MAX_PDF_BODY_BYTES, AI_PDF_CONTEXT_CHARS, pdfRequestSchema } from "@/lib/ai/schemas";
 import {
@@ -60,9 +60,9 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    // Prefer Gemini whenever GEMINI_API_KEY is configured (matches /api/ai/status,
-    // /api/ai/chat, /api/ai/chat/stream, and /api/ai/vision).
-    const useGemini = hasGemini;
+    // Prefer an explicitly configured custom provider (e.g. OpenRouter Qwen),
+    // otherwise use Gemini for text PDFs. Native scanned PDFs always use Gemini.
+    const useGemini = hasGemini && !shouldPreferCustomProvider();
 
     let documentText: string | null = null;
     let source: "server-extracted" | "client-extracted" | "gemini-pdf";
@@ -141,18 +141,30 @@ export async function POST(request: Request): Promise<Response> {
 
     const prompt = buildPdfQuestionMessage(body.question, block);
 
-    const result = useGemini
-      ? await runGeminiPdfChat({
-          systemInstruction: PDF_CHAT_SYSTEM_PROMPT,
-          prompt,
-          history: body.history,
-        })
-      : await resolveProvider().chat({
+    let result;
+    if (useGemini) {
+      result = await runGeminiPdfChat({
+        systemInstruction: PDF_CHAT_SYSTEM_PROMPT,
+        prompt,
+        history: body.history,
+      });
+    } else {
+      try {
+        result = await resolveProvider().chat({
           system: PDF_CHAT_SYSTEM_PROMPT,
           prompt,
           history: body.history,
           temperature: 0.1,
         });
+      } catch (err) {
+        if (!hasGemini) throw err;
+        result = await runGeminiPdfChat({
+          systemInstruction: PDF_CHAT_SYSTEM_PROMPT,
+          prompt,
+          history: body.history,
+        });
+      }
+    }
     await quota.commit(result.usage?.totalTokens);
 
     return Response.json(

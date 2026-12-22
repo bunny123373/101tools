@@ -23,7 +23,7 @@
  * request, the response, or any error text.
  */
 
-import { AiError, isAiConfigured } from "@/lib/ai/provider";
+import { AiError, isAiConfigured, shouldPreferCustomProvider } from "@/lib/ai/provider";
 import { isGeminiConfigured, streamGeminiChat } from "@/lib/ai/gemini-stream";
 import { streamChat, type StreamChatMessage } from "@/lib/ai/stream";
 import { CHAT_SYSTEM_PROMPT as CHAT_SYSTEM_PROMPTS_BASE, buildSiteContext } from "@/lib/ai/prompt";
@@ -75,7 +75,7 @@ export async function POST(request: Request): Promise<Response> {
     const abort = new AbortController();
     request.signal.addEventListener("abort", () => abort.abort(), { once: true });
 
-    const useGemini = hasGemini;
+    const useGemini = hasGemini && !shouldPreferCustomProvider();
 
     const stream = useGemini
       ? streamGeminiChat(system, turns, {

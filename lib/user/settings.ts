@@ -34,7 +34,7 @@ export type UiDensity = (typeof UI_DENSITIES)[number];
 export const FONT_SCALES = ["small", "default", "large"] as const;
 export type FontScale = (typeof FONT_SCALES)[number];
 
-export const MAX_CHAT_PERSONA_CHARS = 600;
+export const MAX_CHAT_PERSONA_CHARS = 2000;
 
 export interface AppSettings {
   reduceMotion: boolean;
@@ -59,6 +59,8 @@ export interface AppSettings {
   chatEnterToSend: boolean;
   /** Optional custom tone or system instruction prefilled in fresh AI Chat sessions. */
   defaultChatPersona: string;
+  /** Default creativity / temperature (0..2) saved from AI Chat settings. */
+  defaultChatTemperature: number;
   /** Automatically store generated/edited AI images in the saved gallery. */
   autoSaveImages: boolean;
   /** Default aspect ratio preset for AI Image Generator. */
@@ -87,6 +89,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   cloudSyncChatThreads: true,
   chatEnterToSend: true,
   defaultChatPersona: "",
+  defaultChatTemperature: 0.7,
   autoSaveImages: true,
   defaultImageSize: "1024x1024",
   defaultImageType: "photo",
@@ -107,6 +110,11 @@ export function sanitizeAppSettings(raw: unknown): AppSettings {
     typeof obj.defaultImageCreativity === "number" && Number.isFinite(obj.defaultImageCreativity)
       ? Math.max(0, Math.min(1, Number(obj.defaultImageCreativity.toFixed(2))))
       : DEFAULT_APP_SETTINGS.defaultImageCreativity;
+
+  const chatTemperature =
+    typeof obj.defaultChatTemperature === "number" && Number.isFinite(obj.defaultChatTemperature)
+      ? Math.max(0, Math.min(2, Number(obj.defaultChatTemperature.toFixed(1))))
+      : DEFAULT_APP_SETTINGS.defaultChatTemperature;
 
   return {
     reduceMotion:
@@ -158,6 +166,7 @@ export function sanitizeAppSettings(raw: unknown): AppSettings {
       typeof obj.defaultChatPersona === "string"
         ? obj.defaultChatPersona.slice(0, MAX_CHAT_PERSONA_CHARS)
         : DEFAULT_APP_SETTINGS.defaultChatPersona,
+    defaultChatTemperature: chatTemperature,
     autoSaveImages:
       typeof obj.autoSaveImages === "boolean"
         ? obj.autoSaveImages

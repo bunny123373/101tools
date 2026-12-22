@@ -643,6 +643,16 @@ export const VIDEO_TOOLS: readonly Tool[] = [
         answer:
           "Because the browser encodes frames in real time via MediaRecorder, a 10-second clip takes about 10 seconds to render.",
       },
+      {
+        question: "Are my video files uploaded to a server?",
+        answer:
+          "No. Scaling, sharpening, and WebM export all run locally inside your browser tab.",
+      },
+      {
+        question: "Which target resolutions are available?",
+        answer:
+          "Choose from 720p HD, 1080p Full HD, or exact 2× scaling with optional contrast and sharpness tuning.",
+      },
     ],
     related: ["video-resizer", "video-stabilizer", "video-compressor"],
   },
@@ -678,6 +688,16 @@ export const VIDEO_TOOLS: readonly Tool[] = [
         question: "Why is zoom crop needed?",
         answer:
           "Shifting a frame to cancel shake exposes thin empty edges; a slight zoom (5–15%) keeps the frame clean and full-bleed.",
+      },
+      {
+        question: "Does stabilization happen locally in my browser?",
+        answer:
+          "Yes. Motion estimation, path smoothing, and WebM export run completely on your device without uploading clips.",
+      },
+      {
+        question: "Can I compare the shaky and stabilized videos?",
+        answer:
+          "Yes — preview the original and stabilized playback side by side before downloading the final WebM clip.",
       },
     ],
     related: ["ai-video-upscaler", "video-cropper", "video-compressor"],
@@ -715,6 +735,16 @@ export const VIDEO_TOOLS: readonly Tool[] = [
         question: "Will the timing stay in sync with my video?",
         answer:
           "Yes — only the spoken text lines are translated; every timestamp is re-assembled verbatim from your original file.",
+      },
+      {
+        question: "Which subtitle formats are supported?",
+        answer:
+          "Upload or paste standard .SRT and .VTT caption files and export the translated output in the matching format.",
+      },
+      {
+        question: "Can I review cues before downloading?",
+        answer:
+          "Yes — check the side-by-side Original vs Translated table before copying or saving the translated file.",
       },
     ],
     related: ["speech-to-text", "ai-translator", "video-to-gif"],

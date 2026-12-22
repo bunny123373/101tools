@@ -620,6 +620,16 @@ export const AUDIO_TOOLS: readonly Tool[] = [
         answer:
           "Phase cancellation removes sounds identical in left and right channels — typically lead vocals — while preserving panned instruments. Mono tracks cannot be phase-cancelled.",
       },
+      {
+        question: "Does my audio file get uploaded to a server?",
+        answer:
+          "No. Mid/side processing, bass retention, and WAV export all run locally in your browser using the Web Audio API.",
+      },
+      {
+        question: "Why include a bass retention cutoff?",
+        answer:
+          "Kick drums and sub-bass are usually centered just like vocals; keeping frequencies below the cutoff preserves low-end punch.",
+      },
     ],
     related: ["audio-normalizer", "audio-noise-reduction", "wav-converter"],
   },
@@ -655,6 +665,16 @@ export const AUDIO_TOOLS: readonly Tool[] = [
         question: "Does it support full polyphonic chords?",
         answer:
           "It focuses on the dominant pitch per frame, so single-note melodies and vocals produce the cleanest MIDI output.",
+      },
+      {
+        question: "Can I preview the detected notes before downloading?",
+        answer:
+          "Yes — play back the extracted sequence with the built-in browser synth and inspect every note on the piano roll.",
+      },
+      {
+        question: "Are audio recordings kept private on my device?",
+        answer:
+          "Yes. Pitch detection and .MID file generation run completely inside your browser tab with zero server uploads.",
       },
     ],
     related: ["audio-trimmer", "ai-music-generator", "wav-converter"],
@@ -693,6 +713,16 @@ export const AUDIO_TOOLS: readonly Tool[] = [
         answer:
           "Chrome, Edge, and Safari support the Web Speech API for live mic input. File upload transcription works in every browser.",
       },
+      {
+        question: "Which audio formats and sizes can I transcribe?",
+        answer:
+          "Upload MP3, WAV, M4A, or WebM recordings up to 18 MB for AI transcription with optional language hints.",
+      },
+      {
+        question: "Can I export transcripts with timestamps?",
+        answer:
+          "Yes — download clean plain text as .TXT or timestamped caption cues as .SRT for videos and subtitles.",
+      },
     ],
     related: ["video-subtitle-translator", "audio-noise-reduction", "ai-summarizer"],
   },
@@ -729,6 +759,16 @@ export const AUDIO_TOOLS: readonly Tool[] = [
         question: "Does my recording leave my device?",
         answer:
           "No. Filtering and noise gating run entirely via Web Audio API inside your browser tab.",
+      },
+      {
+        question: "What types of background noise does it reduce best?",
+        answer:
+          "It works best on steady room hum, computer fan noise, air conditioning hiss, and low-frequency mic rumble.",
+      },
+      {
+        question: "Can I check the quality before exporting?",
+        answer:
+          "Yes — toggle between Original and Denoised playback in real time to avoid over-filtering speech before downloading WAV.",
       },
     ],
     related: ["ai-vocal-remover", "remove-silence", "audio-normalizer"],

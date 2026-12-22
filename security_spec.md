@@ -35,4 +35,7 @@
 18. Resource-poisoning integers above Business tier caps (`aiMonthly > 20000` or `dailyOps > 5000`) -> Rejected statically inside `isValidUsageRecord` before any `get()`/`exists()` DB lookup runs.
 19. Decrementing or poisoning `tokensMonthly` -> Denied by optional non-negative int check (`<= 50000000`), single-write jump cap (`<= 100000`), and monotonic same-month enforcement (`>= existing`).
 20. Non-admin `collectionGroup('entitlements')` query -> Denied by `match /{path=**}/entitlements/{entitlementId} { allow list: if isAdmin() && resource.data.ownerId is string; }`.
+21. Non-admin read or write to `/adminSettings/creditAlerts` -> Denied (`isAdmin()` required on `get`, `create`, `update`; `list, delete: false`).
+22. Invalid alert threshold values (negative tokens, `quotaUtilizationPct > 100`, malformed email, shadow fields) -> Denied by `isValidCreditAlertConfig(incoming())` (`hasAll` + `hasOnly`, email regex, bounded ints).
+23. Spoofing `updatedBy` or `updatedAt` on `/adminSettings/creditAlerts` -> Denied (`updatedBy == request.auth.uid`, `updatedAt == request.time`).
 

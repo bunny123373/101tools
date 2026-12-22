@@ -19,6 +19,7 @@ import {
   FileText,
   FileUp,
   Globe,
+  GraduationCap,
   HardDrive,
   History,
   Image as ImageIcon,
@@ -103,6 +104,12 @@ import {
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatHistoryDrawer } from "./ChatHistoryDrawer";
 import { DocsLivePane } from "./DocsLivePane";
+import { ChatPdfExportDialog } from "./ChatPdfExportDialog";
+import {
+  isQuestionPaperContent,
+  isQuestionPaperRequest,
+  QUESTION_PAPER_SYSTEM_INSTRUCTION,
+} from "@/lib/ai/chat-pdf";
 import { extractPdfTextInBrowser, PdfExtractError } from "./pdf-text";
 import { AiCheckingState, AiSetupState, useAiStatus } from "./useAiStatus";
 import { MissingTool } from "./MissingTool";
@@ -111,9 +118,9 @@ import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
 const tool = getTool("ai-chat");
 
 const SUGGESTIONS = [
+  "Create a Class 10 Science question paper (50 marks) with MCQs, short & long answers, and answer key ready for PDF",
   "Write a project proposal document with executive summary, goals, timeline, and budget table",
   "Turn my rough notes into a clean meeting brief with action items and owners",
-  "Draft a technical architecture specification for a modern web application",
   "Read text, tables, or handwritten notes from an attached photo or screenshot",
 ];
 
@@ -156,6 +163,13 @@ const PROMPT_TEMPLATES = [
     hint: "Review attached Google Calendar events, find free slots, or build a meeting agenda",
     prefix:
       "Review my attached Google Calendar schedule, highlight priorities or conflicts, and suggest a clear action plan:\n\n",
+  },
+  {
+    id: "question-paper",
+    label: "Question paper (PDF)",
+    hint: "Formatted exam paper with sections, marks, and separate answer key ready to export as PDF",
+    prefix:
+      "Create a print-ready educational question paper with MCQs, short answers, long answers, marks per question, and a separate answer key for:\n\n",
   },
   {
     id: "rewrite",
@@ -434,7 +448,11 @@ export default function AiChatWorkspace() {
 function ChatInterface({ tool }: { tool: Tool }) {
   const status = useAiStatus();
   const { user, authReady } = useAuth();
-  const { settings: appSettings, hydrated: appSettingsHydrated } = useAppSettings();
+  const {
+    settings: appSettings,
+    hydrated: appSettingsHydrated,
+    update: updateAppSettings,
+  } = useAppSettings();
   const isCloudSynced = Boolean(
     appSettings.cloudSyncChatThreads && authReady && user && user.emailVerified,
   );
@@ -476,6 +494,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
   const [exportTarget, setExportTarget] = React.useState<{ title: string; content: string } | null>(
     null,
   );
+  const [pdfTarget, setPdfTarget] = React.useState<{ title: string; content: string } | null>(null);
   const [calendarTarget, setCalendarTarget] = React.useState<{
     title: string;
     content: string;
@@ -511,10 +530,16 @@ function ChatInterface({ tool }: { tool: Tool }) {
     if (messagesRef.current.length === 0 && !activeThreadIdRef.current) {
       setOutputStyle(appSettings.defaultChatStyle);
       if (appSettings.defaultChatPersona.trim()) {
-        setPersona(appSettings.defaultChatPersona.trim());
+        setPersona(appSettings.defaultChatPersona);
       }
+      setTemperature(appSettings.defaultChatTemperature);
     }
-  }, [appSettings.defaultChatPersona, appSettings.defaultChatStyle, appSettingsHydrated]);
+  }, [
+    appSettings.defaultChatPersona,
+    appSettings.defaultChatStyle,
+    appSettings.defaultChatTemperature,
+    appSettingsHydrated,
+  ]);
   const [persona, setPersona] = React.useState("");
   const [showSettings, setShowSettings] = React.useState(false);
   const [showTemplates, setShowTemplates] = React.useState(false);
@@ -661,7 +686,9 @@ function ChatInterface({ tool }: { tool: Tool }) {
 
       activeThreadIdRef.current = threadId;
       setActiveThreadId(threadId);
-      setThreads((prev) => upsertLocalChatThread(prev, nextThread));
+      const nextThreads = upsertLocalChatThread(threadsRef.current, nextThread);
+      threadsRef.current = nextThreads;
+      setThreads(nextThreads);
 
       if (isCloudSynced && user) {
         setSyncingThreads(true);
@@ -687,7 +714,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
     }
   }, []);
 
-  // Merge cloud threads when signed in with a verified Google account.
+  // Merge cloud threads when signed in with a verified Google account and upload local-only/newer threads.
   React.useEffect(() => {
     if (!isCloudSynced || !user) return;
     let cancelled = false;
@@ -696,11 +723,34 @@ function ChatInterface({ tool }: { tool: Tool }) {
       try {
         const cloud = await listChatThreadsFromCloud(user);
         if (cancelled || !cloud) return;
-        setThreads((local) => {
-          const merged = mergeThreads(local, cloud);
-          saveLocalChatThreads(merged);
-          return merged;
-        });
+
+        const local = threadsRef.current.length > 0 ? threadsRef.current : loadLocalChatThreads();
+        const cloudById = new Map(cloud.map((thread) => [thread.id, thread]));
+        const toUpload = local
+          .filter((thread) => {
+            const remote = cloudById.get(thread.id);
+            if (!remote) return true;
+            return (Date.parse(thread.updatedAt) || 0) > (Date.parse(remote.updatedAt) || 0);
+          })
+          .slice(0, 10);
+
+        const merged = mergeThreads(local, cloud);
+        saveLocalChatThreads(merged);
+        threadsRef.current = merged;
+        if (!cancelled) {
+          setThreads(merged);
+        }
+
+        if (toUpload.length > 0 && !cancelled) {
+          setSyncingThreads(true);
+          try {
+            await Promise.allSettled(
+              toUpload.map((thread) => upsertChatThreadInCloud(user, thread)),
+            );
+          } finally {
+            if (!cancelled) setSyncingThreads(false);
+          }
+        }
       } catch {
         // Keep local threads usable if cloud fetch fails.
       } finally {
@@ -1193,6 +1243,9 @@ function ChatInterface({ tool }: { tool: Tool }) {
       });
 
       const systemParts: string[] = [];
+      if (isQuestionPaperRequest(userPromptText)) {
+        systemParts.push(QUESTION_PAPER_SYSTEM_INSTRUCTION);
+      }
       if (activeStyle === "docs") systemParts.push(DOCS_STYLE_INSTRUCTION);
       if (persona.trim()) systemParts.push(persona.trim());
       if (enabledPromptPlugins.length > 0) {
@@ -1418,11 +1471,10 @@ function ChatInterface({ tool }: { tool: Tool }) {
         pinned: !target.pinned,
         updatedAt: new Date().toISOString(),
       };
-      setThreads((prev) => {
-        const next = sortThreads([updated, ...prev.filter((item) => item.id !== threadId)]);
-        saveLocalChatThreads(next);
-        return next;
-      });
+      const next = sortThreads([updated, ...threadsRef.current.filter((item) => item.id !== threadId)]);
+      saveLocalChatThreads(next);
+      threadsRef.current = next;
+      setThreads(next);
       if (isCloudSynced && user) {
         try {
           await upsertChatThreadInCloud(user, updated);
@@ -1444,11 +1496,10 @@ function ChatInterface({ tool }: { tool: Tool }) {
         title: cleaned,
         updatedAt: new Date().toISOString(),
       };
-      setThreads((prev) => {
-        const next = sortThreads([updated, ...prev.filter((item) => item.id !== threadId)]);
-        saveLocalChatThreads(next);
-        return next;
-      });
+      const next = sortThreads([updated, ...threadsRef.current.filter((item) => item.id !== threadId)]);
+      saveLocalChatThreads(next);
+      threadsRef.current = next;
+      setThreads(next);
       if (threadId === activeThreadIdRef.current) {
         lastSavedSignatureRef.current = "";
       }
@@ -1465,7 +1516,9 @@ function ChatInterface({ tool }: { tool: Tool }) {
 
   const onDeleteThread = React.useCallback(
     async (threadId: string) => {
-      setThreads((prev) => deleteLocalChatThread(prev, threadId));
+      const next = deleteLocalChatThread(threadsRef.current, threadId);
+      threadsRef.current = next;
+      setThreads(next);
       if (activeThreadIdRef.current === threadId) {
         onClear();
       }
@@ -2135,6 +2188,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                             onSaveToGoogleDocs={(title, content) =>
                               setExportTarget({ title, content })
                             }
+                            onExportPdf={(title, content) => setPdfTarget({ title, content })}
                             onAddToCalendar={(title, content) =>
                               setCalendarTarget({ title, content })
                             }
@@ -2660,7 +2714,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                     </div>
                     <Field
                       label="Persona"
-                      hint="Appended to the model's instructions to adjust tone or response style."
+                      hint="Saved automatically in this browser and prefilled on future chats."
                     >
                       {({ id, describedBy }) => (
                         <Textarea
@@ -2671,7 +2725,11 @@ function ChatInterface({ tool }: { tool: Tool }) {
                           maxLength={2000}
                           disabled={busy}
                           placeholder="Be terse. Answer in Spanish. Explain like I'm new to this."
-                          onChange={(event) => setPersona(event.target.value)}
+                          onChange={(event) => {
+                            const next = event.target.value;
+                            setPersona(next);
+                            updateAppSettings({ defaultChatPersona: next });
+                          }}
                           // Same iOS zoom reason as the composer: the shared
                           // control is `text-sm` (14px), so 16px on a phone.
                           className="resize-y text-base sm:text-sm"
@@ -2697,12 +2755,72 @@ function ChatInterface({ tool }: { tool: Tool }) {
                         step={0.1}
                         value={temperature}
                         disabled={busy}
-                        onChange={(event) => setTemperature(Number(event.target.value))}
+                        onChange={(event) => {
+                          const next = Number(event.target.value);
+                          setTemperature(next);
+                          updateAppSettings({ defaultChatTemperature: next });
+                        }}
                         className="w-full accent-brand-500"
                       />
                       <p className="text-[12px] leading-relaxed text-[var(--text-muted)]">
                         {temperatureLabel(temperature)}
                       </p>
+                    </div>
+
+                    <div className="space-y-2 border-t border-[var(--surface-line)] pt-3">
+                      <label className="flex cursor-pointer items-center justify-between gap-3 text-[12.5px] text-[var(--text-ink)]">
+                        <span>Send message on Enter</span>
+                        <input
+                          type="checkbox"
+                          checked={appSettings.chatEnterToSend}
+                          onChange={(event) =>
+                            updateAppSettings({ chatEnterToSend: event.target.checked })
+                          }
+                          className="size-4 accent-brand-500"
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between gap-3 text-[12.5px] text-[var(--text-ink)]">
+                        <span>Auto-open Docs pane on desktop</span>
+                        <input
+                          type="checkbox"
+                          checked={appSettings.autoOpenDocsPane}
+                          onChange={(event) =>
+                            updateAppSettings({ autoOpenDocsPane: event.target.checked })
+                          }
+                          className="size-4 accent-brand-500"
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between gap-3 text-[12.5px] text-[var(--text-ink)]">
+                        <span>Sync chats to Google account</span>
+                        <input
+                          type="checkbox"
+                          checked={appSettings.cloudSyncChatThreads}
+                          onChange={(event) =>
+                            updateAppSettings({ cloudSyncChatThreads: event.target.checked })
+                          }
+                          className="size-4 accent-brand-500"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 border-t border-[var(--surface-line)] pt-2.5 text-[11.5px] text-[var(--text-muted)]">
+                      <span>Saved automatically in browser storage</span>
+                      {hasCustomSettings ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPersona("");
+                            setTemperature(0.7);
+                            updateAppSettings({
+                              defaultChatPersona: "",
+                              defaultChatTemperature: 0.7,
+                            });
+                          }}
+                          className="font-medium text-brand-500 hover:underline"
+                        >
+                          Reset defaults
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 ) : null}
@@ -3103,6 +3221,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                 onTitleChange={setActiveDocTitle}
                 onContentChange={setActiveDocContent}
                 onDownloadDoc={downloadAsDocFile}
+                onExportPdf={(title, content) => setPdfTarget({ title, content })}
                 onPrintDoc={printDocumentAsPdf}
                 onSaveToGoogleDocs={(title, content) => setExportTarget({ title, content })}
                 onAddToCalendar={(title, content) => setCalendarTarget({ title, content })}
@@ -3131,6 +3250,14 @@ function ChatInterface({ tool }: { tool: Tool }) {
         onClose={() => setExportTarget(null)}
         defaultTitle={exportTarget?.title ?? "AI Document"}
         content={exportTarget?.content ?? ""}
+      />
+
+      {/* Print-ready PDF Export Dialog (Question Paper & Standard Doc) */}
+      <ChatPdfExportDialog
+        open={Boolean(pdfTarget)}
+        onClose={() => setPdfTarget(null)}
+        title={pdfTarget?.title ?? "Question Paper"}
+        content={pdfTarget?.content ?? ""}
       />
 
       {/* Attach existing Google Doc Dialog */}
@@ -3319,6 +3446,7 @@ function AssistantMessage({
   failed,
   onRegenerate,
   onSaveToGoogleDocs,
+  onExportPdf,
   onAddToCalendar,
   onOpenInPane,
 }: {
@@ -3330,12 +3458,14 @@ function AssistantMessage({
   failed?: string;
   onRegenerate?: () => void;
   onSaveToGoogleDocs: (title: string, content: string) => void;
+  onExportPdf: (title: string, content: string) => void;
   onAddToCalendar: (title: string, content: string) => void;
   onOpenInPane?: (title: string, content: string) => void;
 }) {
   const empty = content.length === 0;
   const isDocs = style === "docs";
   const docTitle = React.useMemo(() => inferDocumentTitle(content), [content]);
+  const isQuestionPaper = React.useMemo(() => isQuestionPaperContent(content), [content]);
   const wordCount = React.useMemo(
     () => (content.trim() ? content.trim().split(/\s+/).length : 0),
     [content],
@@ -3419,7 +3549,24 @@ function AssistantMessage({
           </div>
 
           {!streaming && !empty ? (
-            <div className="flex w-full shrink-0 items-center gap-1.5 sm:w-auto">
+            <div className="flex w-full shrink-0 flex-wrap items-center gap-1.5 sm:w-auto">
+              <button
+                type="button"
+                onClick={() => onExportPdf(docTitle, content)}
+                className={cn(
+                  "inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors sm:h-8 sm:flex-initial",
+                  isQuestionPaper
+                    ? "border-brand-500/50 bg-brand-500/12 text-brand-500 hover:bg-brand-500/20"
+                    : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
+                )}
+              >
+                {isQuestionPaper ? (
+                  <GraduationCap className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <Download className="size-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+                )}
+                <span>{isQuestionPaper ? "Exam PDF" : "PDF"}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => downloadAsDocFile(docTitle, content)}
@@ -3499,6 +3646,23 @@ function AssistantMessage({
             size="sm"
             variant="ghost"
           />
+          <button
+            type="button"
+            onClick={() => onExportPdf(docTitle, content)}
+            className={cn(
+              "inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium transition-colors sm:h-8",
+              isQuestionPaper
+                ? "border border-brand-500/45 bg-brand-500/10 text-brand-500 hover:bg-brand-500/20"
+                : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+            )}
+          >
+            {isQuestionPaper ? (
+              <GraduationCap className="size-3.5" aria-hidden="true" />
+            ) : (
+              <Download className="size-3.5 text-brand-500" aria-hidden="true" />
+            )}
+            <span>{isQuestionPaper ? "Download Exam PDF" : "Download PDF"}</span>
+          </button>
           <button
             type="button"
             onClick={() => onSaveToGoogleDocs(docTitle, content)}

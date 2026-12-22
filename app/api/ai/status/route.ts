@@ -20,11 +20,11 @@
 
 import {
   getAiConfig,
-  getConfiguredProviderName,
+  getProviderDisplayName,
   isAiConfigured,
-  providerLabel,
   providerFeatures,
   resolveProvider,
+  shouldPreferCustomProvider,
 } from "@/lib/ai/provider";
 import {
   GEMINI_ASSISTANT_MODEL,
@@ -62,7 +62,7 @@ export async function GET(request: Request): Promise<Response> {
       );
     }
 
-    if (hasGemini) {
+    if (hasGemini && !shouldPreferCustomProvider()) {
       const customConfig = hasCustom ? getAiConfig() : null;
       return Response.json(
         {
@@ -84,19 +84,24 @@ export async function GET(request: Request): Promise<Response> {
     }
 
     const config = getAiConfig();
-    const providerId = getConfiguredProviderName();
     const features = providerFeatures(resolveProvider());
 
     return Response.json(
       {
         configured: true,
-        // The id, not the base URL and not the label's secrets: an operator may
+        // The label, not the base URL and not any secret: an operator may
         // be running an internal gateway whose hostname is not public.
-        provider: providerLabel(providerId),
+        provider: getProviderDisplayName(config),
         model: config.model,
-        imageModel: config.imageModel,
-        editModel: config.editModel,
-        features,
+        imageModel: config.imageModel ?? (hasGemini ? GEMINI_IMAGE_MODEL : null),
+        editModel: config.editModel ?? (hasGemini ? GEMINI_IMAGE_MODEL : null),
+        transcription: hasTranscription,
+        features: {
+          ...features,
+          image: features.image || hasGemini,
+          edit: features.edit || hasGemini,
+          vision: features.vision || hasGemini,
+        },
       },
       { status: 200, headers: NO_STORE },
     );

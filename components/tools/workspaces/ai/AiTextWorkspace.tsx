@@ -20,7 +20,7 @@
  */
 
 import * as React from "react";
-import { Info, WandSparkles } from "lucide-react";
+import { Download, GraduationCap, Info, WandSparkles } from "lucide-react";
 import { ToolShell, PrivacyNote } from "@/components/tools/ToolShell";
 import { ProgressBar } from "@/components/tools/ProgressBar";
 import { Notice } from "@/components/tools/states";
@@ -39,6 +39,8 @@ import { AiRequestError, runChat } from "./ai-client";
 import { AiControls, defaultControlValues, type AiControl, type AiControlValues } from "./controls";
 import { AiCheckingState, AiSetupState, useAiStatus } from "./useAiStatus";
 import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
+import { isQuestionPaperContent } from "@/lib/ai/chat-pdf";
+import { ChatPdfExportDialog } from "./ChatPdfExportDialog";
 
 export interface AiTextWorkspaceProps {
   tool: Tool;
@@ -81,7 +83,9 @@ export default function AiTextWorkspace({
   const [tokens, setTokens] = React.useState<number | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [pdfOpen, setPdfOpen] = React.useState(false);
 
+  const isQuestionPaper = React.useMemo(() => isQuestionPaperContent(output), [output]);
   const disabled = busy || status.state !== "ready";
   const overLimit = input.length > AI_MAX_PROMPT_CHARS;
   const ready = status.state === "ready";
@@ -171,6 +175,21 @@ export default function AiTextWorkspace({
               extension={extension}
               mime={extension === "md" ? "text/markdown;charset=utf-8" : "text/plain;charset=utf-8"}
               rows={12}
+              outputActions={
+                <Button
+                  size="sm"
+                  variant={isQuestionPaper ? "primary" : "ghost"}
+                  disabled={!output}
+                  onClick={() => setPdfOpen(true)}
+                >
+                  {isQuestionPaper ? (
+                    <GraduationCap className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <Download className="size-3.5" aria-hidden="true" />
+                  )}
+                  {isQuestionPaper ? "Exam PDF" : "PDF"}
+                </Button>
+              }
               controls={
                 <div className="flex flex-col gap-4">
                   <AiControls controls={controls} values={values} onChange={setValues} disabled={disabled} />
@@ -267,6 +286,13 @@ export default function AiTextWorkspace({
           </>
         )}
       </div>
+
+      <ChatPdfExportDialog
+        open={pdfOpen}
+        onClose={() => setPdfOpen(false)}
+        title={tool.name}
+        content={output}
+      />
     </ToolShell>
   );
 }

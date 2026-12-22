@@ -319,6 +319,62 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCreditAlertConfig(data) {
+      return data.keys().hasAll([
+          'enabled',
+          'recipientEmail',
+          'monthlyTokenThreshold',
+          'monthlyAiRunThreshold',
+          'quotaUtilizationPct',
+          'cooldownHours',
+          'notifyOnFreeTierSpike',
+          'notifyOnProTierSpike',
+          'notifyOnBusinessTierSpike',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'enabled',
+          'recipientEmail',
+          'monthlyTokenThreshold',
+          'monthlyAiRunThreshold',
+          'quotaUtilizationPct',
+          'cooldownHours',
+          'notifyOnFreeTierSpike',
+          'notifyOnProTierSpike',
+          'notifyOnBusinessTierSpike',
+          'lastTriggeredAt',
+          'lastTriggeredReason',
+          'updatedBy',
+          'updatedAt'
+        ])
+        && data.enabled is bool
+        && data.recipientEmail is string
+        && data.recipientEmail.size() >= 5
+        && data.recipientEmail.size() <= 254
+        && data.recipientEmail.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.monthlyTokenThreshold is int
+        && data.monthlyTokenThreshold >= 1000
+        && data.monthlyTokenThreshold <= 500000000
+        && data.monthlyAiRunThreshold is int
+        && data.monthlyAiRunThreshold >= 10
+        && data.monthlyAiRunThreshold <= 1000000
+        && data.quotaUtilizationPct is int
+        && data.quotaUtilizationPct >= 10
+        && data.quotaUtilizationPct <= 100
+        && data.cooldownHours is int
+        && data.cooldownHours >= 1
+        && data.cooldownHours <= 720
+        && data.notifyOnFreeTierSpike is bool
+        && data.notifyOnProTierSpike is bool
+        && data.notifyOnBusinessTierSpike is bool
+        && (!('lastTriggeredAt' in data) || data.lastTriggeredAt is timestamp)
+        && isValidOptionalString(data, 'lastTriggeredReason', 240)
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
     function isValidToolRequest(data) {
       return data.keys().hasAll(['ownerId', 'toolName', 'category', 'description', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
@@ -765,6 +821,44 @@ service cloud.firestore {
         request.auth.uid == adminId || isAdmin()
       );
       allow list, create, update, delete: if false;
+    }
+
+    // Admin Settings — email alert thresholds and operator configuration (strictly admin-only)
+    match /adminSettings/{settingId} {
+      allow get: if isAdmin()
+        && isValidId(settingId)
+        && settingId == 'creditAlerts';
+
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidId(settingId)
+        && settingId == 'creditAlerts'
+        && isValidCreditAlertConfig(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(settingId)
+        && settingId == 'creditAlerts'
+        && isValidCreditAlertConfig(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled',
+          'recipientEmail',
+          'monthlyTokenThreshold',
+          'monthlyAiRunThreshold',
+          'quotaUtilizationPct',
+          'cooldownHours',
+          'notifyOnFreeTierSpike',
+          'notifyOnProTierSpike',
+          'notifyOnBusinessTierSpike',
+          'lastTriggeredAt',
+          'lastTriggeredReason',
+          'updatedBy',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
     }
   }
 }

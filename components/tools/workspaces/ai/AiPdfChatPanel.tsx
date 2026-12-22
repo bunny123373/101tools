@@ -17,6 +17,7 @@
 
 import * as React from "react";
 import {
+  Download,
   FileQuestion,
   Info,
   MessageSquareText,
@@ -51,6 +52,7 @@ import { AiRequestError, runPdf } from "./ai-client";
 import { AiCheckingState, AiSetupState, useAiStatus } from "./useAiStatus";
 import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { ChatPdfExportDialog } from "./ChatPdfExportDialog";
 import {
   PdfExtractError,
   type PdfExtractErrorReason,
@@ -77,6 +79,7 @@ interface Turn {
 
 export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
   const status = useAiStatus();
+  const [pdfTarget, setPdfTarget] = React.useState<{ title: string; content: string } | null>(null);
 
   const [file, setFile] = React.useState<File | null>(null);
   const [documentText, setDocumentText] = React.useState<string | null>(null);
@@ -568,8 +571,21 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
                           text={transcript}
                           filename={`${sanitizeFilename(baseName(file?.name ?? "document"))}-chat.md`}
                           mime="text/markdown;charset=utf-8"
-                          label="Download conversation"
+                          label="Download .md"
                         />
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() =>
+                            setPdfTarget({
+                              title: `${baseName(file?.name ?? "Document")} — AI Q&A`,
+                              content: transcript,
+                            })
+                          }
+                        >
+                          <Download className="size-3.5" aria-hidden="true" />
+                          Download PDF
+                        </Button>
                       </div>
                     </div>
 
@@ -587,11 +603,26 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
                               />
                               {turn.question}
                             </p>
-                            <CopyButton
-                              value={turn.answer}
-                              label="Copy"
-                              what="Answer copied to clipboard"
-                            />
+                            <div className="flex shrink-0 items-center gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  setPdfTarget({
+                                    title: turn.question.slice(0, 80) || `${baseName(file?.name ?? "Document")} — Answer`,
+                                    content: turn.answer,
+                                  })
+                                }
+                              >
+                                <Download className="size-3.5" aria-hidden="true" />
+                                PDF
+                              </Button>
+                              <CopyButton
+                                value={turn.answer}
+                                label="Copy"
+                                what="Answer copied to clipboard"
+                              />
+                            </div>
                           </div>
                           <div
                             role="region"
@@ -658,6 +689,13 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
           />
         )}
       </div>
+
+      <ChatPdfExportDialog
+        open={pdfTarget !== null}
+        onClose={() => setPdfTarget(null)}
+        title={pdfTarget?.title ?? ""}
+        content={pdfTarget?.content ?? ""}
+      />
     </ToolShell>
   );
 }

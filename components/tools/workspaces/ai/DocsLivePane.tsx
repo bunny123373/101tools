@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { CalendarPlus, Download, Eye, FileText, PencilLine, Printer, Sparkles, X } from "lucide-react";
+import { CalendarPlus, Download, Eye, FileText, GraduationCap, PencilLine, Printer, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { formatNumber } from "@/lib/utils/format";
 import { CHAT_THREAD_LIMITS } from "@/lib/ai/chat-threads";
+import { isQuestionPaperContent } from "@/lib/ai/chat-pdf";
 import { CopyButton } from "@/components/tools/DownloadButton";
 import { Textarea } from "@/components/ui/form";
 import { ChatMarkdown } from "./ChatMarkdown";
@@ -62,6 +63,7 @@ export interface DocsLivePaneProps {
   onTitleChange: (title: string) => void;
   onContentChange: (content: string) => void;
   onDownloadDoc: (title: string, content: string) => void;
+  onExportPdf?: (title: string, content: string) => void;
   onPrintDoc?: (title: string, content: string) => void;
   onSaveToGoogleDocs: (title: string, content: string) => void;
   onAddToCalendar: (title: string, content: string) => void;
@@ -77,6 +79,7 @@ export function DocsLivePane({
   onTitleChange,
   onContentChange,
   onDownloadDoc,
+  onExportPdf,
   onPrintDoc,
   onSaveToGoogleDocs,
   onAddToCalendar,
@@ -99,6 +102,7 @@ export function DocsLivePane({
   );
   const readMinutes = Math.max(1, Math.ceil(wordCount / 220));
   const resolvedTitle = title.trim() || "Untitled document";
+  const isQuestionPaper = React.useMemo(() => isQuestionPaperContent(content), [content]);
 
   return (
     <section
@@ -264,6 +268,26 @@ export function DocsLivePane({
           <Download className="size-3.5 text-[var(--text-muted)]" aria-hidden="true" />
           <span>.doc</span>
         </button>
+        {onExportPdf ? (
+          <button
+            type="button"
+            disabled={!hasContent || streaming}
+            onClick={() => onExportPdf(resolvedTitle, content)}
+            className={cn(
+              "inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors disabled:opacity-45 sm:h-8",
+              isQuestionPaper
+                ? "border-brand-500/50 bg-brand-500/12 text-brand-500 hover:bg-brand-500/20"
+                : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
+            )}
+          >
+            {isQuestionPaper ? (
+              <GraduationCap className="size-3.5" aria-hidden="true" />
+            ) : (
+              <Download className="size-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+            )}
+            <span>{isQuestionPaper ? "Exam PDF" : "PDF"}</span>
+          </button>
+        ) : null}
         {onPrintDoc ? (
           <button
             type="button"

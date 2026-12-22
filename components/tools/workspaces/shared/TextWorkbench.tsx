@@ -42,6 +42,8 @@ export interface TextWorkbenchProps {
   controls?: React.ReactNode;
   /** Extra controls rendered in the input toolbar. */
   header?: React.ReactNode;
+  /** Extra buttons rendered in the output toolbar beside Copy and Download. */
+  outputActions?: React.ReactNode;
   /** Buttons under the panes (e.g. "Copy as JSON"). */
   actions?: React.ReactNode;
   /** Hide the input pane — for generators with no input. */
@@ -77,6 +79,7 @@ export function TextWorkbench({
   outputPlaceholder = "Your result will appear here.",
   controls,
   header,
+  outputActions,
   actions,
   hideInput = false,
   hideDownload = false,
@@ -220,13 +223,14 @@ export function TextWorkbench({
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[13px] font-medium text-[var(--text-ink)]">{outputLabel}</span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <CopyButton
                 value={hasOutput ? outputText : null}
                 size="sm"
                 variant="ghost"
                 what="Result copied to clipboard"
               />
+              {outputActions}
               {!hideDownload ? (
                 <Button
                   size="sm"
