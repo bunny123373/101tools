@@ -2,7 +2,7 @@ import { z } from "zod";
 import { apiError, apiOk, parseJson, withErrorHandling } from "@/lib/api/respond";
 import { LIMITS, rateLimit, rateLimitHeaders } from "@/lib/api/rate-limit";
 import { verifyRequestUser } from "@/lib/billing/auth";
-import { PaymentError } from "@/lib/billing/provider";
+import { PaymentError, isPaymentGatewaysPaused } from "@/lib/billing/provider";
 import { createCreditPackCheckout, isStripeAuthOrKeyError } from "@/lib/billing/stripe-provider";
 
 export const runtime = "nodejs";
@@ -22,6 +22,14 @@ export const POST = withErrorHandling(async (request: Request) => {
     return apiError("rate_limited", "Too many credit purchase attempts. Please wait a minute and try again.", {
       headers,
     });
+  }
+
+  if (isPaymentGatewaysPaused()) {
+    return apiError(
+      "not_configured",
+      "Payment gateways are currently paused while the site runs in free ad-supported mode.",
+      { headers },
+    );
   }
 
   const user = await verifyRequestUser(request);

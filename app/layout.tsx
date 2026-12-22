@@ -105,6 +105,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const adsConfig = getAdsConfig();
   return (
     <html lang="en" data-theme="dark" data-scroll-behavior="smooth" suppressHydrationWarning className={inter.variable}>
+      <head>
+        {adsConfig.enabled && adsConfig.client ? (
+          <script
+            async
+            src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(adsConfig.client)}`}
+            crossOrigin="anonymous"
+          />
+        ) : null}
+      </head>
       <body suppressHydrationWarning className="flex min-h-dvh flex-col font-sans antialiased">
         <Script id="theme-init" strategy="beforeInteractive">
           {THEME_INIT_SCRIPT}
@@ -112,15 +121,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Script id="pwa-install-capture" strategy="beforeInteractive">
           {`window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__baluDeferredInstallPrompt=e;},{once:true});`}
         </Script>
-        {adsConfig.enabled && adsConfig.client ? (
-          <Script
-            id="google-adsense"
-            strategy="afterInteractive"
-            async
-            crossOrigin="anonymous"
-            src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(adsConfig.client)}`}
-          />
-        ) : null}
         <ThemeProvider>
           <AuthProvider>
             <FirebaseProvider>

@@ -310,6 +310,21 @@
         "updatedBy",
         "updatedAt"
       ]
+    },
+    "AdRewardBalance": {
+      "title": "Rewarded Ad AI Credit Balance",
+      "description": "Per-user AI credits earned by completing rewarded ads (+10 credits per ad, up to 5 ads per UTC day, 30s server-enforced cooldown).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "credits": { "type": "integer" },
+        "earnedToday": { "type": "integer" },
+        "totalEarned": { "type": "integer" },
+        "dayKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "minLength": 10, "maxLength": 10 },
+        "lastClaimAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "credits", "earnedToday", "totalEarned", "dayKey", "lastClaimAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -344,6 +359,10 @@
     "/users/{userId}/entitlements/{entitlementId}": {
       "schema": { "$ref": "#/entities/SubscriptionEntitlement" },
       "description": "System-managed read-only subscriber tier used by rules to enforce per-tier AI and daily operation limits."
+    },
+    "/users/{userId}/adRewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/AdRewardBalance" },
+      "description": "Private per-user rewarded-ad AI credit balance (+10 credits per ad, daily cap and cooldown enforced by rules)."
     },
     "/toolRequests/{requestId}": {
       "schema": { "$ref": "#/entities/ToolRequest" },

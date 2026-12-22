@@ -433,6 +433,28 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAdRewardBalance(data, userId) {
+      return data.keys().hasAll(['ownerId', 'credits', 'earnedToday', 'totalEarned', 'dayKey', 'lastClaimAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'credits', 'earnedToday', 'totalEarned', 'dayKey', 'lastClaimAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.credits is int
+        && data.credits >= 0
+        && data.credits <= 10000
+        && data.earnedToday is int
+        && data.earnedToday >= 0
+        && data.earnedToday <= 5
+        && data.totalEarned is int
+        && data.totalEarned >= 0
+        && data.totalEarned <= 100000
+        && data.dayKey is string
+        && data.dayKey.size() == 10
+        && data.dayKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.lastClaimAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidDirectUpiConfig(data) {
       return data.keys().hasAll(['enabled', 'payeeName', 'updatedBy', 'updatedAt'])
         && data.keys().hasOnly(['enabled', 'vpa', 'qrImageDataUrl', 'payeeName', 'instructions', 'updatedBy', 'updatedAt'])
@@ -828,6 +850,64 @@ service cloud.firestore {
           && isValidSubscriptionEntitlement(incoming(), userId)
           && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if false;
+      }
+
+      // Subcollection: Rewarded-ad AI credits (+10 per ad, max 5/day UTC, 30s server cooldown)
+      match /adRewards/{rewardId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(rewardId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if false;
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && rewardId == 'current'
+          && request.auth.uid == userId
+          && isValidAdRewardBalance(incoming(), userId)
+          && incoming().dayKey == utcDayKey(request.time)
+          && incoming().credits == 10
+          && incoming().earnedToday == 1
+          && incoming().totalEarned == 10
+          && incoming().lastClaimAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && rewardId == 'current'
+          && request.auth.uid == userId
+          && isValidAdRewardBalance(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            // Action 1: Claim +10 credits after completing an ad (30s cooldown, 5/day UTC cap)
+            (
+              incoming().dayKey == utcDayKey(request.time)
+              && request.time >= existing().lastClaimAt + duration.value(30, 's')
+              && incoming().lastClaimAt == request.time
+              && incoming().credits == existing().credits + 10
+              && incoming().totalEarned == existing().totalEarned + 10
+              && (
+                (incoming().dayKey == existing().dayKey && incoming().earnedToday == existing().earnedToday + 1) ||
+                (incoming().dayKey > existing().dayKey && incoming().earnedToday == 1)
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'credits', 'earnedToday', 'totalEarned', 'dayKey', 'lastClaimAt', 'updatedAt'
+              ])
+            ) ||
+            // Action 2: Spend 1 credit on an AI operation (strictly monotonic decrement)
+            (
+              existing().credits >= 1
+              && incoming().credits == existing().credits - 1
+              && incoming().diff(existing()).affectedKeys().hasOnly(['credits', 'updatedAt'])
+            )
+          );
 
         allow delete: if false;
       }

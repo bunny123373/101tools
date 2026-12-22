@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
 import { isTrustedStripeRedirect, useBilling } from "./useBilling";
 import { DirectUpiDialog, type DirectUpiSelection } from "./DirectUpiDialog";
+import { WatchAdCreditsButton } from "./WatchAdCreditsButton";
 import {
   formatUpiItemLabel,
   hasDirectUpiMethod,
@@ -132,6 +133,7 @@ function loadRazorpayScript(): Promise<void> {
 
 export interface PricingViewProps {
   initialConfigured: boolean;
+  initialGatewaysPaused?: boolean;
   initialStripeConfigured?: boolean;
   initialRazorpayConfigured?: boolean;
   initialDirectUpiConfig?: DirectUpiConfig | null;
@@ -139,6 +141,7 @@ export interface PricingViewProps {
 
 export function PricingView({
   initialConfigured,
+  initialGatewaysPaused = true,
   initialStripeConfigured = false,
   initialRazorpayConfigured = false,
   initialDirectUpiConfig = null,
@@ -185,11 +188,12 @@ export function PricingView({
     };
   }, [user?.uid, user?.emailVerified, initialDirectUpiConfig]);
 
+  const gatewaysPaused = initialGatewaysPaused;
   const directUpiEnabled = hasDirectUpiMethod(directUpiConfig);
-  const stripeConfigured = snapshot?.stripeConfigured ?? initialStripeConfigured;
-  const razorpayConfigured = snapshot?.razorpayConfigured ?? initialRazorpayConfigured;
+  const stripeConfigured = !gatewaysPaused && (snapshot?.stripeConfigured ?? initialStripeConfigured);
+  const razorpayConfigured = !gatewaysPaused && (snapshot?.razorpayConfigured ?? initialRazorpayConfigured);
   const configured = Boolean(
-    stripeConfigured || razorpayConfigured || directUpiEnabled || (snapshot?.configured ?? initialConfigured),
+    stripeConfigured || razorpayConfigured || directUpiEnabled || (!gatewaysPaused && (snapshot?.configured ?? initialConfigured)),
   );
   const useDirectUpi = Boolean(currency === "INR" && directUpiEnabled);
   const useRazorpay = Boolean(
@@ -201,7 +205,9 @@ export function PricingView({
       ? "Razorpay (UPI, Cards & Netbanking)"
       : stripeConfigured
         ? "Stripe"
-        : "Direct UPI, Razorpay, or Stripe";
+        : gatewaysPaused
+          ? "Paused (ad-supported mode)"
+          : "Direct UPI, Razorpay, or Stripe";
 
   const activePlan = snapshot?.plan ?? "free";
   const checkoutState = searchParams.get("checkout");
@@ -612,7 +618,43 @@ export function PricingView({
         </Callout>
       ) : null}
 
-      {!configured ? (
+      <section
+        aria-label="Earn free AI credits with rewarded ads"
+        className="flex flex-col gap-4 rounded-2xl border border-brand-500/35 bg-brand-500/[0.06] p-5 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="min-w-0 space-y-1">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.09em] text-brand-500">
+            Free unlock · Rewarded ads
+          </p>
+          <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--text-ink)]">
+            Watch 1 ad, unlock 10 AI credits
+          </h2>
+          <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+            Earn up to 50 bonus AI credits every day (5 ads/day UTC). Credits never expire and
+            unlock AI Chat, Image, Website, Presentation, and Audio tools right away.
+          </p>
+        </div>
+        <WatchAdCreditsButton label="Watch ad · +10 credits" variant="primary" className="shrink-0" />
+      </section>
+
+      {gatewaysPaused && !useDirectUpi ? (
+        <Callout tone="info" title="Payment gateways paused — free ad-supported mode">
+          Hosted payment gateways (Stripe and Razorpay) are currently paused while Balu Tools runs
+          in free, ad-supported mode. All browser-local tools remain 100% free with zero watermarks.
+          To resume gateways later, set <code>PAYMENT_GATEWAYS_PAUSED=false</code> in your server
+          environment.
+          {currency === "INR" ? (
+            <>
+              {" "}
+              (Optional zero-gateway Direct UPI can still be enabled in{" "}
+              <Link href="/admin/revenue" className="font-medium text-brand-500 underline underline-offset-2">
+                Admin → Revenue
+              </Link>
+              .)
+            </>
+          ) : null}
+        </Callout>
+      ) : !configured ? (
         <Callout tone="warning" title="Set up your own UPI ID or connect a gateway">
           For <strong>Direct UPI with no Razorpay or fees</strong>, add your personal or merchant
           UPI ID in{" "}
@@ -775,6 +817,7 @@ export function PricingView({
             interval={interval}
             highlighted={plan.id === "pro"}
             configured={configured}
+            gatewaysPaused={gatewaysPaused}
             stripeConfigured={stripeConfigured}
             useDirectUpi={useDirectUpi}
             useRazorpay={useRazorpay}
@@ -877,7 +920,9 @@ export function PricingView({
                       : useRazorpay
                         ? `Pay with UPI / Card (${formatMoney(minor, currency)})`
                         : `Buy ${pack.credits.toLocaleString()} credits`
-                    : "Set up Direct UPI or Stripe"}
+                    : gatewaysPaused
+                      ? "Payments paused"
+                      : "Set up Direct UPI or Stripe"}
                 </Button>
               </div>
             );
@@ -1034,6 +1079,7 @@ interface PlanCardProps {
   interval: BillingInterval;
   highlighted: boolean;
   configured: boolean;
+  gatewaysPaused: boolean;
   stripeConfigured: boolean;
   useDirectUpi: boolean;
   useRazorpay: boolean;
@@ -1051,6 +1097,7 @@ function PlanCard({
   interval,
   highlighted,
   configured,
+  gatewaysPaused,
   stripeConfigured,
   useDirectUpi,
   useRazorpay,
@@ -1142,7 +1189,9 @@ function PlanCard({
             onClick={() => onSubscribe(paidPlanId)}
           >
             {!configured
-              ? "Set up Direct UPI or Stripe"
+              ? gatewaysPaused
+                ? "Payments paused"
+                : "Set up Direct UPI or Stripe"
               : useDirectUpi
                 ? signedIn
                   ? "Pay via Direct UPI"

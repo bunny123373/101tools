@@ -166,6 +166,8 @@ export default async function ToolPage({
               <ArrowRight className="size-3.5" aria-hidden="true" />
             </Button>
           </div>
+
+          <FreeTierAdSlot placement="sidebar" />
         </aside>
       </div>
 

@@ -9,6 +9,7 @@ export interface AdsConfig {
   slots: Readonly<Record<AdPlacement, string | null>>;
 }
 
+const DEFAULT_ADSENSE_CLIENT = "ca-pub-8628683007968578";
 const ADSENSE_CLIENT_PATTERN = /^ca-pub-\d{10,20}$/;
 const ADSENSE_SLOT_PATTERN = /^\d{6,20}$/;
 
@@ -27,12 +28,12 @@ function sanitizeSlotId(raw: string | undefined): string | null {
 /**
  * Reads optional public Google AdSense configuration.
  *
- * All values are public identifiers (never secrets). When unset or invalid,
- * the app skips loading AdSense JS entirely and renders a quiet, dismissible
- * house free-tier support note instead of broken ad frames.
+ * All values are public identifiers (never secrets). Uses the configured
+ * `NEXT_PUBLIC_ADSENSE_CLIENT` override or the site's default publisher ID.
  */
 export function getAdsConfig(): AdsConfig {
-  const client = sanitizeClientId(process.env.NEXT_PUBLIC_ADSENSE_CLIENT);
+  const client =
+    sanitizeClientId(process.env.NEXT_PUBLIC_ADSENSE_CLIENT) ?? DEFAULT_ADSENSE_CLIENT;
   const home = sanitizeSlotId(process.env.NEXT_PUBLIC_ADSENSE_SLOT_HOME);
   const tool = sanitizeSlotId(process.env.NEXT_PUBLIC_ADSENSE_SLOT_TOOL);
   const sidebar = sanitizeSlotId(process.env.NEXT_PUBLIC_ADSENSE_SLOT_SIDEBAR);

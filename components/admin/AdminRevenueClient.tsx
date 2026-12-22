@@ -78,7 +78,17 @@ function shortId(id: string): string {
   return `${id.slice(0, 8)}…${id.slice(-6)}`;
 }
 
-export function AdminRevenueClient() {
+export interface AdminAdsStatus {
+  enabled: boolean;
+  client: string | null;
+  homeSlot: boolean;
+  toolSlot: boolean;
+  sidebarSlot: boolean;
+  rewardedGptUnit?: boolean;
+  gatewaysPaused: boolean;
+}
+
+export function AdminRevenueClient({ adsStatus }: { adsStatus?: AdminAdsStatus } = {}) {
   const { user, authReady, signIn, signingIn } = useAuth();
 
   const [billingData, setBillingData] = React.useState<AdminBillingResponse | null>(null);
@@ -234,6 +244,86 @@ export function AdminRevenueClient() {
 
   return (
     <div className="flex flex-col gap-10">
+      {adsStatus ? (
+        <section className="rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--text-ink)]">
+                Monetization mode &amp; Google AdSense
+              </h2>
+              <p className="mt-1 text-[13px] text-[var(--text-muted)]">
+                Hosted payment gateways (Stripe &amp; Razorpay) are{" "}
+                <strong className="text-[var(--text-ink)]">
+                  {adsStatus.gatewaysPaused ? "paused" : "active"}
+                </strong>
+                .{" "}
+                {adsStatus.enabled
+                  ? `Google AdSense is active (${adsStatus.client}).`
+                  : "Set your public Google AdSense IDs in environment variables to serve live ads."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+              <span
+                className={cn(
+                  "rounded-md px-2 py-1 font-semibold uppercase tracking-[0.04em]",
+                  adsStatus.gatewaysPaused
+                    ? "bg-amber-500/15 text-amber-500"
+                    : "bg-emerald-500/15 text-emerald-500",
+                )}
+              >
+                Gateways: {adsStatus.gatewaysPaused ? "Paused" : "Active"}
+              </span>
+              <span
+                className={cn(
+                  "rounded-md px-2 py-1 font-semibold uppercase tracking-[0.04em]",
+                  adsStatus.enabled
+                    ? "bg-emerald-500/15 text-emerald-500"
+                    : "bg-[var(--surface-card-2)] text-[var(--text-muted)]",
+                )}
+              >
+                AdSense: {adsStatus.enabled ? "Live" : "Awaiting keys"}
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+            {[
+              { label: "Publisher ID", ok: adsStatus.enabled, env: "NEXT_PUBLIC_ADSENSE_CLIENT" },
+              { label: "Home ad slot", ok: adsStatus.homeSlot, env: "NEXT_PUBLIC_ADSENSE_SLOT_HOME" },
+              { label: "Tool ad slot", ok: adsStatus.toolSlot, env: "NEXT_PUBLIC_ADSENSE_SLOT_TOOL" },
+              { label: "Sidebar ad slot", ok: adsStatus.sidebarSlot, env: "NEXT_PUBLIC_ADSENSE_SLOT_SIDEBAR" },
+              { label: "Rewarded (+10 cr)", ok: Boolean(adsStatus.rewardedGptUnit), env: "NEXT_PUBLIC_GPT_REWARDED_AD_UNIT" },
+            ].map((item) => (
+              <div
+                key={item.env}
+                className="rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3.5 py-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--text-ink)]">{item.label}</span>
+                  <span
+                    className={cn(
+                      "font-mono text-[10px] font-semibold uppercase tracking-[0.05em]",
+                      item.ok ? "text-emerald-500" : "text-[var(--text-muted)]",
+                    )}
+                  >
+                    {item.ok ? "Set" : "Unset"}
+                  </span>
+                </div>
+                <code className="mt-1 block truncate font-mono text-[10px] text-[var(--text-muted)]">
+                  {item.env}
+                </code>
+              </div>
+            ))}
+          </div>
+
+          <p className="mt-3 text-[11px] text-[var(--text-muted)]">
+            <code>/ads.txt</code> updates automatically when <code>NEXT_PUBLIC_ADSENSE_CLIENT</code>{" "}
+            is set. To resume Stripe or Razorpay later, set{" "}
+            <code>PAYMENT_GATEWAYS_PAUSED=false</code>.
+          </p>
+        </section>
+      ) : null}
+
       {/* Section 0: Direct UPI (Zero-gateway, no Razorpay) */}
       <DirectUpiAdminSection />
 

@@ -6,6 +6,7 @@ import { Coins, LogIn } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { cn } from "@/lib/utils/cn";
 import { useBilling } from "./useBilling";
+import { WatchAdCreditsButton } from "./WatchAdCreditsButton";
 
 export interface AiUsageStripProps {
   /** Tighter single-line layout for full-screen workspaces such as AI Chat. */
@@ -135,21 +136,20 @@ export function AiUsageStrip({ compact = false, className }: AiUsageStripProps) 
           </button>
         ) : null}
 
+        <WatchAdCreditsButton
+          variant="link"
+          label={state === "exhausted" || state === "low" ? "Watch ad (+10 credits)" : "+10 credits"}
+          className="text-xs"
+        />
+
         {state === "exhausted" || state === "low" ? (
           <Link
             href="/pricing#credit-packs"
-            className="font-medium text-brand-500 underline decoration-brand-500/40 underline-offset-4 transition-colors hover:text-brand-400"
-          >
-            Buy credits
-          </Link>
-        ) : (
-          <Link
-            href="/pricing"
             className="font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-ink)]"
           >
-            Upgrade
+            Plans
           </Link>
-        )}
+        ) : null}
       </div>
     </div>
   );

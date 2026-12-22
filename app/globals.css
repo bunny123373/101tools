@@ -293,6 +293,27 @@
     font: inherit;
   }
 
+  /* Crisp, instant tap & click response (Tailwind v4 defaults button cursor to default). */
+  button:not(:disabled),
+  a[href],
+  summary,
+  [role="button"]:not([aria-disabled="true"]),
+  label[for] {
+    cursor: pointer;
+  }
+
+  a,
+  button,
+  summary,
+  [role="button"],
+  input,
+  select,
+  textarea,
+  label {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   /* iOS zoom-on-focus guard for form controls at small widths. */
   @media (max-width: 640px) {
     input,
@@ -477,10 +498,10 @@
 /* Interactive tool, category, and plugin cards. */
 .card-hover {
   transition:
-    transform 180ms var(--ease-out-soft),
-    border-color 180ms var(--ease-out-soft),
-    background-color 180ms var(--ease-out-soft),
-    box-shadow 180ms var(--ease-out-soft);
+    transform 120ms var(--ease-out-soft),
+    border-color 120ms var(--ease-out-soft),
+    background-color 120ms var(--ease-out-soft),
+    box-shadow 120ms var(--ease-out-soft);
 }
 
 .card-hover:hover {
@@ -492,15 +513,16 @@
 
 .card-hover:active {
   transform: translate3d(0, 0, 0);
+  transition-duration: 60ms;
 }
 
 /* Tighter lift for compact list-view rows. */
 .card-hover-row {
   transition:
-    transform 160ms var(--ease-out-soft),
-    border-color 160ms var(--ease-out-soft),
-    background-color 160ms var(--ease-out-soft),
-    box-shadow 160ms var(--ease-out-soft);
+    transform 110ms var(--ease-out-soft),
+    border-color 110ms var(--ease-out-soft),
+    background-color 110ms var(--ease-out-soft),
+    box-shadow 110ms var(--ease-out-soft);
 }
 
 .card-hover-row:hover {
@@ -512,14 +534,15 @@
 
 .card-hover-row:active {
   transform: translate3d(0, 0, 0);
+  transition-duration: 60ms;
 }
 
 /* Workspace panels, sidebars, and informational cards (no vertical jump). */
 .panel-hover {
   transition:
-    border-color 180ms var(--ease-out-soft),
-    background-color 180ms var(--ease-out-soft),
-    box-shadow 180ms var(--ease-out-soft);
+    border-color 120ms var(--ease-out-soft),
+    background-color 120ms var(--ease-out-soft),
+    box-shadow 120ms var(--ease-out-soft);
 }
 
 .panel-hover:hover {

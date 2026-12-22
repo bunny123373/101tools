@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import type { User } from "firebase/auth";
 import QRCode from "qrcode";
 import { Check, Copy, Download, ExternalLink, QrCode, ShieldCheck, X } from "lucide-react";
@@ -57,6 +58,11 @@ export function DirectUpiDialog({
   const [payerNote, setPayerNote] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
+  const [mounted, setMounted] = React.useState(false);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const hasVpa = Boolean(config.vpa && isValidUpiVpa(config.vpa));
   const hasAdminQr = Boolean(config.qrImageDataUrl && isValidUpiQrDataUrl(config.qrImageDataUrl));
@@ -144,7 +150,16 @@ export function DirectUpiDialog({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, submitting, onClose]);
 
-  if (!open || !selection) return null;
+  React.useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
+
+  if (!mounted || !open || !selection) return null;
 
   const activeQrImage =
     activeQrMode === "admin" && config.qrImageDataUrl ? config.qrImageDataUrl : qrDataUrl;
@@ -213,17 +228,17 @@ export function DirectUpiDialog({
     }
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="direct-upi-dialog-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-4 overscroll-contain"
       onClick={(e) => {
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
     >
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-5 shadow-2xl sm:p-6">
+      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-5 shadow-2xl sm:p-6">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-brand-500">
@@ -445,6 +460,7 @@ export function DirectUpiDialog({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

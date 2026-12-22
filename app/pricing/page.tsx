@@ -2,7 +2,7 @@ import * as React from "react";
 import type { Metadata } from "next";
 import { PageShell } from "@/components/layout/PageShell";
 import { PricingView } from "@/components/billing/PricingView";
-import { isPaymentsConfigured } from "@/lib/billing/provider";
+import { isPaymentGatewaysPaused, isPaymentsConfigured } from "@/lib/billing/provider";
 import { isStripeBillingConfigured } from "@/lib/billing/stripe-provider";
 import { isRazorpayConfigured } from "@/lib/billing/razorpay-provider";
 import { getEnvDirectUpiConfig } from "@/lib/billing/upi-server";
@@ -13,22 +13,23 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Pricing",
   description: clampDescription(
-    "Keep using all browser-local Balu Tools free forever, or upgrade to Pro, Business, or non-expiring AI credit packs in INR (₹) via Direct UPI, Razorpay, or USD ($) via Stripe.",
+    "Keep using all browser-local Balu Tools free forever in ad-supported mode. Hosted payment gateways can be paused or enabled per deployment.",
   ),
   alternates: { canonical: "/pricing" },
 };
 
 export default function PricingPage() {
+  const gatewaysPaused = isPaymentGatewaysPaused();
   const envUpi = getEnvDirectUpiConfig();
-  const stripeConfigured = isStripeBillingConfigured();
-  const razorpayConfigured = isRazorpayConfigured();
+  const stripeConfigured = !gatewaysPaused && isStripeBillingConfigured();
+  const razorpayConfigured = !gatewaysPaused && isRazorpayConfigured();
   const paymentsConfigured = isPaymentsConfigured() || Boolean(envUpi);
 
   return (
     <PageShell
       title="Pricing"
-      description="Start free forever on every browser-local tool. Upgrade for cloud history sync, higher batch and file limits, larger AI allowances, and an ad-free workspace — or top up with non-expiring credit packs."
-      eyebrow="Plans & credits"
+      description="Every browser-local tool is free forever, supported by quiet, non-intrusive ads. Payment gateways are currently paused."
+      eyebrow="Plans & ads"
       className="max-w-[1400px]"
     >
       <React.Suspense
@@ -45,6 +46,7 @@ export default function PricingPage() {
       >
         <PricingView
           initialConfigured={paymentsConfigured}
+          initialGatewaysPaused={gatewaysPaused}
           initialStripeConfigured={stripeConfigured}
           initialRazorpayConfigured={razorpayConfigured}
           initialDirectUpiConfig={envUpi}

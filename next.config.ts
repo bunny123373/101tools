@@ -74,11 +74,11 @@ const nextConfig: NextConfig = {
           key: "Content-Security-Policy",
           value: [
             "default-src 'self'",
-            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://www.google.com https://checkout.razorpay.com",
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://www.google.com https://checkout.razorpay.com https://pagead2.googlesyndication.com https://adservice.google.com https://www.googletagservices.com https://tpc.googlesyndication.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://securepubads.g.doubleclick.net",
             // Tailwind and Next inject styles at runtime.
             "style-src 'self' 'unsafe-inline'",
-            // Canvas exports, object URLs, inline SVG, and Google account avatars.
-            "img-src 'self' data: blob: https://*.googleusercontent.com https://*.google.com",
+            // Canvas exports, object URLs, inline SVG, Google account avatars, and AdSense creatives.
+            "img-src 'self' data: blob: https://*.googleusercontent.com https://*.google.com https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://securepubads.g.doubleclick.net",
             // Browser-processed audio and video previews (blob:/data: URLs).
             "media-src 'self' blob: data:",
             "font-src 'self' data:",
@@ -86,8 +86,8 @@ const nextConfig: NextConfig = {
             "connect-src 'self' https: wss: ws: data: blob:",
             // ffmpeg.wasm runs its codec in a worker.
             "worker-src 'self' blob:",
-            // Allow Stripe & Razorpay checkout, local blob: PDF previews, and Firebase Auth / Google Sign-In popup/auth iframes.
-            "frame-src 'self' blob: https://js.stripe.com https://hooks.stripe.com https://api.razorpay.com https://checkout.razorpay.com https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://apis.google.com https://www.google.com",
+            // Allow Stripe & Razorpay checkout, local blob: PDF previews, Google AdSense & GPT rewarded ad frames, and Firebase Auth / Google Sign-In popup/auth iframes.
+            "frame-src 'self' blob: https://js.stripe.com https://hooks.stripe.com https://api.razorpay.com https://checkout.razorpay.com https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://apis.google.com https://www.google.com https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://pagead2.googlesyndication.com https://ep2.adtrafficquality.google https://www.googleadservices.com https://securepubads.g.doubleclick.net",
             "object-src 'none'",
             "base-uri 'self'",
             "form-action 'self'",

@@ -19,6 +19,7 @@ import { getPersistedUsageSnapshot } from "./firestore-usage";
 import type { VerifiedFirebaseUser } from "./auth";
 import { getRazorpayEntitlement, isRazorpayConfigured } from "./razorpay-provider";
 import { getPersistedUpiOverlay } from "./upi-server";
+import { consumeOneAdRewardCredit, getPersistedAdRewardCredits } from "./ad-rewards-server";
 
 interface CachedCustomerBilling {
   customerId: string | null;
@@ -188,7 +189,10 @@ export async function getUserBillingSnapshot(
 ): Promise<BillingSnapshot> {
   const stripeConfigured = isStripeBillingConfigured();
   const razorpayConfigured = isRazorpayConfigured();
-  const upi = await getPersistedUpiOverlay(user, idToken);
+  const [upi, adCredits] = await Promise.all([
+    getPersistedUpiOverlay(user, idToken),
+    getPersistedAdRewardCredits(user, idToken),
+  ]);
   const directUpiConfigured = upi.directUpiConfigured;
   const configured = stripeConfigured || razorpayConfigured || directUpiConfigured;
 
@@ -215,7 +219,7 @@ export async function getUserBillingSnapshot(
   const rzpPlanActive = rzp?.status === "active" && rzp.plan !== "free";
   const rzpCredits = rzp?.creditBalance ?? 0;
   const upiPlanActive = upi.status === "active" && upi.plan !== "free";
-  const extraCredits = rzpCredits + upi.approvedCredits;
+  const extraCredits = rzpCredits + upi.approvedCredits + adCredits;
 
   if (!stripeConfigured) {
     const useUpiPlan = upiPlanActive;
@@ -527,7 +531,17 @@ export async function createCustomerPortalSession(params: {
   return { url: session.url };
 }
 
-export async function consumeOneAiCredit(user: VerifiedFirebaseUser): Promise<boolean> {
+export async function consumeOneAiCredit(
+  user: VerifiedFirebaseUser,
+  idToken?: string | null,
+): Promise<boolean> {
+  // Spend earned rewarded-ad credits first (persisted in Firestore).
+  const spentAdCredit = await consumeOneAdRewardCredit(user, idToken);
+  if (spentAdCredit) {
+    invalidateBillingCache(user.uid);
+    return true;
+  }
+
   if (!isStripeBillingConfigured()) return false;
   const stripe = getStripe();
   if (!stripe) return false;

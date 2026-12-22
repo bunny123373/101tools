@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const LAST_UPDATED = "2026-01-15";
+const LAST_UPDATED = "2026-12-22";
 
 export default function PrivacyPage() {
   return (
@@ -40,8 +40,9 @@ export default function PrivacyPage() {
             history and settings are in localStorage on your device.
           </li>
           <li>
-            <strong>We do not run ads and we do not sell data.</strong> There is no third-party
-            advertising or tracking script on this site.
+            <strong>We do not sell your personal data or files.</strong> Free-tier pages may display
+            clearly labeled Google AdSense ads when enabled by the deployment operator; active Pro
+            and Business plans are ad-free.
           </li>
         </ul>
 
@@ -134,10 +135,19 @@ export default function PrivacyPage() {
 
         <h2>Cookies</h2>
         <p>
-          Balu Tools sets <strong>no cookies</strong>. No analytics cookies, no advertising cookies,
-          no consent banner is needed because there is nothing to consent to. Your preferences are
-          stored in <code>localStorage</code> instead, which you can inspect and delete at any time
-          from your browser&apos;s developer tools.
+          Balu Tools itself stores preferences in <code>localStorage</code> rather than setting
+          first-party advertising cookies. When Google AdSense is enabled on this deployment, Google
+          and its partners may use cookies or local identifiers to serve and measure ads — you can
+          manage or opt out of personalized ads at{" "}
+          <a
+            href="https://adssettings.google.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-brand-500 underline underline-offset-2"
+          >
+            Google Ads Settings
+          </a>
+          .
         </p>
 
         <h2>Third parties</h2>
@@ -154,10 +164,14 @@ export default function PrivacyPage() {
             <strong>Payment provider</strong> — only if you subscribe. Handled entirely by the
             provider&apos;s hosted checkout; card details never touch our servers.
           </li>
+          <li>
+            <strong>Google AdSense</strong> — when enabled on free-tier pages, displays
+            non-intrusive ads and may use cookies as described above. AdSense is never loaded when
+            not configured.
+          </li>
         </ul>
         <p>
-          We use no advertising networks, no social pixels, no session-replay tools and no
-          fingerprinting.
+          We do not use social pixels, session-replay tools, or browser fingerprinting.
         </p>
 
         <h2>Children</h2>

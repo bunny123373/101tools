@@ -158,7 +158,21 @@ export function getPaymentProvider(): PaymentProvider {
   return cachedProvider;
 }
 
+/**
+ * Global switch to pause hosted payment gateways (Stripe, Razorpay, donations).
+ * Defaults to paused (`true`) until explicitly resumed with
+ * `PAYMENT_GATEWAYS_PAUSED=false` in the server environment.
+ */
+export function isPaymentGatewaysPaused(): boolean {
+  const raw = process.env.PAYMENT_GATEWAYS_PAUSED?.trim().toLowerCase();
+  if (raw === "false" || raw === "0" || raw === "no" || raw === "off") {
+    return false;
+  }
+  return true;
+}
+
 export function isPaymentsConfigured(): boolean {
+  if (isPaymentGatewaysPaused()) return false;
   const provider = process.env.PAYMENT_PROVIDER?.trim().toLowerCase();
   const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
   if (provider === "stripe" && (key.startsWith("sk_") || key.startsWith("rk_"))) {

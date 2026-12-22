@@ -182,7 +182,7 @@ export async function guardAiQuota(
           ok: false as const,
           error: {
             code: "quota_exceeded" as const,
-            message: `You have reached this month's ${planLabel}AI limit (${quota.usage.aiUsedThisMonth}/${quota.usage.aiLimit}) for ${featureLabel}. Upgrade your plan or add non-expiring AI credits to keep generating.`,
+            message: `You have reached this month's ${planLabel}AI limit (${quota.usage.aiUsedThisMonth}/${quota.usage.aiLimit}) for ${featureLabel}. Watch a quick ad to unlock +10 free AI credits or upgrade your plan to keep generating.`,
             used: quota.usage.aiUsedThisMonth,
             limit: quota.usage.aiLimit,
             creditBalance: billing.creditBalance,
@@ -198,7 +198,7 @@ export async function guardAiQuota(
     if (committed) return;
     committed = true;
     if (quota.usedCredit && user) {
-      await consumeOneAiCredit(user).catch((err) => {
+      await consumeOneAiCredit(user, idToken).catch((err) => {
         console.warn("[billing] failed to decrement AI credit:", (err as Error).message);
       });
       return;

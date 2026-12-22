@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { WatchAdCreditsButton } from "./WatchAdCreditsButton";
 
 export interface UpgradeNoticeProps {
   title?: string;
@@ -50,17 +51,12 @@ export function UpgradeNotice({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Link
-            href="/pricing#credit-packs"
-            className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--surface-line-strong)] bg-[var(--surface-card)] px-3 text-xs font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)]"
-          >
-            Buy credits
-          </Link>
+          <WatchAdCreditsButton label="Watch ad (+10 credits)" variant="primary" />
           <Link
             href="/pricing"
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3.5 text-xs font-medium text-white transition-colors hover:bg-brand-600"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--surface-line-strong)] bg-[var(--surface-card)] px-3 text-xs font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)]"
           >
-            Upgrade to Pro
+            View plans
             <ArrowRight className="size-3.5" aria-hidden="true" />
           </Link>
         </div>
