@@ -19,7 +19,7 @@
 
 import { AiError, isAiConfigured, resolveProvider } from "@/lib/ai/provider";
 import { isGeminiConfigured, runGeminiVision } from "@/lib/ai/gemini-stream";
-import { HttpError, NO_STORE, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
+import { HttpError, NO_STORE, guardAiQuota, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
 import {
   IMAGE_SYSTEM_PROMPTS,
   IMAGE_TASK_DIRECTIVES,
@@ -47,6 +47,9 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
+    const quota = await guardAiQuota(request, "AI Image Analyzer");
+    if (!quota.allowed) return quota.response;
+
     // The visitor's own words, when they gave any, become the question; the
     // system prompt sets the rules and the image travels as a content part.
     const taskInstruction = body.prompt ?? "Describe what is in this image.";
@@ -64,6 +67,7 @@ export async function POST(request: Request): Promise<Response> {
         base64: body.image.base64,
         maxOutputTokens: 1_500,
       });
+      await quota.commit();
 
       return Response.json(
         {
@@ -89,6 +93,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!result.text) {
       throw new AiError("upstream", { detail: "the model returned an empty answer" });
     }
+    await quota.commit();
 
     return Response.json(
       {

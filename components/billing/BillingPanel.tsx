@@ -225,11 +225,18 @@ export function BillingPanel() {
                 <div
                   className={cn(
                     "h-full rounded-full transition-[width] duration-300",
-                    aiPercent >= 90 ? "bg-amber-500" : "bg-brand-500",
+                    aiPercent >= 100
+                      ? "bg-rose-500"
+                      : aiPercent >= 75
+                        ? "bg-amber-500"
+                        : "bg-brand-500",
                   )}
                   style={{ width: `${aiPercent}%` }}
                 />
               </div>
+              <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                Resets {formatDateTime(new Date(usage.monthResetAt).getTime())}
+              </p>
             </div>
 
             <div className="space-y-2">
@@ -243,11 +250,18 @@ export function BillingPanel() {
                 <div
                   className={cn(
                     "h-full rounded-full transition-[width] duration-300",
-                    opsPercent >= 90 ? "bg-amber-500" : "bg-emerald-500",
+                    opsPercent >= 100
+                      ? "bg-rose-500"
+                      : opsPercent >= 75
+                        ? "bg-amber-500"
+                        : "bg-emerald-500",
                   )}
                   style={{ width: `${opsPercent}%` }}
                 />
               </div>
+              <p className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                Resets {formatDateTime(new Date(usage.dayResetAt).getTime())}
+              </p>
             </div>
           </div>
         </section>

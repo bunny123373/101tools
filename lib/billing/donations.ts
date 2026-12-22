@@ -47,24 +47,53 @@ export type { DonationValidation };
 /*  Configuration                                                             */
 /* -------------------------------------------------------------------------- */
 
-let cached: Stripe | null | undefined;
+export type StripeSecretKeyStatus = "valid" | "missing" | "publishable_key" | "invalid_format";
 
 /**
- * The Stripe client, or `null` when no secret key is configured.
+ * Validates that STRIPE_SECRET_KEY is a real server-side Stripe secret key
+ * (`sk_...`) or restricted secret key (`rk_...`), never a browser publishable
+ * key (`pk_...`).
+ */
+export function getStripeSecretKeyStatus(raw: string | undefined = process.env.STRIPE_SECRET_KEY): StripeSecretKeyStatus {
+  const key = raw?.trim() ?? "";
+  if (!key) return "missing";
+  if (key.startsWith("pk_")) return "publishable_key";
+  if (key.startsWith("sk_") || key.startsWith("rk_")) return "valid";
+  return "invalid_format";
+}
+
+let cached: Stripe | null | undefined;
+let cachedKey: string | undefined;
+
+/**
+ * The Stripe client, or `null` when no valid secret key is configured.
  *
  * The key is read here and nowhere else, and this module is `server-only`, so it
- * cannot reach a browser bundle. `undefined` means "not asked yet"; `null` means
- * "asked, and there is no key" — which lets the tests avoid re-reading env.
+ * cannot reach a browser bundle.
  */
 export function getStripe(): Stripe | null {
-  if (cached !== undefined) return cached;
+  const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  if (cached !== undefined && cachedKey === key) return cached;
 
-  const key = process.env.STRIPE_SECRET_KEY?.trim();
-  if (!key) {
-    console.warn(
-      "[billing] STRIPE_SECRET_KEY is not set. The support page will say checkout is " +
-        "unavailable rather than pretending it works.",
-    );
+  cachedKey = key;
+  const status = getStripeSecretKeyStatus(key);
+  if (status !== "valid") {
+    if (status === "publishable_key") {
+      console.warn(
+        "[billing] STRIPE_SECRET_KEY is set to a publishable key (pk_...). " +
+          "Replace it with a Stripe secret key (sk_test_... or sk_live_...) in Secrets.",
+      );
+    } else if (status === "invalid_format") {
+      console.warn(
+        "[billing] STRIPE_SECRET_KEY does not start with sk_ or rk_. " +
+          "Stripe billing is disabled until a valid secret key is provided.",
+      );
+    } else {
+      console.warn(
+        "[billing] STRIPE_SECRET_KEY is not set. The support page will say checkout is " +
+          "unavailable rather than pretending it works.",
+      );
+    }
     cached = null;
     return cached;
   }
@@ -85,6 +114,7 @@ export function isDonationsConfigured(): boolean {
 /** Test seam, and the escape hatch after the key is rotated at runtime. */
 export function resetStripe(): void {
   cached = undefined;
+  cachedKey = undefined;
 }
 
 /* -------------------------------------------------------------------------- */

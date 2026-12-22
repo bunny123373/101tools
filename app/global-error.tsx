@@ -5,11 +5,25 @@
  * must render its own <html>/<body>.
  */
 export default function GlobalError({
+  error,
   reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const isChunkError =
+    error?.name === "ChunkLoadError" ||
+    error?.message?.includes("ChunkLoadError") ||
+    error?.message?.includes("Failed to load chunk");
+
+  const handleReload = () => {
+    if (isChunkError && typeof window !== "undefined") {
+      window.location.reload();
+      return;
+    }
+    reset();
+  };
+
   return (
     <html lang="en" data-theme="dark">
       <body
@@ -31,11 +45,13 @@ export default function GlobalError({
             Balu Tools could not start
           </h1>
           <p style={{ color: "#8A8A8A", lineHeight: 1.6, marginTop: "0.75rem" }}>
-            The application failed to load. Reloading the page usually resolves it.
+            {isChunkError
+              ? "A fresh version of the app was loaded. Reload the page to continue."
+              : "The application failed to load. Reloading the page usually resolves it."}
           </p>
           <button
             type="button"
-            onClick={reset}
+            onClick={handleReload}
             style={{
               marginTop: "1.5rem",
               height: "2.75rem",

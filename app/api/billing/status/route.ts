@@ -1,6 +1,6 @@
 import { apiError, apiOk, clientIp, withErrorHandling } from "@/lib/api/respond";
 import { LIMITS, rateLimit, rateLimitHeaders } from "@/lib/api/rate-limit";
-import { verifyRequestUser } from "@/lib/billing/auth";
+import { extractBearerToken, verifyRequestUser } from "@/lib/billing/auth";
 import { getUserBillingSnapshot } from "@/lib/billing/stripe-provider";
 
 export const runtime = "nodejs";
@@ -17,9 +17,10 @@ export const GET = withErrorHandling(async (request: Request) => {
     });
   }
 
+  const idToken = extractBearerToken(request);
   const user = await verifyRequestUser(request);
   const usageKey = user ? `uid:${user.uid}` : `ip:${clientIp(request)}`;
-  const snapshot = await getUserBillingSnapshot(user, usageKey);
+  const snapshot = await getUserBillingSnapshot(user, usageKey, idToken);
 
   return apiOk(snapshot, { headers });
 });

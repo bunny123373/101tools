@@ -2,47 +2,101 @@
 
 import * as React from "react";
 
+const CHUNK_RELOAD_KEY = "balu-tools:chunk-reload-attempted";
+
+function isChunkLoadFailure(reason: unknown): boolean {
+  if (!reason) return false;
+  const name = typeof reason === "object" && "name" in reason ? String((reason as { name?: unknown }).name) : "";
+  const message =
+    typeof reason === "string"
+      ? reason
+      : typeof reason === "object" && "message" in reason
+        ? String((reason as { message?: unknown }).message)
+        : "";
+  return (
+    name === "ChunkLoadError" ||
+    message.includes("ChunkLoadError") ||
+    message.includes("Failed to load chunk") ||
+    message.includes("Loading chunk")
+  );
+}
+
 /**
- * Registers the service worker for the offline *shell* only.
- *
- * What this does and does not do, stated plainly:
- *  - It precaches the app shell (HTML/CSS/JS) so the site opens offline and
- *    navigation between visited pages works.
- *  - It does NOT make tools work offline. Tools that need a server or an AI
- *    provider will fail offline, and each of those tools says so in its own UI.
- *
- * No tool UI ever claims offline capability.
+ * Registers the service worker for the offline *shell* only and recovers cleanly
+ * from stale chunk hashes after a server restart or fresh deployment.
  */
 export function ServiceWorker() {
   React.useEffect(() => {
-    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
-
-    if (process.env.NODE_ENV !== "production") {
-      navigator.serviceWorker
-        .getRegistrations()
-        .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
-        .catch(() => {});
+    const attemptChunkRecovery = (reason: unknown) => {
+      if (!isChunkLoadFailure(reason)) return;
+      try {
+        if (window.sessionStorage.getItem(CHUNK_RELOAD_KEY) === "1") return;
+        window.sessionStorage.setItem(CHUNK_RELOAD_KEY, "1");
+      } catch {
+        return;
+      }
       if (typeof caches !== "undefined") {
         caches
           .keys()
           .then((keys) =>
             Promise.all(keys.filter((k) => k.startsWith("balu-")).map((k) => caches.delete(k))),
           )
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => {
+            window.location.reload();
+          });
+        return;
       }
-      return;
-    }
-
-    const register = () => {
-      navigator.serviceWorker
-        .register("/sw.js", { scope: "/", updateViaCache: "none" })
-        .catch(() => {
-          // Offline support is a progressive enhancement; a failure is silent by design.
-        });
+      window.location.reload();
     };
 
-    if (document.readyState === "complete") register();
-    else window.addEventListener("load", register, { once: true });
+    const onError = (event: ErrorEvent) => attemptChunkRecovery(event.error ?? event.message);
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => attemptChunkRecovery(event.reason);
+
+    window.addEventListener("error", onError);
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+
+    // Clear the single-shot guard once the page finishes loading cleanly.
+    const clearGuard = window.setTimeout(() => {
+      try {
+        window.sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+      } catch {
+        // Ignore restricted storage contexts.
+      }
+    }, 10_000);
+
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      if (process.env.NODE_ENV !== "production") {
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => Promise.all(regs.map((reg) => reg.unregister())))
+          .catch(() => {});
+        if (typeof caches !== "undefined") {
+          caches
+            .keys()
+            .then((keys) =>
+              Promise.all(keys.filter((k) => k.startsWith("balu-")).map((k) => caches.delete(k))),
+            )
+            .catch(() => {});
+        }
+      } else {
+        const register = () => {
+          navigator.serviceWorker
+            .register("/sw.js", { scope: "/", updateViaCache: "none" })
+            .catch(() => {
+              // Offline support is a progressive enhancement; a failure is silent by design.
+            });
+        };
+        if (document.readyState === "complete") register();
+        else window.addEventListener("load", register, { once: true });
+      }
+    }
+
+    return () => {
+      window.clearTimeout(clearGuard);
+      window.removeEventListener("error", onError);
+      window.removeEventListener("unhandledrejection", onUnhandledRejection);
+    };
   }, []);
 
   return null;

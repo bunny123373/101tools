@@ -5,6 +5,10 @@ import { ChevronLeft, ChevronRight, Maximize2, Minimize2, Sparkles } from "lucid
 import { ToolShell, PrivacyNote } from "@/components/tools/ToolShell";
 import { DownloadButton } from "@/components/tools/DownloadButton";
 import { ToolError } from "@/components/tools/states";
+import { UpgradeNotice } from "@/components/billing/UpgradeNotice";
+import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
+import { emitBillingRefresh } from "@/components/billing/useBilling";
+import { getOptionalAuthHeaders, type QuotaExceededMeta } from "@/components/tools/workspaces/ai/ai-client";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { cn } from "@/lib/utils/cn";
@@ -138,16 +142,19 @@ export default function AiPresentationMakerWorkspace() {
   const [activeIdx, setActiveIdx] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [quotaError, setQuotaError] = React.useState<({ message: string } & QuotaExceededMeta) | null>(null);
   const [fullscreen, setFullscreen] = React.useState(false);
 
   const generateDeck = async () => {
     if (!topic.trim()) return;
     setBusy(true);
     setError(null);
+    setQuotaError(null);
     try {
+      const headers = await getOptionalAuthHeaders({ "Content-Type": "application/json" });
       const response = await fetch("/api/ai/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           task: "text-generator",
           system:
@@ -156,9 +163,23 @@ export default function AiPresentationMakerWorkspace() {
           options: {},
         }),
       });
-      const data = (await response.json()) as { ok?: boolean; output?: string; error?: { message?: string } };
+      const data = (await response.json()) as {
+        ok?: boolean;
+        output?: string;
+        error?: { code?: string; message?: string; used?: number; limit?: number; creditBalance?: number };
+      };
       if (!response.ok || !data.ok || !data.output) {
-        throw new Error(data.error?.message || "Could not generate presentation.");
+        const msg = data.error?.message || "Could not generate presentation.";
+        if (response.status === 402 || data.error?.code === "quota_exceeded") {
+          setQuotaError({
+            message: msg,
+            used: data.error?.used,
+            limit: data.error?.limit,
+            creditBalance: data.error?.creditBalance,
+          });
+          return;
+        }
+        throw new Error(msg);
       }
       const cleaned = data.output
         .replace(/^```(?:json)?\s*/i, "")
@@ -170,6 +191,7 @@ export default function AiPresentationMakerWorkspace() {
       }
       setSlides(parsed);
       setActiveIdx(0);
+      emitBillingRefresh();
     } catch (err) {
       setError((err as Error).message || "Generation failed.");
     } finally {
@@ -203,6 +225,7 @@ export default function AiPresentationMakerWorkspace() {
     <ToolShell>
       <div className="flex flex-col gap-5">
         <PrivacyNote mode="ai" />
+        <AiUsageStrip />
 
         <div className="grid gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4 lg:grid-cols-[1.2fr_1fr_auto_auto_auto] lg:items-end">
           <Field label="Presentation topic">
@@ -253,7 +276,16 @@ export default function AiPresentationMakerWorkspace() {
           </Button>
         </div>
 
-        {error ? <ToolError title="Presentation generation failed" detail={error} /> : null}
+        {quotaError ? (
+          <UpgradeNotice
+            message={quotaError.message}
+            used={quotaError.used}
+            limit={quotaError.limit}
+            creditBalance={quotaError.creditBalance}
+          />
+        ) : error ? (
+          <ToolError title="Presentation generation failed" detail={error} />
+        ) : null}
 
         {activeSlide ? (
           <div className="flex flex-col gap-4">

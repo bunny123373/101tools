@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isGeminiConfigured, runGeminiAudioTranscribe } from "@/lib/ai/gemini-stream";
-import { NO_STORE, guardRateLimit, handleAiFailure } from "@/app/api/ai/lib/http";
+import { NO_STORE, guardAiQuota, guardRateLimit, handleAiFailure } from "@/app/api/ai/lib/http";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -95,6 +95,9 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
+    const quota = await guardAiQuota(request, "Audio Transcription");
+    if (!quota.allowed) return quota.response;
+
     if (customUrl && customKey) {
       const upstreamForm = new FormData();
       upstreamForm.append("file", file, file.name);
@@ -121,6 +124,7 @@ export async function POST(request: Request): Promise<Response> {
           { status: 502, headers: NO_STORE },
         );
       }
+      await quota.commit();
       return Response.json(data, { status: 200, headers: NO_STORE });
     }
 
@@ -145,6 +149,7 @@ export async function POST(request: Request): Promise<Response> {
       qualityModel: parsedOptions.data.model,
     });
 
+    await quota.commit();
     return Response.json(
       {
         text: result.text,

@@ -6,7 +6,7 @@ import {
   runGeminiVocalTts,
   type GeminiTtsVoice,
 } from "@/lib/ai/gemini-stream";
-import { NO_STORE, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
+import { NO_STORE, guardAiQuota, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -47,12 +47,16 @@ export async function POST(request: Request): Promise<Response> {
       throw new AiError("bad_request", { detail: "Add lyric lines before generating vocals." });
     }
 
+    const quota = await guardAiQuota(request, "AI Music Vocals");
+    if (!quota.allowed) return quota.response;
+
     const result = await runGeminiVocalTts({
       text: cleanedText,
       voice: body.voice as GeminiTtsVoice,
       style: body.style,
       ...(body.language ? { language: body.language } : {}),
     });
+    await quota.commit();
 
     return new Response(new Uint8Array(result.wavBuffer), {
       status: 200,

@@ -3,7 +3,7 @@ import { apiError, apiOk, parseJson, withErrorHandling } from "@/lib/api/respond
 import { LIMITS, rateLimit, rateLimitHeaders } from "@/lib/api/rate-limit";
 import { verifyRequestUser } from "@/lib/billing/auth";
 import { PaymentError } from "@/lib/billing/provider";
-import { createCustomerPortalSession } from "@/lib/billing/stripe-provider";
+import { createCustomerPortalSession, isStripeAuthOrKeyError } from "@/lib/billing/stripe-provider";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,6 +42,13 @@ export const POST = withErrorHandling(async (request: Request) => {
       return apiError(error.code === "not_configured" ? "not_configured" : "upstream_error", error.message, {
         headers,
       });
+    }
+    if (isStripeAuthOrKeyError(error)) {
+      return apiError(
+        "not_configured",
+        "Stripe secret key is misconfigured. Use a secret key (sk_test_... or sk_live_...), not a publishable key (pk_...).",
+        { headers },
+      );
     }
     throw error;
   }

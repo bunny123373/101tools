@@ -18,9 +18,22 @@ export default function Error({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const isChunkError =
+    error?.name === "ChunkLoadError" ||
+    error?.message?.includes("ChunkLoadError") ||
+    error?.message?.includes("Failed to load chunk");
+
   React.useEffect(() => {
     console.error("[app] uncaught error:", error);
   }, [error]);
+
+  const handleRetry = () => {
+    if (isChunkError && typeof window !== "undefined") {
+      window.location.reload();
+      return;
+    }
+    reset();
+  };
 
   return (
     <div className="mx-auto flex min-h-[70dvh] max-w-xl flex-col items-center justify-center px-4 py-16 text-center sm:px-6">
@@ -32,11 +45,12 @@ export default function Error({
       </span>
 
       <h1 className="mt-5 text-2xl font-semibold tracking-[-0.02em] text-[var(--text-ink)]">
-        Something went wrong
+        {isChunkError ? "App updated" : "Something went wrong"}
       </h1>
       <p className="mt-3 text-[15px] leading-relaxed text-[var(--text-muted)]">
-        This page hit an unexpected error. Trying again usually fixes it. If it keeps happening, let
-        us know and include the reference below.
+        {isChunkError
+          ? "A newer version of this page is ready. Reload to pick up the latest files."
+          : "This page hit an unexpected error. Trying again usually fixes it. If it keeps happening, let us know and include the reference below."}
       </p>
 
       {error.digest ? (
@@ -46,9 +60,9 @@ export default function Error({
       ) : null}
 
       <div className="mt-7 flex flex-col items-stretch gap-2 sm:flex-row">
-        <Button variant="primary" onClick={reset}>
+        <Button variant="primary" onClick={handleRetry}>
           <RefreshCw className="size-4" aria-hidden="true" />
-          Try again
+          {isChunkError ? "Reload page" : "Try again"}
         </Button>
         <Button variant="secondary" href="/">
           Go home

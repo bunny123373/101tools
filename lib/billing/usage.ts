@@ -3,7 +3,7 @@ import "server-only";
 import { getEntitlements, type PlanId } from "./plans";
 import type { BillingUsageSnapshot } from "./catalog";
 
-interface UsageRecord {
+export interface UsageRecord {
   dayKey: string;
   monthKey: string;
   dailyOps: number;
@@ -13,11 +13,11 @@ interface UsageRecord {
 const usageStore = new Map<string, UsageRecord>();
 const MAX_KEYS = 5_000;
 
-function getUtcDayKey(now = new Date()): string {
+export function getUtcDayKey(now = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
 
-function getUtcMonthKey(now = new Date()): string {
+export function getUtcMonthKey(now = new Date()): string {
   return now.toISOString().slice(0, 7);
 }
 
@@ -55,18 +55,41 @@ function getOrResetRecord(key: string, now = new Date()): UsageRecord {
   return existing;
 }
 
-export function getUsageSnapshot(key: string, plan: PlanId): BillingUsageSnapshot {
+export function syncUsageRecord(key: string, record: UsageRecord): void {
   const now = new Date();
-  const record = getOrResetRecord(key, now);
+  const dayKey = getUtcDayKey(now);
+  const monthKey = getUtcMonthKey(now);
+  const normalized: UsageRecord = {
+    dayKey,
+    monthKey,
+    dailyOps: record.dayKey === dayKey ? Math.max(0, Math.floor(record.dailyOps)) : 0,
+    aiMonthly: record.monthKey === monthKey ? Math.max(0, Math.floor(record.aiMonthly)) : 0,
+  };
+  if (!usageStore.has(key) && usageStore.size >= MAX_KEYS) {
+    const oldestKey = usageStore.keys().next().value;
+    if (oldestKey) usageStore.delete(oldestKey);
+  }
+  usageStore.set(key, normalized);
+}
+
+export function buildUsageSnapshot(record: UsageRecord, plan: PlanId, now = new Date()): BillingUsageSnapshot {
+  const dayKey = getUtcDayKey(now);
+  const monthKey = getUtcMonthKey(now);
   const entitlements = getEntitlements(plan);
   return {
-    dailyOpsUsed: record.dailyOps,
+    dailyOpsUsed: record.dayKey === dayKey ? Math.max(0, Math.floor(record.dailyOps)) : 0,
     dailyOpsLimit: entitlements.limits.dailyOps ?? 10,
-    aiUsedThisMonth: record.aiMonthly,
+    aiUsedThisMonth: record.monthKey === monthKey ? Math.max(0, Math.floor(record.aiMonthly)) : 0,
     aiLimit: entitlements.limits.aiMonthly ?? 50,
     dayResetAt: nextUtcMidnightIso(now),
     monthResetAt: nextUtcMonthIso(now),
   };
+}
+
+export function getUsageSnapshot(key: string, plan: PlanId): BillingUsageSnapshot {
+  const now = new Date();
+  const record = getOrResetRecord(key, now);
+  return buildUsageSnapshot(record, plan, now);
 }
 
 export function recordAiUsage(key: string): void {
@@ -84,8 +107,10 @@ export type QuotaCheckResult =
   | { allowed: true; usedCredit: true; usage: BillingUsageSnapshot }
   | { allowed: false; reason: "ai_limit"; usage: BillingUsageSnapshot };
 
-export function evaluateAiQuota(key: string, plan: PlanId, creditBalance: number): QuotaCheckResult {
-  const usage = getUsageSnapshot(key, plan);
+export function evaluateAiQuotaFromUsage(
+  usage: BillingUsageSnapshot,
+  creditBalance: number,
+): QuotaCheckResult {
   if (usage.aiUsedThisMonth < usage.aiLimit) {
     return { allowed: true, usedCredit: false, usage };
   }
@@ -93,4 +118,8 @@ export function evaluateAiQuota(key: string, plan: PlanId, creditBalance: number
     return { allowed: true, usedCredit: true, usage };
   }
   return { allowed: false, reason: "ai_limit", usage };
+}
+
+export function evaluateAiQuota(key: string, plan: PlanId, creditBalance: number): QuotaCheckResult {
+  return evaluateAiQuotaFromUsage(getUsageSnapshot(key, plan), creditBalance);
 }

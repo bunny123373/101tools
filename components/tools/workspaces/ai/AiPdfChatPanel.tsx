@@ -49,6 +49,7 @@ import {
 import type { Tool } from "@/lib/tools/types";
 import { AiRequestError, runPdf } from "./ai-client";
 import { AiCheckingState, AiSetupState, useAiStatus } from "./useAiStatus";
+import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
 import { ChatMarkdown } from "./ChatMarkdown";
 import {
   PdfExtractError,
@@ -251,6 +252,7 @@ export default function AiPdfChatPanel({ tool }: { tool: Tool }) {
     <ToolShell>
       <div className="flex flex-col gap-5">
         <PrivacyNote mode="ai" detailed />
+        <AiUsageStrip />
 
         {status.state === "checking" ? (
           <AiCheckingState />

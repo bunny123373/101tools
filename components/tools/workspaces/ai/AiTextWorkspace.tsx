@@ -38,6 +38,7 @@ import type { Tool } from "@/lib/tools/types";
 import { AiRequestError, runChat } from "./ai-client";
 import { AiControls, defaultControlValues, type AiControl, type AiControlValues } from "./controls";
 import { AiCheckingState, AiSetupState, useAiStatus } from "./useAiStatus";
+import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
 
 export interface AiTextWorkspaceProps {
   tool: Tool;
@@ -149,6 +150,7 @@ export default function AiTextWorkspace({
     <ToolShell>
       <div className="flex flex-col gap-5">
         <PrivacyNote mode="ai" detailed />
+        <AiUsageStrip />
 
         {status.state === "checking" ? (
           <AiCheckingState />

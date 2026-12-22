@@ -6,6 +6,10 @@ import { ToolShell, PrivacyNote } from "@/components/tools/ToolShell";
 import { FileDropzone } from "@/components/tools/FileDropzone";
 import { CopyButton, DownloadButton } from "@/components/tools/DownloadButton";
 import { Notice, ToolError } from "@/components/tools/states";
+import { UpgradeNotice } from "@/components/billing/UpgradeNotice";
+import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
+import { emitBillingRefresh } from "@/components/billing/useBilling";
+import { getOptionalAuthHeaders, type QuotaExceededMeta } from "@/components/tools/workspaces/ai/ai-client";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Segmented, Textarea } from "@/components/ui/form";
 
@@ -44,6 +48,7 @@ export default function SpeechToTextWorkspace() {
   const [enhanced, setEnhanced] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [quotaError, setQuotaError] = React.useState<{ message: string } & QuotaExceededMeta | null>(null);
   const [transcript, setTranscript] = React.useState("");
   const [segments, setSegments] = React.useState<TranscriptSegment[]>([]);
 
@@ -56,14 +61,17 @@ export default function SpeechToTextWorkspace() {
     if (!file) return;
     setBusy(true);
     setError(null);
+    setQuotaError(null);
     try {
       const formData = new FormData();
       formData.append("file", file);
       if (language.trim()) formData.append("language", language.trim());
       if (enhanced) formData.append("quality", "enhanced");
 
+      const headers = await getOptionalAuthHeaders();
       const response = await fetch("/api/ai/transcribe", {
         method: "POST",
+        headers,
         body: formData,
       });
       const data = (await response.json()) as {
@@ -71,14 +79,29 @@ export default function SpeechToTextWorkspace() {
         text?: string;
         transcript?: string;
         segments?: TranscriptSegment[];
-        error?: string;
+        error?: string | { code?: string; message?: string; used?: number; limit?: number; creditBalance?: number };
       };
       if (!response.ok || data.ok === false) {
-        setError(data.error || "Could not transcribe this audio file.");
+        const errObj = typeof data.error === "object" && data.error ? data.error : null;
+        const msg =
+          typeof data.error === "string"
+            ? data.error
+            : errObj?.message || "Could not transcribe this audio file.";
+        if (response.status === 402 || errObj?.code === "quota_exceeded") {
+          setQuotaError({
+            message: msg,
+            used: errObj?.used,
+            limit: errObj?.limit,
+            creditBalance: errObj?.creditBalance,
+          });
+        } else {
+          setError(msg);
+        }
         return;
       }
       setTranscript(data.transcript ?? data.text ?? "");
       setSegments(Array.isArray(data.segments) ? data.segments : []);
+      emitBillingRefresh();
     } catch {
       setError("Network error while sending audio for transcription.");
     } finally {
@@ -172,6 +195,7 @@ export default function SpeechToTextWorkspace() {
     <ToolShell>
       <div className="flex flex-col gap-5">
         <PrivacyNote mode={tab === "upload" ? "ai" : "local"} />
+        {tab === "upload" ? <AiUsageStrip /> : null}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented
@@ -268,7 +292,16 @@ export default function SpeechToTextWorkspace() {
           </section>
         )}
 
-        {error ? <ToolError title="Transcription failed" detail={error} /> : null}
+        {quotaError ? (
+          <UpgradeNotice
+            message={quotaError.message}
+            used={quotaError.used}
+            limit={quotaError.limit}
+            creditBalance={quotaError.creditBalance}
+          />
+        ) : error ? (
+          <ToolError title="Transcription failed" detail={error} />
+        ) : null}
 
         <section className="flex flex-col gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -22,6 +22,8 @@
 
 import * as React from "react";
 import { z, type ZodType } from "zod";
+import { auth } from "@/lib/firebase/client";
+import { emitBillingRefresh } from "@/components/billing/useBilling";
 import type { Tool, ToolStatus } from "@/lib/tools/types";
 import {
   AI_ALLOWED_IMAGE_MIME,
@@ -55,14 +57,43 @@ import {
   type VisionResponse,
 } from "@/lib/ai/schemas";
 
+export interface QuotaExceededMeta {
+  used?: number;
+  limit?: number;
+  creditBalance?: number;
+}
+
+/**
+ * Returns request headers including the signed-in user's Firebase ID token
+ * when available, so server routes apply the user's Pro/Business plan or
+ * non-expiring AI credits instead of the anonymous IP free tier.
+ */
+export async function getOptionalAuthHeaders(
+  extra: Record<string, string> = {},
+): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { ...extra };
+  if (typeof window === "undefined") return headers;
+  try {
+    const token = await auth.currentUser?.getIdToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {
+    // Proceed unauthenticated so the request still runs against free-tier quota.
+  }
+  return headers;
+}
+
 /** A failure the UI can render without leaking anything internal. */
 export class AiRequestError extends Error {
   readonly code: AiErrorCode;
+  readonly quota?: QuotaExceededMeta;
 
-  constructor(code: AiErrorCode, message: string) {
+  constructor(code: AiErrorCode, message: string, quota?: QuotaExceededMeta) {
     super(message);
     this.name = "AiRequestError";
     this.code = code;
+    if (quota) this.quota = quota;
   }
 }
 
@@ -71,13 +102,21 @@ async function toError(response: Response): Promise<AiRequestError> {
   try {
     const parsed = aiErrorResponseSchema.safeParse((await response.json()) as unknown);
     if (parsed.success) {
-      return new AiRequestError(parsed.data.error.code, parsed.data.error.message);
+      const { code, message, used, limit, creditBalance } = parsed.data.error;
+      const quota: QuotaExceededMeta | undefined =
+        typeof used === "number" || typeof limit === "number" || typeof creditBalance === "number"
+          ? { used, limit, creditBalance }
+          : undefined;
+      return new AiRequestError(code, message, quota);
     }
   } catch {
     // A proxy or a crashed route can answer with HTML. That is not the user's
     // fault and must not be shown to them.
   }
 
+  if (response.status === 402) {
+    return new AiRequestError("quota_exceeded", AI_ERROR_MESSAGES.quota_exceeded);
+  }
   if (response.status === 429) return new AiRequestError("rate_limited", AI_ERROR_MESSAGES.rate_limited);
   return new AiRequestError(
     "upstream",
@@ -88,9 +127,10 @@ async function toError(response: Response): Promise<AiRequestError> {
 async function postJson(path: string, body: unknown): Promise<unknown> {
   let response: Response;
   try {
+    const headers = await getOptionalAuthHeaders({ "Content-Type": "application/json" });
     response = await fetch(path, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body),
     });
   } catch {
@@ -103,7 +143,9 @@ async function postJson(path: string, body: unknown): Promise<unknown> {
   if (!response.ok) throw await toError(response);
 
   try {
-    return (await response.json()) as unknown;
+    const json = (await response.json()) as unknown;
+    emitBillingRefresh();
+    return json;
   } catch {
     throw new AiRequestError("upstream", "The server sent a response we could not understand.");
   }
@@ -326,9 +368,13 @@ export async function runImageStreaming(
 
   let response: Response;
   try {
+    const headers = await getOptionalAuthHeaders({
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    });
     response = await fetch("/api/ai/image", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      headers,
       body,
     });
   } catch {
@@ -350,7 +396,9 @@ export async function runImageStreaming(
       } catch {
         throw new AiRequestError("upstream", "The server sent a response we could not understand.");
       }
-      return parseOrFail(imageResponseSchema, data);
+      const parsedImage = parseOrFail(imageResponseSchema, data);
+      emitBillingRefresh();
+      return parsedImage;
     }
     throw await toError(response);
   }
@@ -430,6 +478,7 @@ export async function runImageStreaming(
       "The server sent a response we could not understand.",
     );
   }
+  emitBillingRefresh();
   return imageResult;
 }
 
@@ -554,9 +603,10 @@ export async function streamChatTurn(
 ): Promise<string> {
   let response: Response;
   try {
+    const headers = await getOptionalAuthHeaders({ "Content-Type": "application/json" });
     response = await fetch("/api/ai/chat/stream", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         messages: input.messages,
         ...(input.system ? { system: input.system } : {}),
@@ -650,6 +700,7 @@ export async function streamChatTurn(
     );
   }
 
+  emitBillingRefresh();
   return reply;
 }
 

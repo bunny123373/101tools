@@ -106,6 +106,7 @@ import { DocsLivePane } from "./DocsLivePane";
 import { extractPdfTextInBrowser, PdfExtractError } from "./pdf-text";
 import { AiCheckingState, AiSetupState, useAiStatus } from "./useAiStatus";
 import { MissingTool } from "./MissingTool";
+import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
 
 const tool = getTool("ai-chat");
 
@@ -1887,6 +1888,11 @@ function ChatInterface({ tool }: { tool: Tool }) {
                 outputStyle === "docs" && mobileView === "doc" ? "hidden lg:flex" : "flex",
               )}
             >
+            <div className="shrink-0 border-b border-[var(--surface-line)] bg-[var(--surface-canvas)]/95 px-3 py-1.5 pl-[max(0.75rem,var(--safe-left))] pr-[max(0.75rem,var(--safe-right))] sm:px-6">
+              <div className="mx-auto w-full max-w-[1180px]">
+                <AiUsageStrip compact className="rounded-lg border-0 bg-transparent px-0 py-0" />
+              </div>
+            </div>
             {/* Full-screen scrollable response transcript ------------------- */}
             <div
               ref={scrollContainerRef}

@@ -20,6 +20,8 @@ import { ToolShell, PrivacyNote } from "@/components/tools/ToolShell";
 import { CopyButton, DownloadButton } from "@/components/tools/DownloadButton";
 import { ToolError } from "@/components/tools/states";
 import { UpgradeNotice } from "@/components/billing/UpgradeNotice";
+import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
+import { emitBillingRefresh } from "@/components/billing/useBilling";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/form";
@@ -337,6 +339,7 @@ export default function WebsiteBuilderWorkspace() {
       }
 
       setProject(data.project);
+      emitBillingRefresh();
       setSelectedId(data.project.sections[1]?.id ?? data.project.sections[0]?.id ?? null);
       setPanelTab("sections");
       setPreviewMode((prev) => (prev === "code" ? "desktop" : prev));
@@ -353,6 +356,7 @@ export default function WebsiteBuilderWorkspace() {
     <ToolShell>
       <div className="flex flex-col gap-5">
         <PrivacyNote mode="local" />
+        <AiUsageStrip />
 
         {/* Generate Website with AI */}
         <section

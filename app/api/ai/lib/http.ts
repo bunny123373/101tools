@@ -20,6 +20,12 @@ import {
 } from "@/lib/ai/schemas";
 import { AiError } from "@/lib/ai/provider";
 import { consumeAiRequest, type AiRateBucket } from "@/lib/ai/rate-limit";
+import { clientIp } from "@/lib/api/respond";
+import { extractBearerToken, verifyRequestUser } from "@/lib/billing/auth";
+import type { PlanId } from "@/lib/billing/plans";
+import { recordPersistedAiUsage } from "@/lib/billing/firestore-usage";
+import { consumeOneAiCredit, getUserBillingSnapshot } from "@/lib/billing/stripe-provider";
+import { evaluateAiQuotaFromUsage } from "@/lib/billing/usage";
 
 /**
  * A failure we raised ourselves, with wording we have already reviewed.
@@ -140,3 +146,70 @@ export function guardRateLimit(request: Request, bucket: AiRateBucket): Response
 
 /** Every AI response is uncacheable — results are per-visitor and per-request. */
 export const NO_STORE = { "Cache-Control": "no-store" } as const;
+
+export type AiQuotaGuard =
+  | { allowed: false; response: Response }
+  | {
+      allowed: true;
+      plan: PlanId;
+      usedCredit: boolean;
+      commit: () => Promise<void>;
+    };
+
+/**
+ * Checks the caller's monthly AI allowance and non-expiring credit balance
+ * before invoking an upstream AI provider.
+ *
+ * Call `await quota.commit()` ONLY after the upstream call succeeds so failed,
+ * aborted, or unconfigured requests never consume quota or paid credits.
+ */
+export async function guardAiQuota(
+  request: Request,
+  featureLabel = "AI tools",
+): Promise<AiQuotaGuard> {
+  const idToken = extractBearerToken(request);
+  const user = await verifyRequestUser(request);
+  const usageKey = user ? `uid:${user.uid}` : `ip:${clientIp(request)}`;
+  const billing = await getUserBillingSnapshot(user, usageKey, idToken);
+  const quota = evaluateAiQuotaFromUsage(billing.usage, billing.creditBalance);
+
+  if (!quota.allowed) {
+    const planLabel = billing.plan === "free" ? "free " : "";
+    return {
+      allowed: false,
+      response: Response.json(
+        {
+          ok: false as const,
+          error: {
+            code: "quota_exceeded" as const,
+            message: `You have reached this month's ${planLabel}AI limit (${quota.usage.aiUsedThisMonth}/${quota.usage.aiLimit}) for ${featureLabel}. Upgrade your plan or add non-expiring AI credits to keep generating.`,
+            used: quota.usage.aiUsedThisMonth,
+            limit: quota.usage.aiLimit,
+            creditBalance: billing.creditBalance,
+          },
+        },
+        { status: 402, headers: NO_STORE },
+      ),
+    };
+  }
+
+  let committed = false;
+  const commit = async (): Promise<void> => {
+    if (committed) return;
+    committed = true;
+    if (quota.usedCredit && user) {
+      await consumeOneAiCredit(user).catch((err) => {
+        console.warn("[billing] failed to decrement AI credit:", (err as Error).message);
+      });
+      return;
+    }
+    await recordPersistedAiUsage(user, usageKey, idToken);
+  };
+
+  return {
+    allowed: true,
+    plan: billing.plan,
+    usedCredit: quota.usedCredit,
+    commit,
+  };
+}

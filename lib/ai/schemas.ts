@@ -813,6 +813,12 @@ export const AI_ERROR_CODES = [
    * instead of telling the operator what to fix.
    */
   "billing",
+  /**
+   * The visitor has exhausted their monthly included AI allowance and has no
+   * non-expiring credit packs remaining (HTTP 402). Distinct from `billing`
+   * (operator API key balance) so the UI can show upgrade/credits actions.
+   */
+  "quota_exceeded",
 ] as const;
 export type AiErrorCode = (typeof AI_ERROR_CODES)[number];
 
@@ -835,6 +841,8 @@ export const AI_ERROR_MESSAGES: Readonly<Record<AiErrorCode, string>> = {
   network: "We could not reach the AI provider from the server. Check the provider URL and try again.",
   billing:
     "This AI model requires a billing-enabled (paid) API key or available account credit. Select a paid API key in Settings → Secrets or check your provider billing settings.",
+  quota_exceeded:
+    "You have reached this month's AI allowance. Upgrade your plan or add non-expiring AI credits to keep generating.",
 };
 
 /** HTTP status for each failure class. */
@@ -848,6 +856,7 @@ export const AI_ERROR_STATUS: Readonly<Record<AiErrorCode, number>> = {
   content_filtered: 422,
   network: 502,
   billing: 402,
+  quota_exceeded: 402,
 };
 
 export const aiErrorResponseSchema = z.strictObject({
@@ -855,6 +864,9 @@ export const aiErrorResponseSchema = z.strictObject({
   error: z.strictObject({
     code: z.enum(AI_ERROR_CODES),
     message: z.string().max(400),
+    used: z.number().int().nonnegative().optional(),
+    limit: z.number().int().nonnegative().optional(),
+    creditBalance: z.number().int().nonnegative().optional(),
   }),
 });
 

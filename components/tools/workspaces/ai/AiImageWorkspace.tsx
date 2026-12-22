@@ -31,6 +31,8 @@ import { ImagePreview } from "@/components/tools/FilePreview";
 import { CopyButton, DownloadButton } from "@/components/tools/DownloadButton";
 import { ToolPresetsBar } from "@/components/tools/ToolPresetsBar";
 import { Notice, ToolEmptyState, ToolError } from "@/components/tools/states";
+import { UpgradeNotice } from "@/components/billing/UpgradeNotice";
+import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
 import { Button } from "@/components/ui/button";
 import { Field, Textarea } from "@/components/ui/form";
 import { SITE } from "@/lib/site";
@@ -75,6 +77,7 @@ import {
   runImageStreaming,
   runVision,
   type ImageStage,
+  type QuotaExceededMeta,
 } from "./ai-client";
 import { AiControls, defaultControlValues, type AiControl, type AiControlValues } from "./controls";
 import { AiImageGallery } from "./AiImageGallery";
@@ -137,6 +140,7 @@ export default function AiImageWorkspace(props: AiImageWorkspaceProps) {
   const [model, setModel] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [errorCode, setErrorCode] = React.useState<AiErrorCode | null>(null);
+  const [quotaMeta, setQuotaMeta] = React.useState<QuotaExceededMeta | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [savingToDrive, setSavingToDrive] = React.useState(false);
   const [galleryItems, setGalleryItems] = React.useState<SavedAiImage[]>([]);
@@ -211,6 +215,7 @@ export default function AiImageWorkspace(props: AiImageWorkspaceProps) {
     setModel(null);
     setError(null);
     setErrorCode(null);
+    setQuotaMeta(null);
   };
 
   const acceptFile = (incoming: File[]) => {
@@ -331,6 +336,9 @@ export default function AiImageWorkspace(props: AiImageWorkspaceProps) {
           : "Something went wrong on the way to the model. Try again in a moment.";
       setError(message);
       setErrorCode(code);
+      setQuotaMeta(
+        caught instanceof AiRequestError && code === "quota_exceeded" ? (caught.quota ?? null) : null,
+      );
       toast.error(errorHeadline(code), message);
     } finally {
       setBusy(false);
@@ -422,6 +430,7 @@ export default function AiImageWorkspace(props: AiImageWorkspaceProps) {
     <ToolShell>
       <div className="flex flex-col gap-5">
         <PrivacyNote mode="ai" detailed />
+        <AiUsageStrip />
 
         {status.state === "checking" ? (
           <AiCheckingState />
@@ -523,11 +532,20 @@ export default function AiImageWorkspace(props: AiImageWorkspaceProps) {
                 </div>
 
                 {error ? (
-                  <ToolError
-                    title={errorHeadline(errorCode)}
-                    detail={error}
-                    {...(needsPrompt && !prompt.trim() ? {} : { onRetry: () => void run() })}
-                  />
+                  errorCode === "quota_exceeded" ? (
+                    <UpgradeNotice
+                      message={error}
+                      used={quotaMeta?.used}
+                      limit={quotaMeta?.limit}
+                      creditBalance={quotaMeta?.creditBalance}
+                    />
+                  ) : (
+                    <ToolError
+                      title={errorHeadline(errorCode)}
+                      detail={error}
+                      {...(needsPrompt && !prompt.trim() ? {} : { onRetry: () => void run() })}
+                    />
+                  )
                 ) : null}
 
                 <Notice tone="info" icon={<Info className="size-4" />}>
@@ -963,6 +981,8 @@ function GeneratingPanel({
 
 function errorHeadline(code: AiErrorCode | null): string {
   switch (code) {
+    case "quota_exceeded":
+      return "Monthly AI allowance reached";
     case "billing":
       return "Paid API key required";
     case "auth":

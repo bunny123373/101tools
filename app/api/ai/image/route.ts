@@ -26,7 +26,7 @@
 
 import { AiError, getAiConfig, isAiConfigured, resolveProvider, type AiImageResult, type AiImageStage } from "@/lib/ai/provider";
 import { isGeminiConfigured, runGeminiImage } from "@/lib/ai/gemini-stream";
-import { HttpError, NO_STORE, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
+import { HttpError, NO_STORE, guardAiQuota, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
 import { IMAGE_SYSTEM_PROMPTS, IMAGE_TASK_DIRECTIVES, buildImageUserMessage } from "@/lib/ai/prompt";
 import {
   AI_MAX_IMAGE_BODY_BYTES,
@@ -61,6 +61,9 @@ export async function POST(request: Request): Promise<Response> {
     if (edit && !image) {
       throw new HttpError("bad_request", "This tool needs an uploaded image to work on.");
     }
+
+    const quota = await guardAiQuota(request, "AI image tools");
+    if (!quota.allowed) return quota.response;
 
     const prompt = buildImageUserMessage(
       body.prompt,
@@ -177,6 +180,7 @@ export async function POST(request: Request): Promise<Response> {
 
           try {
             const result = await run((stage) => send({ type: "stage", stage }));
+            await quota.commit();
             send({
               type: "image",
               image: { mime: result.mime, base64: result.base64 },
@@ -214,6 +218,7 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const result = await run();
+    await quota.commit();
 
     return Response.json(
       {

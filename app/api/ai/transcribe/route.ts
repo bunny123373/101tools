@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isGeminiConfigured, runGeminiAudioTranscribe } from "@/lib/ai/gemini-stream";
-import { guardRateLimit, NO_STORE } from "../lib/http";
+import { guardAiQuota, guardRateLimit, NO_STORE } from "../lib/http";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -74,6 +74,9 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
+    const quota = await guardAiQuota(request, "AI Speech to Text");
+    if (!quota.allowed) return quota.response;
+
     const mime = normalizeAudioMime(file.type, file.name);
     const buffer = Buffer.from(await file.arrayBuffer());
     const base64 = buffer.toString("base64");
@@ -84,6 +87,7 @@ export async function POST(request: Request): Promise<Response> {
       language,
       qualityModel,
     });
+    await quota.commit();
 
     return NextResponse.json(
       {

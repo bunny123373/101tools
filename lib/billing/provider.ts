@@ -160,7 +160,8 @@ export function getPaymentProvider(): PaymentProvider {
 
 export function isPaymentsConfigured(): boolean {
   const provider = process.env.PAYMENT_PROVIDER?.trim().toLowerCase();
-  if (provider === "stripe" && Boolean(process.env.STRIPE_SECRET_KEY?.trim())) {
+  const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  if (provider === "stripe" && (key.startsWith("sk_") || key.startsWith("rk_"))) {
     return true;
   }
   return getPaymentProvider().isConfigured();

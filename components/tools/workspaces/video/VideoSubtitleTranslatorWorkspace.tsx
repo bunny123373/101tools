@@ -5,6 +5,10 @@ import { Languages, Upload } from "lucide-react";
 import { ToolShell, PrivacyNote } from "@/components/tools/ToolShell";
 import { CopyButton, DownloadButton } from "@/components/tools/DownloadButton";
 import { ToolError } from "@/components/tools/states";
+import { UpgradeNotice } from "@/components/billing/UpgradeNotice";
+import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
+import { emitBillingRefresh } from "@/components/billing/useBilling";
+import { getOptionalAuthHeaders, type QuotaExceededMeta } from "@/components/tools/workspaces/ai/ai-client";
 import { Button } from "@/components/ui/button";
 import { Field, Select, Textarea } from "@/components/ui/form";
 
@@ -78,6 +82,7 @@ export default function VideoSubtitleTranslatorWorkspace() {
   const [isVtt, setIsVtt] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [quotaError, setQuotaError] = React.useState<({ message: string } & QuotaExceededMeta) | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -99,6 +104,7 @@ export default function VideoSubtitleTranslatorWorkspace() {
     setCues(parsed.cues);
     setBusy(true);
     setError(null);
+    setQuotaError(null);
 
     try {
       const updated = [...parsed.cues];
@@ -108,9 +114,10 @@ export default function VideoSubtitleTranslatorWorkspace() {
         const batch = parsed.cues.slice(start, start + batchSize);
         const payload = batch.map((c, idx) => ({ i: idx, text: c.text }));
 
+        const headers = await getOptionalAuthHeaders({ "Content-Type": "application/json" });
         const response = await fetch("/api/ai/chat", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({
             task: "translator",
             system: `Translate each subtitle cue into ${targetLang}. Keep phrasing concise for screen reading. Return ONLY valid JSON array of objects [{"i": number, "text": string}] with matching indices. Do not include markdown fences or commentary.`,
@@ -122,10 +129,20 @@ export default function VideoSubtitleTranslatorWorkspace() {
         const data = (await response.json()) as {
           ok?: boolean;
           output?: string;
-          error?: { message?: string };
+          error?: { code?: string; message?: string; used?: number; limit?: number; creditBalance?: number };
         };
         if (!response.ok || !data.ok || !data.output) {
-          throw new Error(data.error?.message || "AI translation failed.");
+          const msg = data.error?.message || "AI translation failed.";
+          if (response.status === 402 || data.error?.code === "quota_exceeded") {
+            setQuotaError({
+              message: msg,
+              used: data.error?.used,
+              limit: data.error?.limit,
+              creditBalance: data.error?.creditBalance,
+            });
+            return;
+          }
+          throw new Error(msg);
         }
 
         const cleaned = data.output
@@ -140,6 +157,7 @@ export default function VideoSubtitleTranslatorWorkspace() {
           }
         }
         setCues([...updated]);
+        emitBillingRefresh();
       }
     } catch (err) {
       setError((err as Error).message || "Could not translate subtitles.");
@@ -162,6 +180,7 @@ export default function VideoSubtitleTranslatorWorkspace() {
     <ToolShell>
       <div className="flex flex-col gap-5">
         <PrivacyNote mode="ai" />
+        <AiUsageStrip />
 
         <div className="grid gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -219,7 +238,16 @@ export default function VideoSubtitleTranslatorWorkspace() {
           </div>
         </div>
 
-        {error ? <ToolError title="Translation failed" detail={error} /> : null}
+        {quotaError ? (
+          <UpgradeNotice
+            message={quotaError.message}
+            used={quotaError.used}
+            limit={quotaError.limit}
+            creditBalance={quotaError.creditBalance}
+          />
+        ) : error ? (
+          <ToolError title="Translation failed" detail={error} />
+        ) : null}
 
         {cues.length > 0 ? (
           <section className="flex flex-col gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">

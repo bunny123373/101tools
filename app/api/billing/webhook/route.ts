@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export const POST = withErrorHandling(async (request: Request) => {
-  const raw = await request.text();
+  const raw = Buffer.from(await request.arrayBuffer());
   const signature = request.headers.get("stripe-signature");
 
   const result = await fulfillStripeWebhook(raw, signature);

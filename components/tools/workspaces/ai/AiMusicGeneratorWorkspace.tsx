@@ -37,6 +37,9 @@ import { decodeAudio, encodeMp3, encodeWav, type Mp3Bitrate } from "@/lib/tools/
 import { downloadBlob } from "@/lib/utils/files";
 import { toast } from "@/lib/utils/toast";
 import { cn } from "@/lib/utils/cn";
+import { getOptionalAuthHeaders } from "./ai-client";
+import { AiUsageStrip } from "@/components/billing/AiUsageStrip";
+import { emitBillingRefresh } from "@/components/billing/useBilling";
 
 interface MusicNote {
   midi: number;
@@ -1333,9 +1336,10 @@ function FreeMusicProView({
 
     let submitted = false;
     try {
+      const headers = await getOptionalAuthHeaders({ "Content-Type": "application/json" });
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(payload),
       });
       const json = (await res.json().catch(() => null)) as {
@@ -1349,6 +1353,7 @@ function FreeMusicProView({
       }
 
       submitted = true;
+      emitBillingRefresh();
       savePendingTaskId(json.uniqueId);
       if (typeof json.cost === "number") setCost(json.cost);
       onSubmitted?.();
@@ -2946,9 +2951,10 @@ export default function AiMusicGeneratorWorkspace() {
 
     let result: ComposedTrack | null = null;
     try {
+      const headers = await getOptionalAuthHeaders({ "Content-Type": "application/json" });
       const response = await fetch("/api/ai/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           task: "text-generator",
           system:
@@ -2959,6 +2965,7 @@ export default function AiMusicGeneratorWorkspace() {
       });
       const data = (await response.json()) as { ok?: boolean; output?: string };
       if (response.ok && data.ok && data.output) {
+        emitBillingRefresh();
         const cleaned = data.output
           .replace(/^```(?:json)?\s*/i, "")
           .replace(/\s*```$/i, "")
@@ -2998,9 +3005,10 @@ export default function AiMusicGeneratorWorkspace() {
     setBusyStep("vocals");
     setErrorMsg(null);
     const styleObj = DELIVERY_STYLES.find((s) => s.id === deliveryStyle) ?? DELIVERY_STYLES[0];
+    const headers = await getOptionalAuthHeaders({ "Content-Type": "application/json" });
     const response = await fetch("/api/ai/music-vocals", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         lyrics: targetLyrics,
         voice,
@@ -3024,6 +3032,7 @@ export default function AiMusicGeneratorWorkspace() {
     const decoded = await decodeAudio(blob);
     setVocalWavBlob(blob);
     setVocalBuffer(decoded);
+    emitBillingRefresh();
     return decoded;
   };
 
@@ -3242,6 +3251,7 @@ export default function AiMusicGeneratorWorkspace() {
     <ToolShell>
       <div className="flex flex-col gap-5">
         <PrivacyNote mode="ai" />
+        <AiUsageStrip />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented

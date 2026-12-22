@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z, ZodError } from "zod";
-import { formatZodError, guardRateLimit, NO_STORE, readJsonBody } from "../lib/http";
+import { formatZodError, guardAiQuota, guardRateLimit, NO_STORE, readJsonBody } from "../lib/http";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -97,6 +97,9 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  const quota = await guardAiQuota(request, "AI Music Generator");
+  if (!quota.allowed) return quota.response;
+
   const upstreamPayload: Record<string, unknown> = {
     mode: body.mode,
     model: body.model,
@@ -155,6 +158,8 @@ export async function POST(request: Request): Promise<Response> {
         { status, headers: NO_STORE },
       );
     }
+
+    await quota.commit();
 
     return NextResponse.json(
       {

@@ -26,7 +26,7 @@ import {
   buildDocumentBlock,
   buildPdfQuestionMessage,
 } from "@/lib/ai/prompt";
-import { NO_STORE, HttpError, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
+import { NO_STORE, HttpError, guardAiQuota, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
 import {
   PdfServerExtractError,
   decodeAndVerifyPdfDataUrl,
@@ -101,6 +101,9 @@ export async function POST(request: Request): Promise<Response> {
       throw new HttpError("bad_request", "Attach a PDF before asking a question.");
     }
 
+    const quota = await guardAiQuota(request, "AI PDF Chat");
+    if (!quota.allowed) return quota.response;
+
     // Native Gemini PDF path (scans, charts, diagrams, or complex PDFs).
     if (nativePdfBase64) {
       const label = body.fileName ? `Document: ${body.fileName}\n\n` : "";
@@ -110,6 +113,7 @@ export async function POST(request: Request): Promise<Response> {
         history: body.history,
         pdfBase64: nativePdfBase64,
       });
+      await quota.commit();
 
       return Response.json(
         {
@@ -149,6 +153,7 @@ export async function POST(request: Request): Promise<Response> {
           history: body.history,
           temperature: 0.1,
         });
+    await quota.commit();
 
     return Response.json(
       {

@@ -2,11 +2,7 @@ import { z } from "zod";
 import { AiError, isAiConfigured, resolveProvider } from "@/lib/ai/provider";
 import { isGeminiConfigured, runGeminiText } from "@/lib/ai/gemini-stream";
 import { sanitizeWebsiteProject } from "@/lib/tools/engines/website-builder";
-import { clientIp } from "@/lib/api/respond";
-import { verifyRequestUser } from "@/lib/billing/auth";
-import { consumeOneAiCredit, getUserBillingSnapshot } from "@/lib/billing/stripe-provider";
-import { evaluateAiQuota, recordAiUsage } from "@/lib/billing/usage";
-import { NO_STORE, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
+import { NO_STORE, guardAiQuota, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -91,32 +87,14 @@ export async function POST(request: Request): Promise<Response> {
 
     const body = await readJsonBody(request, websiteRequestSchema);
 
-    const user = await verifyRequestUser(request);
-    const usageKey = user ? `uid:${user.uid}` : `ip:${clientIp(request)}`;
-    const billing = await getUserBillingSnapshot(user, usageKey);
-    const quota = evaluateAiQuota(usageKey, billing.plan, billing.creditBalance);
-    if (!quota.allowed) {
-      return Response.json(
-        {
-          ok: false as const,
-          error: {
-            code: "quota_exceeded" as const,
-            message:
-              "You have reached this month's free AI website generation limit. Upgrade to Pro or add non-expiring AI credits to keep generating.",
-            used: quota.usage.aiUsedThisMonth,
-            limit: quota.usage.aiLimit,
-            creditBalance: billing.creditBalance,
-          },
-        },
-        { status: 402, headers: NO_STORE },
-      );
-    }
-
     const hasGemini = isGeminiConfigured();
     const hasCustomProvider = isAiConfigured();
     if (!hasGemini && !hasCustomProvider) {
       throw new AiError("not_configured", { detail: "no provider is configured" });
     }
+
+    const quota = await guardAiQuota(request, "AI Website Builder");
+    if (!quota.allowed) return quota.response;
 
     const userPrompt = [
       `Build a complete website for this brief:\n${body.prompt}`,
@@ -155,13 +133,7 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
 
-    if (quota.usedCredit && user) {
-      await consumeOneAiCredit(user).catch((err) => {
-        console.warn("[billing] failed to decrement AI credit:", (err as Error).message);
-      });
-    } else {
-      recordAiUsage(usageKey);
-    }
+    await quota.commit();
 
     return Response.json(
       { ok: true as const, project, model: modelName },

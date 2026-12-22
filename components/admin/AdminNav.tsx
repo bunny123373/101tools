@@ -3,11 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Gauge, Inbox, Settings2, Wrench } from "lucide-react";
+import { DollarSign, Gauge, Inbox, Settings2, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
 const LINKS = [
   { href: "/admin", label: "Overview", icon: Gauge },
+  { href: "/admin/revenue", label: "Revenue", icon: DollarSign },
   { href: "/admin/tools", label: "Tools", icon: Wrench },
   { href: "/admin/requests", label: "Requests", icon: Inbox },
   { href: "/admin/settings", label: "Settings", icon: Settings2 },

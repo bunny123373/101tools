@@ -29,7 +29,7 @@ import { streamChat, type StreamChatMessage } from "@/lib/ai/stream";
 import { CHAT_SYSTEM_PROMPT as CHAT_SYSTEM_PROMPTS_BASE, buildSiteContext } from "@/lib/ai/prompt";
 import { AI_MAX_STREAM_MULTIMODAL_BODY_BYTES, streamChatRequestSchema } from "@/lib/ai/schemas";
 import { CATEGORIES, TOOLS } from "@/lib/tools/registry";
-import { guardRateLimit, handleAiFailure, readJsonBody } from "../../lib/http";
+import { guardAiQuota, guardRateLimit, handleAiFailure, readJsonBody } from "../../lib/http";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -51,6 +51,9 @@ export async function POST(request: Request): Promise<Response> {
     if (!hasCustomProvider && !hasGemini) {
       throw new AiError("not_configured", { detail: "no provider is configured" });
     }
+
+    const quota = await guardAiQuota(request, "AI Chat");
+    if (!quota.allowed) return quota.response;
 
     // The visitor's persona is appended, never substituted for, so the honesty
     // contract cannot be edited away from the client.
@@ -93,7 +96,20 @@ export async function POST(request: Request): Promise<Response> {
             : {}),
         });
 
-    return new Response(stream, {
+    const decoder = new TextDecoder();
+    const meteredStream = stream.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          const text = decoder.decode(chunk, { stream: true });
+          if (/"type"\s*:\s*"(?:delta|done)"/.test(text)) {
+            void quota.commit();
+          }
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+
+    return new Response(meteredStream, {
       status: 200,
       headers: {
         "Content-Type": "text/event-stream; charset=utf-8",

@@ -19,7 +19,7 @@
  *     account/workspace pages): NEVER cached.
  */
 
-const VERSION = "balu-v3";
+const VERSION = "balu-v4";
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const PAGE_CACHE = `${VERSION}-pages`;
@@ -50,6 +50,7 @@ function isExcluded(url) {
   if (url.pathname.startsWith("/admin")) return true;
   if (url.pathname.startsWith("/auth")) return true;
   if (url.pathname.startsWith("/_next/webpack-hmr")) return true;
+  if (url.pathname.includes("turbopack") || url.pathname.includes("hmr-client")) return true;
   if (url.searchParams.has("_rsc")) return true;
   return EXCLUDED_PATHS.has(url.pathname);
 }
@@ -97,7 +98,7 @@ self.addEventListener("message", (event) => {
   }
   // The dashboard's "clear local data" action asks us to drop the caches.
   // localStorage is owned by the UI; we only clear what we control.
-  if (event.data === "CLEAR_CACHES") {
+  if (event.data === "CLEAR_CACHES" || event.data?.type === "CLEAR_CACHES") {
     event.waitUntil(
       caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key)))),
     );
@@ -118,7 +119,9 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (isExcluded(url)) return;
 
-  // Content-hashed Next.js build output & icons: never cache HTML error pages under asset URLs.
+  // Content-hashed Next.js build output & icons:
+  // - Never cache HTML error pages or non-immutable (no-cache / no-store) dev chunks.
+  // - Use cache-first only for immutable assets; network-first otherwise so restarts never poison chunks.
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
@@ -129,13 +132,26 @@ self.addEventListener("fetch", (event) => {
         const cached = await cache.match(request);
         if (cached) {
           const cachedType = (cached.headers.get("content-type") || "").toLowerCase();
-          if (!cachedType.includes("text/html")) return cached;
+          const cachedCC = (cached.headers.get("cache-control") || "").toLowerCase();
+          if (
+            !cachedType.includes("text/html") &&
+            (cachedCC.includes("immutable") || !url.pathname.startsWith("/_next/static/"))
+          ) {
+            return cached;
+          }
           await cache.delete(request);
         }
         try {
           const response = await fetch(request);
           const contentType = (response.headers.get("content-type") || "").toLowerCase();
-          if (response.ok && response.type === "basic" && !contentType.includes("text/html")) {
+          const cacheControl = (response.headers.get("cache-control") || "").toLowerCase();
+          const cacheable =
+            response.ok &&
+            response.type === "basic" &&
+            !contentType.includes("text/html") &&
+            !cacheControl.includes("no-store") &&
+            !cacheControl.includes("no-cache");
+          if (cacheable) {
             cache.put(request, response.clone());
           }
           return response;

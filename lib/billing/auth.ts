@@ -39,7 +39,7 @@ function getFirebaseWebApiKey(): string | null {
   return fromConfig || null;
 }
 
-function extractBearerToken(request: Request): string | null {
+export function extractBearerToken(request: Request): string | null {
   const header = request.headers.get("authorization");
   if (!header) return null;
   const match = /^Bearer\s+(\S+)$/i.exec(header.trim());

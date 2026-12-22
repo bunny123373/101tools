@@ -1,7 +1,7 @@
 import "server-only";
 
 import type Stripe from "stripe";
-import { getStripe } from "./donations";
+import { getStripe, getStripeSecretKeyStatus } from "./donations";
 import { isPlanId, type PlanId } from "./plans";
 import {
   CREDIT_PACK_MAP,
@@ -15,7 +15,7 @@ import {
   type PaidPlanId,
 } from "./catalog";
 import { PaymentError, safeReturnUrl } from "./provider";
-import { getUsageSnapshot } from "./usage";
+import { getPersistedUsageSnapshot } from "./firestore-usage";
 import type { VerifiedFirebaseUser } from "./auth";
 
 interface CachedCustomerBilling {
@@ -35,22 +35,40 @@ const BILLING_CACHE_TTL_MS = 30_000;
 const MAX_PROCESSED_SESSIONS = 20;
 
 export function isStripeBillingConfigured(): boolean {
-  const hasKey = Boolean(process.env.STRIPE_SECRET_KEY?.trim());
   const provider = process.env.PAYMENT_PROVIDER?.trim().toLowerCase();
-  if (!hasKey) return false;
-  return provider === "stripe";
+  if (provider !== "stripe") return false;
+  return getStripeSecretKeyStatus() === "valid";
+}
+
+function getStripeMisconfigMessage(): string {
+  const status = getStripeSecretKeyStatus();
+  if (status === "publishable_key") {
+    return "STRIPE_SECRET_KEY is set to a publishable key (pk_...). Replace it with your Stripe secret key (sk_test_... or sk_live_...) in Secrets and restart.";
+  }
+  if (status === "invalid_format") {
+    return "STRIPE_SECRET_KEY is invalid. Use your Stripe secret key (sk_test_... or sk_live_...) in Secrets and restart.";
+  }
+  return "Stripe billing is not configured yet. Add STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, and PAYMENT_PROVIDER=stripe to enable checkout.";
+}
+
+export function isStripeAuthOrKeyError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const type = "type" in error && typeof error.type === "string" ? error.type : "";
+  const message = "message" in error && typeof error.message === "string" ? error.message : "";
+  return (
+    type === "StripeAuthenticationError" ||
+    type === "StripePermissionError" ||
+    /publishable api key|invalid api key|expired api key/i.test(message)
+  );
 }
 
 function requireStripe(): Stripe {
   if (!isStripeBillingConfigured()) {
-    throw new PaymentError(
-      "not_configured",
-      "Stripe billing is not configured yet. Add STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, and PAYMENT_PROVIDER=stripe to enable checkout.",
-    );
+    throw new PaymentError("not_configured", getStripeMisconfigMessage());
   }
   const stripe = getStripe();
   if (!stripe) {
-    throw new PaymentError("not_configured", "Stripe client could not be initialized.");
+    throw new PaymentError("not_configured", getStripeMisconfigMessage());
   }
   return stripe;
 }
@@ -164,6 +182,7 @@ function extractSubscriptionDetails(sub: Stripe.Subscription): {
 export async function getUserBillingSnapshot(
   user: VerifiedFirebaseUser | null,
   usageKey: string,
+  idToken?: string | null,
 ): Promise<BillingSnapshot> {
   const configured = isStripeBillingConfigured();
 
@@ -179,7 +198,7 @@ export async function getUserBillingSnapshot(
       cancelAtPeriodEnd: false,
       creditBalance: 0,
       hasPortalAccess: false,
-      usage: getUsageSnapshot(usageKey, "free"),
+      usage: await getPersistedUsageSnapshot(null, usageKey, "free", null),
     };
   }
 
@@ -195,7 +214,7 @@ export async function getUserBillingSnapshot(
       cancelAtPeriodEnd: false,
       creditBalance: 0,
       hasPortalAccess: false,
-      usage: getUsageSnapshot(`uid:${user.uid}`, "free"),
+      usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, "free", idToken),
     };
   }
 
@@ -213,48 +232,70 @@ export async function getUserBillingSnapshot(
       cancelAtPeriodEnd: cached.cancelAtPeriodEnd,
       creditBalance: cached.creditBalance,
       hasPortalAccess: Boolean(cached.customerId),
-      usage: getUsageSnapshot(`uid:${user.uid}`, cached.plan),
+      usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, cached.plan, idToken),
     };
   }
 
-  const stripe = requireStripe();
-  const customer = await findStripeCustomerByUid(stripe, user.uid);
-
   let resolved: CachedCustomerBilling = {
-    customerId: customer?.id ?? null,
+    customerId: null,
     plan: "free",
     status: "none",
     interval: null,
     currency: null,
     currentPeriodEnd: null,
     cancelAtPeriodEnd: false,
-    creditBalance: sanitizeMetadataInt(customer?.metadata?.credit_balance),
+    creditBalance: 0,
     expiresAt: now + BILLING_CACHE_TTL_MS,
   };
 
-  if (customer) {
-    const subs = await stripe.subscriptions.list({
-      customer: customer.id,
-      status: "all",
-      limit: 10,
-    });
-    const priorityOrder: Stripe.Subscription.Status[] = [
-      "active",
-      "trialing",
-      "past_due",
-      "incomplete",
-      "unpaid",
-      "paused",
-      "canceled",
-    ];
-    const bestSub = [...subs.data].sort(
-      (a, b) => priorityOrder.indexOf(a.status) - priorityOrder.indexOf(b.status),
-    )[0];
+  try {
+    const stripe = requireStripe();
+    const customer = await findStripeCustomerByUid(stripe, user.uid);
+    resolved.customerId = customer?.id ?? null;
+    resolved.creditBalance = sanitizeMetadataInt(customer?.metadata?.credit_balance);
 
-    if (bestSub) {
-      const details = extractSubscriptionDetails(bestSub);
-      resolved = { ...resolved, ...details };
+    if (customer) {
+      const subs = await stripe.subscriptions.list({
+        customer: customer.id,
+        status: "all",
+        limit: 10,
+      });
+      const priorityOrder: Stripe.Subscription.Status[] = [
+        "active",
+        "trialing",
+        "past_due",
+        "incomplete",
+        "unpaid",
+        "paused",
+        "canceled",
+      ];
+      const bestSub = [...subs.data].sort(
+        (a, b) => priorityOrder.indexOf(a.status) - priorityOrder.indexOf(b.status),
+      )[0];
+
+      if (bestSub) {
+        const details = extractSubscriptionDetails(bestSub);
+        resolved = { ...resolved, ...details };
+      }
     }
+  } catch (error) {
+    console.warn(
+      "[billing] could not load Stripe billing snapshot; falling back to free tier:",
+      error instanceof Error ? error.message : String(error),
+    );
+    return {
+      configured: !isStripeAuthOrKeyError(error),
+      authenticated: true,
+      plan: "free",
+      status: "none",
+      interval: null,
+      currency: null,
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+      creditBalance: 0,
+      hasPortalAccess: false,
+      usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, "free", idToken),
+    };
   }
 
   billingCache.set(user.uid, resolved);
@@ -270,7 +311,7 @@ export async function getUserBillingSnapshot(
     cancelAtPeriodEnd: resolved.cancelAtPeriodEnd,
     creditBalance: resolved.creditBalance,
     hasPortalAccess: Boolean(resolved.customerId),
-    usage: getUsageSnapshot(`uid:${user.uid}`, resolved.plan),
+    usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, resolved.plan, idToken),
   };
 }
 
@@ -461,7 +502,7 @@ export interface WebhookFulfillmentResult {
 }
 
 export async function fulfillStripeWebhook(
-  rawBody: string,
+  rawBody: string | Buffer,
   signature: string | null,
 ): Promise<WebhookFulfillmentResult> {
   const stripe = getStripe();

@@ -22,7 +22,7 @@ import { AiError, isAiConfigured, resolveProvider } from "@/lib/ai/provider";
 import { isGeminiConfigured, runGeminiText } from "@/lib/ai/gemini-stream";
 import { chatRequestSchema, type AiTextTask } from "@/lib/ai/schemas";
 import { TEXT_SYSTEM_PROMPTS, buildTextUserMessage } from "@/lib/ai/prompt";
-import { NO_STORE, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
+import { NO_STORE, guardAiQuota, guardRateLimit, handleAiFailure, readJsonBody } from "../lib/http";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -41,6 +41,9 @@ export async function POST(request: Request): Promise<Response> {
       throw new AiError("not_configured", { detail: "no provider is configured" });
     }
 
+    const quota = await guardAiQuota(request, "AI text tools");
+    if (!quota.allowed) return quota.response;
+
     const task: AiTextTask = body.task;
     const systemPrompt = [
       TEXT_SYSTEM_PROMPTS[task],
@@ -55,6 +58,7 @@ export async function POST(request: Request): Promise<Response> {
         systemInstruction: systemPrompt,
         prompt: userPrompt,
       });
+      await quota.commit();
 
       return Response.json(
         {
@@ -77,6 +81,7 @@ export async function POST(request: Request): Promise<Response> {
       // faithful to its input (translate, summarise) must not invent.
       temperature: temperatureForTask(task, body.options),
     });
+    await quota.commit();
 
     return Response.json(
       {

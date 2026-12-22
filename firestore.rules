@@ -247,6 +247,28 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidUsageRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.dayKey is string
+        && data.dayKey.size() == 10
+        && data.dayKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.monthKey is string
+        && data.monthKey.size() == 7
+        && data.monthKey.matches('^\\d{4}-\\d{2}$')
+        && data.dayKey[0:7] == data.monthKey
+        && data.dailyOps is int
+        && data.dailyOps >= 0
+        && data.dailyOps <= 1000000
+        && data.aiMonthly is int
+        && data.aiMonthly >= 0
+        && data.aiMonthly <= 1000000
+        && data.updatedAt is timestamp;
+    }
+
     function isValidToolRequest(data) {
       return data.keys().hasAll(['ownerId', 'toolName', 'category', 'description', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
@@ -513,6 +535,68 @@ service cloud.firestore {
           && (request.auth.uid == userId || isAdmin())
           && exists(/databases/$(database)/documents/users/$(userId));
       }
+
+      // Subcollection: Monotonic per-user usage counters (daily heavy ops & monthly AI runs)
+      match /usage/{usageId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(usageId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isAdmin() && resource.data.ownerId == userId;
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && usageId == 'current'
+          && request.auth.uid == userId
+          && isValidUsageRecord(incoming(), userId)
+          && incoming().dailyOps <= 1
+          && incoming().aiMonthly <= 1
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && usageId == 'current'
+          && request.auth.uid == userId
+          && isValidUsageRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Same-period monotonic increment (+0 or +1 only; never decrease)
+            (
+              incoming().monthKey == existing().monthKey
+              && incoming().dayKey == existing().dayKey
+              && (incoming().aiMonthly == existing().aiMonthly || incoming().aiMonthly == existing().aiMonthly + 1)
+              && (incoming().dailyOps == existing().dailyOps || incoming().dailyOps == existing().dailyOps + 1)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['aiMonthly', 'dailyOps', 'updatedAt'])
+            ) ||
+            // Action: Period rollover strictly forward in UTC calendar
+            (
+              incoming().dayKey >= existing().dayKey
+              && incoming().monthKey >= existing().monthKey
+              && (incoming().dayKey > existing().dayKey || incoming().monthKey > existing().monthKey)
+              && (
+                (incoming().monthKey > existing().monthKey && incoming().aiMonthly <= 1) ||
+                (incoming().monthKey == existing().monthKey && (incoming().aiMonthly == existing().aiMonthly || incoming().aiMonthly == existing().aiMonthly + 1))
+              )
+              && (
+                (incoming().dayKey > existing().dayKey && incoming().dailyOps <= 1) ||
+                (incoming().dayKey == existing().dayKey && (incoming().dailyOps == existing().dailyOps || incoming().dailyOps == existing().dailyOps + 1))
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'updatedAt'])
+            )
+          )
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if false;
+      }
+    }
+
+    // Admin collection-group read for aggregate usage monitoring (writes denied here)
+    match /{path=**}/usage/{usageId} {
+      allow list: if isAdmin() && resource.data.ownerId is string;
     }
 
     // Tool Requests (/request-tool)

@@ -27,3 +27,5 @@
 10. Orphaned history entries -> Denied by parent `exists`/`existsAfter` master gate.
 11. Mutating contact messages after send -> Denied (`allow update: if false`).
 12. Unscoped collection list queries -> Denied (`list` enforces `resource.data.ownerId == request.auth.uid || isAdmin()`).
+13. Decrementing or deleting `/users/{uid}/usage/current` to reset AI quota -> Denied (`allow delete: if false`; same-period updates require `incoming().aiMonthly >= existing().aiMonthly` and `<= existing().aiMonthly + 1`; rollover requires strictly newer `monthKey`/`dayKey`).
+14. Spoofing a future/backward period key or shadow field on `/users/{uid}/usage/current` -> Denied by `isValidUsageRecord` (`hasAll` + `hasOnly`, regex `YYYY-MM-DD` / `YYYY-MM`, `updatedAt == request.time`).
