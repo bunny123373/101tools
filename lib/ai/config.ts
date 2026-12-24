@@ -42,7 +42,7 @@ import {
   shouldPreferCustomProvider,
   type ProviderConfig,
 } from "./provider";
-import { GEMINI_ASSISTANT_MODEL, isGeminiConfigured } from "./gemini-stream";
+import { GEMINI_FAST_CHAT_MODEL, isGeminiConfigured } from "./gemini-stream";
 
 export type { ProviderConfig };
 /** Re-exported so callers can narrow on the same type the provider uses. */
@@ -92,7 +92,7 @@ export function getAiPublicStatus(): AiPublicStatus {
     return {
       configured: true,
       provider: "Gemini",
-      model: GEMINI_ASSISTANT_MODEL,
+      model: GEMINI_FAST_CHAT_MODEL,
       imageModel: true,
       baseUrlHost: "generativelanguage.googleapis.com",
       localProvider: false,

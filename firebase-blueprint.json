@@ -325,6 +325,46 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "credits", "earnedToday", "totalEarned", "dayKey", "lastClaimAt", "updatedAt"]
+    },
+    "ReferralCode": {
+      "title": "Referral Code Lookup",
+      "description": "Maps a unique uppercase referral code to its owning user ID without exposing email or PII.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "pattern": "^[A-Z0-9]{6,16}$", "minLength": 6, "maxLength": 16 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerId", "createdAt"]
+    },
+    "ReferralClaim": {
+      "title": "Referral Claim Ledger Entry",
+      "description": "Immutable one-time referral redemption record keyed by ref_{refereeUid} awarding +50 AI credits each to referee and referrer.",
+      "type": "object",
+      "properties": {
+        "refereeUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "referrerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "code": { "type": "string", "pattern": "^[A-Z0-9]{6,16}$", "minLength": 6, "maxLength": 16 },
+        "rewardCredits": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["refereeUid", "referrerUid", "code", "rewardCredits", "createdAt"]
+    },
+    "ReferralState": {
+      "title": "User Referral State & Credit Balance",
+      "description": "Per-user referral code, referral count, and spendable AI credits earned from referrals (+50 per valid friend referral).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "code": { "type": "string", "pattern": "^[A-Z0-9]{6,16}$", "minLength": 6, "maxLength": 16 },
+        "credits": { "type": "integer" },
+        "totalEarned": { "type": "integer" },
+        "referralCount": { "type": "integer" },
+        "referredByCode": { "type": "string", "pattern": "^[A-Z0-9]{6,16}$", "minLength": 6, "maxLength": 16 },
+        "referredByUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "code", "credits", "totalEarned", "referralCount", "updatedAt"]
     }
   },
   "firestore": {
@@ -363,6 +403,18 @@
     "/users/{userId}/adRewards/{rewardId}": {
       "schema": { "$ref": "#/entities/AdRewardBalance" },
       "description": "Private per-user rewarded-ad AI credit balance (+10 credits per ad, daily cap and cooldown enforced by rules)."
+    },
+    "/users/{userId}/referralState/{stateId}": {
+      "schema": { "$ref": "#/entities/ReferralState" },
+      "description": "Per-user referral credit balance and invite code (+50 credits per valid referral)."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Immutable referral code lookup mapping uppercase codes to ownerId without exposing PII."
+    },
+    "/referrals/{claimId}": {
+      "schema": { "$ref": "#/entities/ReferralClaim" },
+      "description": "Immutable referral redemption records keyed by ref_{refereeUid} enforcing one claim per referred user."
     },
     "/toolRequests/{requestId}": {
       "schema": { "$ref": "#/entities/ToolRequest" },

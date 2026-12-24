@@ -20,6 +20,7 @@ import type { VerifiedFirebaseUser } from "./auth";
 import { getRazorpayEntitlement, isRazorpayConfigured } from "./razorpay-provider";
 import { getPersistedUpiOverlay } from "./upi-server";
 import { consumeOneAdRewardCredit, getPersistedAdRewardCredits } from "./ad-rewards-server";
+import { consumeOneReferralCredit, getPersistedReferralCredits } from "./referrals-server";
 
 interface CachedCustomerBilling {
   customerId: string | null;
@@ -189,9 +190,10 @@ export async function getUserBillingSnapshot(
 ): Promise<BillingSnapshot> {
   const stripeConfigured = isStripeBillingConfigured();
   const razorpayConfigured = isRazorpayConfigured();
-  const [upi, adCredits] = await Promise.all([
+  const [upi, adCredits, referralCredits] = await Promise.all([
     getPersistedUpiOverlay(user, idToken),
     getPersistedAdRewardCredits(user, idToken),
+    getPersistedReferralCredits(user, idToken),
   ]);
   const directUpiConfigured = upi.directUpiConfigured;
   const configured = stripeConfigured || razorpayConfigured || directUpiConfigured;
@@ -219,7 +221,7 @@ export async function getUserBillingSnapshot(
   const rzpPlanActive = rzp?.status === "active" && rzp.plan !== "free";
   const rzpCredits = rzp?.creditBalance ?? 0;
   const upiPlanActive = upi.status === "active" && upi.plan !== "free";
-  const extraCredits = rzpCredits + upi.approvedCredits + adCredits;
+  const extraCredits = rzpCredits + upi.approvedCredits + adCredits + referralCredits;
 
   if (!stripeConfigured) {
     const useUpiPlan = upiPlanActive;
@@ -535,9 +537,15 @@ export async function consumeOneAiCredit(
   user: VerifiedFirebaseUser,
   idToken?: string | null,
 ): Promise<boolean> {
-  // Spend earned rewarded-ad credits first (persisted in Firestore).
+  // Spend earned rewarded-ad credits first, then referral credits (both persisted in Firestore).
   const spentAdCredit = await consumeOneAdRewardCredit(user, idToken);
   if (spentAdCredit) {
+    invalidateBillingCache(user.uid);
+    return true;
+  }
+
+  const spentReferralCredit = await consumeOneReferralCredit(user, idToken);
+  if (spentReferralCredit) {
     invalidateBillingCache(user.uid);
     return true;
   }

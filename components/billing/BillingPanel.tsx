@@ -7,6 +7,7 @@ import {
   Coins,
   CreditCard,
   ExternalLink,
+  Gift,
   LogIn,
   RefreshCw,
 } from "lucide-react";
@@ -22,7 +23,7 @@ function meterPercent(used: number, limit: number): number {
   return Math.min(100, Math.round((used / limit) * 100));
 }
 
-export function BillingPanel() {
+export function BillingPanel({ onOpenReferrals }: { onOpenReferrals?: () => void } = {}) {
   const { user, signIn, signingIn } = useAuth();
   const { snapshot, loading, error, refresh, getIdToken } = useBilling();
   const [openingPortal, setOpeningPortal] = React.useState(false);
@@ -190,6 +191,17 @@ export function BillingPanel() {
             <Button variant="secondary" size="sm" href="/pricing#credit-packs">
               Buy credit pack
             </Button>
+            {onOpenReferrals ? (
+              <Button type="button" variant="ghost" size="sm" onClick={onOpenReferrals}>
+                <Gift className="size-3.5 text-brand-500" aria-hidden="true" />
+                Refer (+50 credits)
+              </Button>
+            ) : (
+              <Button variant="ghost" size="sm" href="/dashboard?tab=referrals">
+                <Gift className="size-3.5 text-brand-500" aria-hidden="true" />
+                Refer (+50 credits)
+              </Button>
+            )}
             <Link
               href="/support"
               className="px-2 py-1 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text-ink)]"

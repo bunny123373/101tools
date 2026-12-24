@@ -1,65 +1,68 @@
 "use client";
 
 /**
- * Mobile-friendly, tools-purpose AI Assistant & Quick Tool Finder panel.
+ * Clean, Crisp-inspired floating Ask AI chat widget for Balu Tools.
  *
- * Loaded on demand by `FloatingAgent`, offering two integrated tabs:
- *  1. **AI Guide**: Page-aware streaming assistant backed by Gemini / configured
- *     provider that formats responses cleanly for mobile screens, turns tool
- *     routes into clickable links, and renders 1-tap suggested tool cards
- *     directly below each answer.
- *  2. **Quick Tools**: Instant offline finder across all 107 tools plus Google
- *     Drive, with category filters and related tools for the active page.
+ * Mirrors the calm, airy mobile messenger layout:
+ *  - Subtle diamond-sparkle header with Home icon, centered blue Messages pill,
+ *    close button, overlapping brand + chat avatar circles, and short heading.
+ *  - Spacious conversation view opening with a friendly greeting bubble.
+ *  - Soft rounded bottom composer ("Compose your message…") with working quick
+ *    actions (quick prompts, attach via Full AI Chat, instant tool search, send).
+ *  - Tapping the Home icon switches to an offline instant tool finder across
+ *    all tools and Workspace apps while preserving the chat thread.
  */
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
-  ArrowUp,
   ArrowUpRight,
   Calendar,
   Check,
-  Compass,
+  ChevronDown,
   Copy,
   HardDrive,
+  Home,
   Mail,
-  MessageSquarePlus,
-  Plus,
+  BotMessageSquare,
+  Paperclip,
   Puzzle,
   RotateCcw,
   Search,
-  Sparkles,
+  SendHorizontal,
+  Smile,
   Square,
-  Trash2,
   Wrench,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { toast } from "@/lib/utils/toast";
-import { Textarea } from "@/components/ui/form";
-import { StreamingTypingTail, TypingIndicator } from "@/components/ui/TypingIndicator";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { useBilling } from "@/components/billing/useBilling";
+import { StreamingTypingTail } from "@/components/ui/TypingIndicator";
 import { streamChatTurn, type StreamChatInput } from "@/components/tools/workspaces/ai/ai-client";
 import { AI_MAX_STREAM_CHARS, AI_MAX_STREAM_MESSAGES } from "@/lib/ai/schemas";
 import {
-  CATEGORIES,
+  CATEGORY_MAP,
   getPopularTools,
   getRelatedTools,
   getToolByRoute,
   searchTools,
+  TOOL_COUNT,
   TOOLS,
   type Tool,
-  type ToolCategory,
 } from "@/lib/tools/registry";
-import { formatNumber } from "@/lib/utils/format";
 
 const MAX_INPUT_CHARS = 4_000;
-/** Rows the composer grows to before it scrolls. */
-const MAX_COMPOSER_ROWS = 6;
-/** Must equal `MAX_COMPOSER_ROWS * lineHeight + padding` (6 * 24 + 24). */
-const MAX_COMPOSER_PX = MAX_COMPOSER_ROWS * 24 + 24;
+const MAX_COMPOSER_PX = 128;
 
-type PanelTab = "ai" | "tools";
+type WidgetView = "messages" | "home";
+
+interface WorkspaceShortcut {
+  label: string;
+  href: string;
+  kind: "drive" | "gmail" | "calendar" | "plugins";
+}
 
 interface Turn {
   id: number;
@@ -69,77 +72,75 @@ interface Turn {
   stopped?: boolean;
   failed?: string;
   suggestedTools?: readonly Tool[];
-  suggestDrive?: boolean;
-  suggestGmail?: boolean;
+  workspaceLinks?: readonly WorkspaceShortcut[];
 }
 
-let nextId = 0;
+let nextTurnId = 0;
 
-/** Tools sorted longest-name-first so specific tool names match before substrings. */
 const TOOLS_BY_NAME_LENGTH = [...TOOLS].sort((a, b) => b.name.length - a.name.length);
 
+const WORKSPACE_SHORTCUTS: readonly WorkspaceShortcut[] = [
+  { label: "Google Drive", href: "/drive", kind: "drive" },
+  { label: "Gmail", href: "/gmail", kind: "gmail" },
+  { label: "Calendar", href: "/calendar", kind: "calendar" },
+  { label: "Plugin Hub", href: "/plugins", kind: "plugins" },
+];
+
+const APP_ROUTE_LABELS: Readonly<Record<string, string>> = {
+  "/drive": "Google Drive",
+  "/gmail": "Gmail",
+  "/calendar": "Google Calendar",
+  "/plugins": "Plugin Hub",
+  "/dashboard": "Dashboard",
+  "/settings": "Settings",
+  "/pricing": "Pricing",
+  "/login": "Sign in",
+};
+
 const STOP_WORDS = new Set([
-  "a",
-  "an",
-  "and",
-  "are",
-  "best",
-  "can",
-  "do",
-  "does",
-  "for",
-  "from",
-  "get",
-  "help",
-  "here",
-  "how",
-  "i",
-  "in",
-  "is",
-  "it",
-  "me",
-  "my",
-  "need",
-  "of",
-  "on",
-  "or",
-  "please",
-  "result",
-  "show",
-  "some",
-  "stay",
-  "that",
-  "the",
-  "this",
-  "to",
-  "tool",
-  "tools",
-  "use",
-  "want",
-  "what",
-  "which",
-  "with",
-  "without",
-  "work",
-  "you",
+  "a", "an", "and", "are", "best", "can", "do", "does", "for", "from", "get",
+  "help", "here", "how", "i", "in", "is", "it", "me", "my", "need", "of", "on",
+  "or", "please", "result", "show", "some", "stay", "that", "the", "this", "to",
+  "tool", "tools", "use", "want", "what", "which", "with", "without", "work", "you",
 ]);
 
-function wantsDriveShortcut(userPrompt: string, assistantReply: string): boolean {
-  const combined = `${userPrompt} ${assistantReply}`.toLowerCase();
-  return /\bgoogle\s+drive\b|\/drive\b|\bdrive\s+(file|folder|storage|upload)\b/.test(combined);
+/** Subtle four-point sparkle tile matching the airy messenger header backdrop. */
+const HEADER_PATTERN_STYLE: React.CSSProperties = {
+  backgroundImage: `url("data:image/svg+xml,%3Csvg width='36' height='36' viewBox='0 0 36 36' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M18 4 C18.8 13 23 17.2 32 18 C23 18.8 18.8 23 18 32 C17.2 23 13 18.8 4 18 C13 17.2 17.2 13 18 4 Z' fill='%2394a3b8' fill-opacity='0.14'/%3E%3C/svg%3E")`,
+  backgroundSize: "34px 34px",
+};
+
+function processingLabel(mode: Tool["processing"]): string {
+  if (mode === "local") return "Browser";
+  if (mode === "ai") return "AI";
+  return "Server";
 }
 
-function wantsGmailShortcut(userPrompt: string, assistantReply: string): boolean {
-  const combined = `${userPrompt} ${assistantReply}`.toLowerCase();
-  return /\bgmail\b|\/gmail\b|\b(send|read|check)\s+(an?\s+)?email\b|\binbox\b/.test(combined);
+function WorkspaceIcon({ kind, className }: { kind: WorkspaceShortcut["kind"]; className?: string }) {
+  if (kind === "drive") return <HardDrive className={className} aria-hidden="true" />;
+  if (kind === "gmail") return <Mail className={className} aria-hidden="true" />;
+  if (kind === "calendar") return <Calendar className={className} aria-hidden="true" />;
+  return <Puzzle className={className} aria-hidden="true" />;
 }
 
-/**
- * Extracts clickable Balu Tools relevant to a user prompt and assistant reply:
- * 1. Exact `/tools/<category>/<slug>` routes mentioned in the reply
- * 2. Exact tool names mentioned in the reply (longest match first)
- * 3. Top intent matches from the user's question via `searchTools`
- */
+function resolveWorkspaceShortcuts(userPrompt: string, reply: string): readonly WorkspaceShortcut[] {
+  const text = `${userPrompt} ${reply}`.toLowerCase();
+  const matched: WorkspaceShortcut[] = [];
+  if (/\bgoogle\s+drive\b|\/drive\b|\bdrive\s+(file|folder|storage|upload)\b/.test(text)) {
+    matched.push(WORKSPACE_SHORTCUTS[0]);
+  }
+  if (/\bgmail\b|\/gmail\b|\b(send|read|check)\s+(an?\s+)?email\b|\binbox\b/.test(text)) {
+    matched.push(WORKSPACE_SHORTCUTS[1]);
+  }
+  if (/\bgoogle\s+calendar\b|\/calendar\b|\bcalendar\s+(event|meeting|schedule)\b|\bschedule\s+(a\s+)?meeting\b/.test(text)) {
+    matched.push(WORKSPACE_SHORTCUTS[2]);
+  }
+  if (/\bplugin\s+hub\b|\/plugins\b|\bplugins\b|\bwebhooks?\b|\bmacros?\b/.test(text)) {
+    matched.push(WORKSPACE_SHORTCUTS[3]);
+  }
+  return matched;
+}
+
 function resolveSuggestedTools(
   userPrompt: string,
   assistantReply: string,
@@ -149,30 +150,25 @@ function resolveSuggestedTools(
   const seen = new Set<string>();
 
   const push = (tool: Tool | undefined) => {
-    if (!tool || seen.has(tool.id) || found.length >= 4) return;
+    if (!tool || seen.has(tool.id) || found.length >= 3) return;
     seen.add(tool.id);
     found.push(tool);
   };
 
-  // 1. Exact route paths mentioned in the reply
   const routeMatches = assistantReply.match(/\/tools\/[a-z0-9-]+\/[a-z0-9-]+/gi) ?? [];
   for (const route of routeMatches) {
     push(getToolByRoute(route.toLowerCase()));
   }
 
-  // 2. Exact tool names mentioned in the reply (longest name first)
   const lowerReply = assistantReply.toLowerCase();
-  if (lowerReply.length > 0 && found.length < 4) {
+  if (lowerReply.length > 0 && found.length < 3) {
     for (const tool of TOOLS_BY_NAME_LENGTH) {
-      if (lowerReply.includes(tool.name.toLowerCase())) {
-        push(tool);
-      }
-      if (found.length >= 4) break;
+      if (lowerReply.includes(tool.name.toLowerCase())) push(tool);
+      if (found.length >= 3) break;
     }
   }
 
-  // 3. Intent search on cleaned user keywords
-  if (found.length < 3) {
+  if (found.length < 2) {
     const cleaned = userPrompt
       .toLowerCase()
       .replace(/[^a-z0-9\s-]/g, " ")
@@ -180,64 +176,55 @@ function resolveSuggestedTools(
       .filter((word) => word.length >= 2 && !STOP_WORDS.has(word));
 
     if (cleaned.length > 0) {
-      const joined = cleaned.slice(0, 4).join(" ");
-      for (const tool of searchTools(joined, { limit: 4 })) {
+      for (const tool of searchTools(cleaned.slice(0, 4).join(" "), { limit: 3 })) {
         if (currentTool && tool.id === currentTool.id && found.length > 0) continue;
         push(tool);
       }
-      if (found.length < 2) {
-        for (const term of cleaned) {
-          for (const tool of searchTools(term, { limit: 3 })) {
-            if (currentTool && tool.id === currentTool.id && found.length > 0) continue;
-            push(tool);
-          }
-          if (found.length >= 3) break;
-        }
-      }
-    }
-  }
-
-  // 4. If user is asking on a specific tool page and still no matches, show related tools
-  if (found.length === 0 && currentTool) {
-    for (const tool of getRelatedTools(currentTool, 3)) {
-      push(tool);
     }
   }
 
   return found;
 }
 
-function processingLabel(mode: Tool["processing"]): string {
-  if (mode === "local") return "Browser";
-  if (mode === "ai") return "AI";
-  return "Server";
+function pageContextPrompt(pathname: string, currentTool?: Tool): string | null {
+  if (currentTool) {
+    return `The user is currently on "${currentTool.name}" (${currentTool.route}, category: ${currentTool.category}, processing: ${currentTool.processing}). Summary: ${currentTool.description}`;
+  }
+  const map: Readonly<Record<string, string>> = {
+    "/drive": "The user is on Google Drive (/drive), browsing, uploading, and organizing Drive files.",
+    "/gmail": "The user is on Gmail (/gmail), reading emails and handling attachments.",
+    "/calendar": "The user is on Google Calendar (/calendar), managing events and schedules.",
+    "/plugins": "The user is on Plugin Hub (/plugins), managing web search, URL reader, and macros.",
+    "/pricing": "The user is on Pricing (/pricing), comparing free tools, credits, and plans.",
+    "/settings": "The user is on Settings (/settings), adjusting theme, motion, and preferences.",
+    "/dashboard": "The user is on Dashboard (/dashboard), viewing activity, billing, and referrals.",
+  };
+  return map[pathname] ?? null;
 }
 
-/**
- * Renders inline formatting (**bold**, `code`, and clickable `/tools/...` or
- * `/drive` links) safely as React nodes without raw HTML injection.
- */
 function renderInlineTokens(text: string, onNavigate: () => void): React.ReactNode[] {
   const tokenRegex =
-    /(\[[^\]]+\]\((?:\/tools\/[a-z0-9-]+\/[a-z0-9-]+|\/drive|\/gmail)\)|\*\*[^*]+\*\*|`[^`]+`|\/tools\/[a-z0-9-]+\/[a-z0-9-]+|(?<![a-z0-9])\/(?:drive|gmail)\b)/gi;
+    /(\[[^\]]+\]\((?:\/tools\/[a-z0-9-]+\/[a-z0-9-]+|\/(?:drive|gmail|calendar|plugins|dashboard|settings|pricing|login))\)|\*\*[^*]+\*\*|`[^`]+`|\/tools\/[a-z0-9-]+\/[a-z0-9-]+|(?<![a-z0-9])\/(?:drive|gmail|calendar|plugins|dashboard|settings|pricing|login)\b)/gi;
   const nodes: React.ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null = tokenRegex.exec(text);
   let key = 0;
 
   while (match !== null) {
-    if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
-    }
+    if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
     const token = match[0];
     key += 1;
 
-    const mdLink = /^\[([^\]]+)\]\((\/tools\/[a-z0-9-]+\/[a-z0-9-]+|\/drive|\/gmail)\)$/i.exec(token);
+    const mdLink =
+      /^\[([^\]]+)\]\((\/tools\/[a-z0-9-]+\/[a-z0-9-]+|\/(?:drive|gmail|calendar|plugins|dashboard|settings|pricing|login))\)$/i.exec(
+        token,
+      );
     if (mdLink) {
       const label = mdLink[1] ?? "";
       const href = (mdLink[2] ?? "").toLowerCase();
-      const matchedTool = href === "/drive" || href === "/gmail" ? null : getToolByRoute(href);
-      if (href === "/drive" || href === "/gmail" || matchedTool) {
+      const appLabel = APP_ROUTE_LABELS[href];
+      const matchedTool = appLabel ? null : getToolByRoute(href);
+      if (appLabel || matchedTool) {
         nodes.push(
           <Link
             key={key}
@@ -245,7 +232,7 @@ function renderInlineTokens(text: string, onNavigate: () => void): React.ReactNo
             onClick={onNavigate}
             className="font-medium text-brand-500 underline decoration-brand-500/40 underline-offset-2 hover:decoration-brand-500"
           >
-            {label || matchedTool?.name || (href === "/gmail" ? "Gmail" : "Google Drive")}
+            {label || matchedTool?.name || appLabel}
           </Link>,
         );
       } else {
@@ -259,35 +246,25 @@ function renderInlineTokens(text: string, onNavigate: () => void): React.ReactNo
       );
     } else if (token.startsWith("`") && token.endsWith("`") && token.length > 2) {
       const inner = token.slice(1, -1).trim();
-      const matchedTool = getToolByRoute(inner.toLowerCase());
-      if (matchedTool) {
+      const lowerInner = inner.toLowerCase();
+      const matchedTool = getToolByRoute(lowerInner);
+      const appLabel = APP_ROUTE_LABELS[lowerInner];
+      if (matchedTool || appLabel) {
         nodes.push(
           <Link
             key={key}
-            href={matchedTool.route}
+            href={matchedTool ? matchedTool.route : lowerInner}
             onClick={onNavigate}
-            className="inline-flex items-center gap-0.5 rounded-md bg-brand-500/10 px-1.5 py-0.5 text-[12.5px] font-medium text-brand-500 underline-offset-2 hover:underline"
+            className="font-medium text-brand-500 underline decoration-brand-500/40 underline-offset-2 hover:decoration-brand-500"
           >
-            {matchedTool.name}
-          </Link>,
-        );
-      } else if (inner.toLowerCase() === "/drive" || inner.toLowerCase() === "/gmail") {
-        const targetHref = inner.toLowerCase();
-        nodes.push(
-          <Link
-            key={key}
-            href={targetHref}
-            onClick={onNavigate}
-            className="inline-flex items-center gap-0.5 rounded-md bg-brand-500/10 px-1.5 py-0.5 text-[12.5px] font-medium text-brand-500 underline-offset-2 hover:underline"
-          >
-            {targetHref === "/gmail" ? "Gmail" : "Google Drive"}
+            {matchedTool ? matchedTool.name : appLabel}
           </Link>,
         );
       } else {
         nodes.push(
           <code
             key={key}
-            className="rounded bg-[var(--surface-card-2)] px-1 py-0.5 font-mono text-[12px] text-[var(--text-ink)] [overflow-wrap:anywhere]"
+            className="rounded bg-[var(--surface-card)] px-1 py-0.5 font-mono text-[12px] text-[var(--text-ink)] [overflow-wrap:anywhere]"
           >
             {inner}
           </code>,
@@ -295,8 +272,8 @@ function renderInlineTokens(text: string, onNavigate: () => void): React.ReactNo
       }
     } else if (token.toLowerCase().startsWith("/tools/")) {
       const matchedTool = getToolByRoute(token.toLowerCase());
-      if (matchedTool) {
-        nodes.push(
+      nodes.push(
+        matchedTool ? (
           <Link
             key={key}
             href={matchedTool.route}
@@ -304,21 +281,21 @@ function renderInlineTokens(text: string, onNavigate: () => void): React.ReactNo
             className="font-medium text-brand-500 underline decoration-brand-500/40 underline-offset-2 hover:decoration-brand-500"
           >
             {matchedTool.name}
-          </Link>,
-        );
-      } else {
-        nodes.push(token);
-      }
-    } else if (token.toLowerCase() === "/drive" || token.toLowerCase() === "/gmail") {
-      const targetHref = token.toLowerCase();
+          </Link>
+        ) : (
+          token
+        ),
+      );
+    } else if (APP_ROUTE_LABELS[token.toLowerCase()]) {
+      const href = token.toLowerCase();
       nodes.push(
         <Link
           key={key}
-          href={targetHref}
+          href={href}
           onClick={onNavigate}
           className="font-medium text-brand-500 underline decoration-brand-500/40 underline-offset-2 hover:decoration-brand-500"
         >
-          {targetHref === "/gmail" ? "Gmail" : "Google Drive"}
+          {APP_ROUTE_LABELS[href]}
         </Link>,
       );
     } else {
@@ -329,19 +306,53 @@ function renderInlineTokens(text: string, onNavigate: () => void): React.ReactNo
     match = tokenRegex.exec(text);
   }
 
-  if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
-  }
-
+  if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
   return nodes;
 }
 
-/**
- * Mobile-friendly Markdown block renderer for assistant replies.
- * Handles headings, bullet lists, numbered lists, and normal paragraphs cleanly
- * with strict word wrapping so no line ever overflows a narrow phone screen.
- */
-function AssistantReplyContent({
+function CodeBlock({ language, code }: { language: string; code: string }) {
+  const [copied, setCopied] = React.useState(false);
+
+  const onCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      toast.error("Copy failed", "Could not copy code block.");
+    }
+  };
+
+  return (
+    <div className="my-1 overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)]">
+      <div className="flex items-center justify-between border-b border-[var(--surface-line)] px-2.5 py-1">
+        <span className="font-mono text-[10.5px] text-[var(--text-muted)]">{language || "code"}</span>
+        <button
+          type="button"
+          onClick={() => void onCopy()}
+          className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-ink)]"
+        >
+          {copied ? (
+            <>
+              <Check className="size-3 text-emerald-500" aria-hidden="true" />
+              Copied
+            </>
+          ) : (
+            <>
+              <Copy className="size-3" aria-hidden="true" />
+              Copy
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-2.5 font-mono text-[12px] leading-relaxed text-[var(--text-ink)]">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+function BubbleContent({
   content,
   streaming,
   onNavigate,
@@ -351,7 +362,11 @@ function AssistantReplyContent({
   onNavigate: () => void;
 }) {
   if (content.length === 0 && streaming) {
-    return <TypingIndicator label="Typing" size="sm" surface="bubble" />;
+    return (
+      <p className="text-[13.5px] text-[var(--text-muted)]" role="status">
+        Thinking…
+      </p>
+    );
   }
 
   const lines = content.replace(/\r\n/g, "\n").split("\n");
@@ -359,15 +374,27 @@ function AssistantReplyContent({
   let i = 0;
 
   while (i < lines.length) {
-    const raw = lines[i] ?? "";
-    const trimmed = raw.trim();
-
+    const trimmed = (lines[i] ?? "").trim();
     if (!trimmed) {
       i += 1;
       continue;
     }
 
-    // Markdown heading (# / ## / ###)
+    const fenceMatch = /^```([a-zA-Z0-9_-]*)\s*$/.exec(trimmed);
+    if (fenceMatch) {
+      const start = i;
+      const lang = fenceMatch[1] ?? "";
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !(lines[i] ?? "").trim().startsWith("```")) {
+        codeLines.push(lines[i] ?? "");
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      blocks.push(<CodeBlock key={`code-${start}`} language={lang} code={codeLines.join("\n")} />);
+      continue;
+    }
+
     const headingMatch = /^#{1,4}\s+(.+)$/.exec(trimmed);
     if (headingMatch) {
       blocks.push(
@@ -379,7 +406,6 @@ function AssistantReplyContent({
       continue;
     }
 
-    // Bullet list
     if (/^[-*•]\s+/.test(trimmed)) {
       const items: string[] = [];
       const start = i;
@@ -388,7 +414,7 @@ function AssistantReplyContent({
         i += 1;
       }
       blocks.push(
-        <ul key={`ul-${start}`} className="flex flex-col gap-1.5 pl-4 text-[13.5px] leading-relaxed">
+        <ul key={`ul-${start}`} className="flex flex-col gap-1 pl-4 text-[13.5px] leading-relaxed">
           {items.map((item, idx) => (
             <li key={idx} className="list-disc break-words [overflow-wrap:anywhere]">
               {renderInlineTokens(item, onNavigate)}
@@ -399,7 +425,6 @@ function AssistantReplyContent({
       continue;
     }
 
-    // Numbered list
     if (/^\d+[.)]\s+/.test(trimmed)) {
       const items: string[] = [];
       const start = i;
@@ -408,7 +433,7 @@ function AssistantReplyContent({
         i += 1;
       }
       blocks.push(
-        <ol key={`ol-${start}`} className="flex flex-col gap-1.5 pl-4 text-[13.5px] leading-relaxed">
+        <ol key={`ol-${start}`} className="flex flex-col gap-1 pl-4 text-[13.5px] leading-relaxed">
           {items.map((item, idx) => (
             <li key={idx} className="list-decimal break-words [overflow-wrap:anywhere]">
               {renderInlineTokens(item, onNavigate)}
@@ -419,13 +444,13 @@ function AssistantReplyContent({
       continue;
     }
 
-    // Paragraph (collect consecutive non-empty plain lines)
     const paraLines: string[] = [];
     const start = i;
     while (i < lines.length) {
       const candidate = (lines[i] ?? "").trim();
       if (
         !candidate ||
+        candidate.startsWith("```") ||
         /^#{1,4}\s+/.test(candidate) ||
         /^[-*•]\s+/.test(candidate) ||
         /^\d+[.)]\s+/.test(candidate)
@@ -435,7 +460,6 @@ function AssistantReplyContent({
       paraLines.push(candidate);
       i += 1;
     }
-
     blocks.push(
       <p key={`p-${start}`} className="break-words text-[13.5px] leading-relaxed [overflow-wrap:anywhere]">
         {renderInlineTokens(paraLines.join(" "), onNavigate)}
@@ -451,41 +475,101 @@ function AssistantReplyContent({
   );
 }
 
+function BotAvatar({ size = "sm" }: { size?: "sm" | "lg" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "grid shrink-0 place-items-center rounded-full bg-brand-500 text-white shadow-sm",
+        size === "lg" ? "size-11 ring-2 ring-[var(--surface-card)]" : "size-8",
+      )}
+    >
+      <BotMessageSquare
+        className={size === "lg" ? "size-5" : "size-4"}
+        strokeWidth={2}
+        aria-hidden="true"
+      />
+    </span>
+  );
+}
+
+export interface AgentPanelProps {
+  aiAvailable: boolean | null;
+  pathname: string;
+  open?: boolean;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
+  onRetryStatus?: () => void;
+  onClose: () => void;
+}
+
 export function AgentPanel({
   aiAvailable,
   pathname,
+  open = true,
+  onRetryStatus,
   onClose,
-}: {
-  aiAvailable: boolean | null;
-  pathname: string;
-  onClose: () => void;
-}) {
-  const router = useRouter();
+}: AgentPanelProps) {
+  const { user } = useAuth();
+  const { snapshot: billing } = useBilling();
   const currentTool = React.useMemo(() => getToolByRoute(pathname), [pathname]);
-  const [tab, setTab] = React.useState<PanelTab>(aiAvailable === false ? "tools" : "ai");
+  const [view, setView] = React.useState<WidgetView>("messages");
 
-  // Chat state
   const [turns, setTurns] = React.useState<Turn[]>([]);
   const [input, setInput] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [copiedId, setCopiedId] = React.useState<number | null>(null);
-  const [slashMenuForced, setSlashMenuForced] = React.useState(false);
-  const [slashIndex, setSlashIndex] = React.useState(0);
+  const [promptsOpen, setPromptsOpen] = React.useState(false);
+  const [pinned, setPinned] = React.useState(true);
+  const [toolQuery, setToolQuery] = React.useState("");
+
   const abortRef = React.useRef<AbortController | null>(null);
   const endRef = React.useRef<HTMLDivElement | null>(null);
   const inputRef = React.useRef<HTMLTextAreaElement | null>(null);
-  const composerRef = React.useRef<HTMLDivElement | null>(null);
-  const [pinned, setPinned] = React.useState(true);
-
-  // Quick tools state
-  const [toolQuery, setToolQuery] = React.useState("");
-  const [toolCategory, setToolCategory] = React.useState<ToolCategory | "all">("all");
+  const promptsRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
-    if (aiAvailable === false && turns.length === 0) {
-      setTab("tools");
+    if (!open || view !== "messages" || typeof window === "undefined") return;
+    if (window.matchMedia("(min-width: 640px)").matches) {
+      const id = window.setTimeout(() => inputRef.current?.focus(), 60);
+      return () => window.clearTimeout(id);
     }
-  }, [aiAvailable, turns.length]);
+  }, [open, view]);
+
+  React.useEffect(() => () => abortRef.current?.abort(), []);
+
+  React.useEffect(() => {
+    const node = inputRef.current;
+    if (!node) return;
+    node.style.height = "auto";
+    node.style.height = `${Math.min(node.scrollHeight, MAX_COMPOSER_PX)}px`;
+  }, [input]);
+
+  React.useEffect(() => {
+    if (!pinned || view !== "messages" || turns.length === 0) return;
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [turns, pinned, view]);
+
+  React.useEffect(() => {
+    if (!promptsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!promptsRef.current?.contains(event.target as Node | null)) {
+        setPromptsOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setPromptsOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [promptsOpen]);
 
   const transcript = React.useMemo(
     () =>
@@ -497,83 +581,75 @@ export function AgentPanel({
 
   const characters = transcript.reduce((sum, turn) => sum + turn.content.length, 0);
   const overBudget = characters > AI_MAX_STREAM_CHARS || transcript.length >= AI_MAX_STREAM_MESSAGES;
-  const canSend = !busy && input.trim().length > 0 && !overBudget && aiAvailable !== false;
+  const trimmedInput = input.trim();
+  const canSend = !busy && trimmedInput.length > 0 && !overBudget && aiAvailable !== false;
 
-  const onScroll = React.useCallback(() => {
-    const node = endRef.current?.parentElement;
-    if (!node) return;
-    setPinned(node.scrollHeight - node.scrollTop - node.clientHeight < 60);
+  const toolResults = React.useMemo(() => {
+    if (toolQuery.trim().length > 0) return searchTools(toolQuery, { limit: 14 });
+    return currentTool ? getRelatedTools(currentTool, 6) : getPopularTools(8);
+  }, [toolQuery, currentTool]);
+
+  const quickPrompts = React.useMemo(() => {
+    if (currentTool) {
+      return [
+        `How do I get the best result with ${currentTool.name}?`,
+        `Does ${currentTool.name} upload my files or stay private?`,
+        `What tool works well next after ${currentTool.name}?`,
+      ];
+    }
+    return [
+      "Compress an image without losing quality",
+      "Merge or split a PDF privately",
+      "Developer tools for JSON, Regex, or JWT",
+      "Which tools work completely offline?",
+    ];
+  }, [currentTool]);
+
+  const onScroll = React.useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    const node = event.currentTarget;
+    setPinned(node.scrollHeight - node.scrollTop - node.clientHeight < 64);
   }, []);
 
-  React.useEffect(() => {
-    if (!pinned || tab !== "ai") return;
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [turns, pinned, tab]);
-
-  React.useEffect(() => () => abortRef.current?.abort(), []);
-
-  React.useEffect(() => {
-    const node = inputRef.current;
-    if (!node) return;
-    node.style.height = "auto";
-    node.style.height = `${Math.min(node.scrollHeight, MAX_COMPOSER_PX)}px`;
-  }, [input]);
-
-  const send = React.useCallback(
-    async (history: Turn[], text: string) => {
+  const sendMessage = React.useCallback(
+    async (history: Turn[], question: string) => {
       const controller = new AbortController();
       abortRef.current = controller;
 
-      const userTurn: Turn = { id: (nextId += 1), role: "user", content: text };
-      const replyId = (nextId += 1);
-      const base = history.filter((turn) => turn.id !== replyId);
-      const initialMatches = resolveSuggestedTools(text, "", currentTool);
-      const initialDrive = wantsDriveShortcut(text, "");
-      const initialGmail = wantsGmailShortcut(text, "");
+      const userTurn: Turn = { id: (nextTurnId += 1), role: "user", content: question };
+      const replyId = (nextTurnId += 1);
 
-      setTab("ai");
+      setView("messages");
+      setPromptsOpen(false);
       setTurns([
-        ...base,
+        ...history,
         userTurn,
         {
           id: replyId,
           role: "assistant",
           content: "",
           streaming: true,
-          suggestedTools: initialMatches,
-          suggestDrive: initialDrive,
-          suggestGmail: initialGmail,
+          suggestedTools: resolveSuggestedTools(question, "", currentTool),
+          workspaceLinks: resolveWorkspaceShortcuts(question, ""),
         },
       ]);
       setInput("");
       setBusy(true);
       setPinned(true);
 
-      const toolGuidanceParts = [
-        "Keep replies concise and easy to read on a mobile phone (short paragraphs or brief bullet points).",
-        "When recommending Balu Tools, use their exact tool name and exact route path from the site list (like /tools/pdf/merge) so the user can jump straight to them.",
-        "Also note whether the tool runs locally in the browser (private, no upload) or uses an AI/server endpoint.",
+      const guidance = [
+        "Reply in a warm, helpful, concise tone suited for a chat widget.",
+        "Use short sentences or clean bullet points.",
+        "When recommending a Balu Tool, include its exact route path (like /tools/pdf/merge) and say whether it runs in the browser or uses AI/server.",
       ];
-      if (currentTool) {
-        toolGuidanceParts.unshift(
-          `The user is currently on the "${currentTool.name}" tool (${currentTool.route}, category: ${currentTool.category}, processing: ${currentTool.processing}). Summary: ${currentTool.description}`,
-        );
-      } else if (pathname === "/drive") {
-        toolGuidanceParts.unshift(
-          "The user is currently on the Google Drive page (/drive), where they can browse, search, upload, download, rename, and organize Google Drive files.",
-        );
-      } else if (pathname === "/gmail") {
-        toolGuidanceParts.unshift(
-          "The user is currently on the Gmail page (/gmail), where they can read and search emails, download PDF/image attachments to process in Balu Tools, and send finished files or replies via Gmail.",
-        );
-      }
+      const context = pageContextPrompt(pathname, currentTool);
+      if (context) guidance.unshift(context);
 
       const request: StreamChatInput = {
-        messages: [...base, userTurn]
+        messages: [...history, userTurn]
           .filter((turn) => !turn.streaming && turn.content.trim().length > 0)
           .map((turn) => ({ role: turn.role, content: turn.content })),
-        system: toolGuidanceParts.join("\n"),
-        temperature: 0.5,
+        system: guidance.join("\n"),
+        temperature: 0.45,
         withSiteContext: true,
         signal: controller.signal,
       };
@@ -588,18 +664,14 @@ export function AgentPanel({
             ),
           );
         });
-        const refinedTools = resolveSuggestedTools(text, finalContent, currentTool);
-        const refinedDrive = wantsDriveShortcut(text, finalContent);
-        const refinedGmail = wantsGmailShortcut(text, finalContent);
         setTurns((current) =>
           current.map((turn) =>
             turn.id === replyId
               ? {
                   ...turn,
                   streaming: false,
-                  suggestedTools: refinedTools,
-                  suggestDrive: refinedDrive,
-                  suggestGmail: refinedGmail,
+                  suggestedTools: resolveSuggestedTools(question, finalContent, currentTool),
+                  workspaceLinks: resolveWorkspaceShortcuts(question, finalContent),
                 }
               : turn,
           ),
@@ -614,10 +686,7 @@ export function AgentPanel({
           return;
         }
         const detail =
-          caught instanceof Error
-            ? caught.message
-            : "Something went wrong reaching the assistant. Try again.";
-        toast.error("Assistant unavailable", detail);
+          caught instanceof Error ? caught.message : "Could not send your message right now.";
         setTurns((current) =>
           current.map((turn) =>
             turn.id === replyId ? { ...turn, streaming: false, failed: detail } : turn,
@@ -631,428 +700,254 @@ export function AgentPanel({
     [currentTool, pathname],
   );
 
-  const onSend = () => {
-    const text = input.trim();
+  const onSubmit = () => {
     if (!canSend) return;
-    setPinned(true);
-    void send(turns, text);
+    void sendMessage(turns, trimmedInput);
   };
 
-  const onRegenerate = () => {
+  const onRetry = () => {
     const lastUser = [...turns].reverse().find((turn) => turn.role === "user");
     if (!lastUser || busy) return;
-    const cut = turns.indexOf(lastUser);
-    setPinned(true);
-    void send(turns.slice(0, cut), lastUser.content);
+    void sendMessage(turns.slice(0, turns.indexOf(lastUser)), lastUser.content);
   };
 
-  const onClear = () => {
+  const onResetChat = () => {
     abortRef.current?.abort();
     setTurns([]);
+    setInput("");
+    setPinned(true);
+    setView("messages");
+    window.requestAnimationFrame(() => inputRef.current?.focus());
   };
 
   const onCopyReply = async (turn: Turn) => {
     try {
       await navigator.clipboard.writeText(turn.content);
       setCopiedId(turn.id);
-      setTimeout(() => setCopiedId((prev) => (prev === turn.id ? null : prev)), 1500);
+      window.setTimeout(() => setCopiedId((prev) => (prev === turn.id ? null : prev)), 1500);
     } catch {
-      toast.error("Copy failed", "Could not copy reply to clipboard.");
+      toast.error("Copy failed", "Could not copy message.");
     }
   };
 
-  const quickPrompts = React.useMemo(() => {
-    if (currentTool) {
-      return [
-        `How do I get the best result with ${currentTool.name}?`,
-        `Does ${currentTool.name} upload my files or stay private?`,
-        `What tools work well before or after ${currentTool.name}?`,
-      ];
-    }
-    return [
-      "Compress or resize an image without losing quality",
-      "Merge, split, or convert a PDF privately",
-      "Developer tools for JSON, Regex, JWT, or Base64",
-      "Which tools work 100% offline in my browser?",
-    ];
-  }, [currentTool]);
-
-  const filteredTools = React.useMemo(() => {
-    if (toolQuery.trim().length > 0) {
-      return searchTools(toolQuery, {
-        category: toolCategory === "all" ? undefined : toolCategory,
-        limit: 16,
-      });
-    }
-    if (toolCategory !== "all") {
-      return searchTools("", { category: toolCategory, limit: 16 });
-    }
-    if (currentTool) {
-      return getRelatedTools(currentTool, 8);
-    }
-    return getPopularTools(10);
-  }, [toolQuery, toolCategory, currentTool]);
-
-  const hasUserTurn = turns.some((turn) => turn.role === "user");
-
-  // Inline `/` slash-command tool picker inside the chat bar
-  const trimmedStart = input.trimStart();
-  const isSlashTyped =
-    trimmedStart.startsWith("/") && !trimmedStart.includes("\n") && trimmedStart.length <= 40;
-  const slashQuery = isSlashTyped ? trimmedStart.slice(1).trim() : "";
-  const slashOpen =
-    (isSlashTyped || slashMenuForced) && !busy && !overBudget && aiAvailable !== false;
-
-  const slashMatches = React.useMemo(() => {
-    interface SlashItem {
-      id: string;
-      name: string;
-      description: string;
-      route: string;
-      badge: string;
-      kind?: "drive" | "gmail" | "calendar" | "plugins" | "chat";
-    }
-
-    const q = slashQuery.toLowerCase();
-    const items: SlashItem[] = [];
-
-    const aiChatMatches =
-      q.length === 0 || "ai chat full chatbar attach image pdf docs".includes(q);
-    if (aiChatMatches) {
-      items.push({
-        id: "full-ai-chat",
-        name: "Full AI Chat",
-        description: "Attach images, PDFs, URLs, Drive, Gmail, or Calendar",
-        route: "/tools/ai/chat",
-        badge: "AI",
-        kind: "chat",
-      });
-    }
-
-    const pluginsMatches =
-      q.length === 0 || "plugins web search webhook macros custom".includes(q);
-    if (pluginsMatches) {
-      items.push({
-        id: "plugin-hub",
-        name: "Plugin Hub",
-        description: "Toggle Web Search, URL Reader, Macros & Custom Plugins",
-        route: "/plugins",
-        badge: "Plugins",
-        kind: "plugins",
-      });
-    }
-
-    const gmailMatches =
-      q.length === 0 || "gmail email inbox mail send attachments".includes(q) || q.includes("mail");
-    if (gmailMatches) {
-      items.push({
-        id: "gmail-workspace",
-        name: "Gmail",
-        description: "Read emails, download attachments, and send processed files",
-        route: "/gmail",
-        badge: "Mail",
-        kind: "gmail",
-      });
-    }
-
-    const driveMatches =
-      q.length === 0 || "google drive files cloud storage upload".includes(q) || q.includes("drive");
-    if (driveMatches) {
-      items.push({
-        id: "google-drive",
-        name: "Google Drive",
-        description: "Browse, search, upload, and download Drive files",
-        route: "/drive",
-        badge: "Cloud",
-        kind: "drive",
-      });
-    }
-
-    const calendarMatches =
-      q.length === 0 || "google calendar events schedule meeting".includes(q);
-    if (calendarMatches) {
-      items.push({
-        id: "google-calendar",
-        name: "Google Calendar",
-        description: "View schedule, create meetings, and plan agendas",
-        route: "/calendar",
-        badge: "Calendar",
-        kind: "calendar",
-      });
-    }
-
-    const sourceTools =
-      q.length > 0
-        ? searchTools(slashQuery, { limit: 6 })
-        : currentTool
-          ? getRelatedTools(currentTool, 4)
-          : getPopularTools(4);
-
-    for (const tool of sourceTools) {
-      if (items.length >= 8) break;
-      if (tool.route === "/tools/ai/chat") continue;
-      items.push({
-        id: tool.id,
-        name: tool.name,
-        description: tool.description,
-        route: tool.route,
-        badge: processingLabel(tool.processing),
-      });
-    }
-
-    return items;
-  }, [slashQuery, currentTool]);
-
-  React.useEffect(() => {
-    setSlashIndex(0);
-  }, [slashQuery, slashOpen]);
-
-  React.useEffect(() => {
-    if (!slashOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null;
-      if (!target || composerRef.current?.contains(target)) return;
-      setSlashMenuForced(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [slashOpen]);
-
-  const openSlashRoute = React.useCallback(
-    (route: string) => {
-      setSlashMenuForced(false);
-      setInput("");
-      onClose();
-      router.push(route);
-    },
-    [onClose, router],
-  );
-
-  const askAboutSlashItem = React.useCallback((name: string) => {
-    setSlashMenuForced(false);
-    setInput(`How do I use ${name}?`);
-    requestAnimationFrame(() => inputRef.current?.focus());
-  }, []);
-
-  const toggleSlashPicker = () => {
-    if (slashOpen) {
-      setSlashMenuForced(false);
-      if (trimmedStart === "/") setInput("");
-    } else {
-      setSlashMenuForced(true);
-      requestAnimationFrame(() => inputRef.current?.focus());
-    }
-  };
-
-  const quickBarChips = React.useMemo(() => {
-    if (hasUserTurn) {
-      return [
-        { label: "Step-by-step", prompt: "Give me brief step-by-step instructions for this." },
-        {
-          label: "Browser-only?",
-          prompt: "Which of these options run 100% locally in my browser without uploading files?",
-        },
-        { label: "More tools", prompt: "What other Balu Tools work well for this task?" },
-      ];
-    }
-    if (currentTool) {
-      return [
-        { label: "Best tips", prompt: `What are the best tips for ${currentTool.name}?` },
-        { label: "Private?", prompt: `Does ${currentTool.name} keep my files private in the browser?` },
-        { label: "Next tool", prompt: `What tool should I use after ${currentTool.name}?` },
-      ];
-    }
-    return [
-      { label: "Compress image", prompt: "Which tool compresses an image privately in my browser?" },
-      { label: "Merge PDF", prompt: "How do I merge PDF files without uploading them?" },
-      { label: "Dev tools", prompt: "Show me the best developer tools for JSON, Regex, and Base64." },
-      { label: "Google Drive", prompt: "How do I open and use Google Drive here?" },
-    ];
-  }, [hasUserTurn, currentTool]);
+  const greetingText = currentTool
+    ? `Hi 👋 Ask me anything about ${currentTool.name} or any other Balu tool — I'll point you right to it.`
+    : "Hi 👋 Ask me anything about Balu Tools — I can find the right tool or walk you through any step.";
 
   return (
-    <>
-      {/* Header --------------------------------------------------------- */}
-      <header className="flex shrink-0 items-center gap-2.5 border-b border-[var(--surface-line)] px-4 py-3">
-        <span
-          className="grid size-7 shrink-0 place-items-center rounded-xl bg-brand-500/10"
+    <div className="flex h-full min-h-0 flex-col bg-[var(--surface-card)]">
+      {/* Crisp sparkle-patterned messenger header */}
+      <header className="relative shrink-0 overflow-hidden bg-[var(--surface-card)] px-4 pt-3.5 pb-4">
+        <div
           aria-hidden="true"
-        >
-          <Sparkles className="size-4 text-brand-500" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] font-semibold text-[var(--text-ink)]">
-            Tools Assistant
-          </p>
-          <p className="truncate text-[11px] leading-snug text-[var(--text-muted)]">
-            {busy
-              ? "Finding the best answer…"
-              : currentTool
-                ? `On ${currentTool.name}`
-                : "107 tools · Instant guide & finder"}
-          </p>
-        </div>
+          style={HEADER_PATTERN_STYLE}
+          className="pointer-events-none absolute inset-0 [mask-image:linear-gradient(to_bottom,black_55%,transparent_100%)]"
+        />
 
-        {tab === "ai" ? (
+        {/* Top row: Home · centered Messages pill · Close */}
+        <div className="relative flex items-center justify-between">
           <button
             type="button"
-            onClick={onClear}
-            disabled={turns.length === 0 || busy}
-            aria-label="Clear the conversation"
-            title="Clear chat"
-            className="grid size-10 shrink-0 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:cursor-not-allowed disabled:opacity-40 sm:size-8"
+            onClick={() => setView((prev) => (prev === "home" ? "messages" : "home"))}
+            aria-label={view === "home" ? "Back to messages" : "Browse tools"}
+            title={view === "home" ? "Messages" : "Browse tools"}
+            className={cn(
+              "grid size-9 place-items-center rounded-full transition-colors",
+              view === "home"
+                ? "bg-[var(--surface-card-2)] text-[var(--text-ink)]"
+                : "text-[var(--text-ink)]/80 hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
+            )}
           >
-            <Trash2 className="size-4" aria-hidden="true" />
+            <Home className="size-[18px]" aria-hidden="true" />
           </button>
-        ) : null}
 
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close the assistant"
-          title="Close"
-          className="grid size-10 shrink-0 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:size-8"
-        >
-          <X className="size-4" aria-hidden="true" />
-        </button>
+          <button
+            type="button"
+            onClick={() => setView("messages")}
+            className={cn(
+              "inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13.5px] font-semibold transition-all whitespace-nowrap",
+              view === "messages"
+                ? "bg-brand-500 text-white shadow-sm ring-4 ring-brand-500/15"
+                : "border border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
+            )}
+          >
+            <BotMessageSquare className="size-4" strokeWidth={2} aria-hidden="true" />
+            Messages
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close chat"
+            title="Close (Esc)"
+            className="grid size-9 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+          >
+            <X className="size-[18px]" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Overlapping circular brand mark + chat bubble avatar */}
+        {view === "messages" ? (
+          <div className="relative mt-4 flex flex-col items-center text-center">
+            <div className="flex items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="grid size-11 place-items-center rounded-full border border-[var(--surface-line)] bg-[var(--surface-card-2)] text-[17px] font-bold tracking-tight text-[var(--text-ink)] ring-2 ring-[var(--surface-card)]"
+              >
+                B
+              </span>
+              <span className="-ml-3">
+                <BotAvatar size="lg" />
+              </span>
+            </div>
+            <h2 className="mt-2.5 text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-ink)]">
+              Questions? Chat with me!
+            </h2>
+          </div>
+        ) : (
+          <div className="relative mt-3.5 text-center">
+            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-ink)]">
+              Explore {TOOL_COUNT} tools
+            </h2>
+          </div>
+        )}
       </header>
 
-      {/* Mode Switcher (AI Guide vs Quick Tools) ------------------------ */}
-      <div className="shrink-0 border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/50 px-3 py-2">
-        <div
-          role="tablist"
-          aria-label="Assistant mode"
-          className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "ai"}
-            onClick={() => setTab("ai")}
-            className={cn(
-              "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium transition-colors",
-              tab === "ai"
-                ? "bg-[var(--text-ink)] text-[var(--surface-card)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text-ink)]",
-            )}
-          >
-            <Sparkles className="size-3.5" aria-hidden="true" />
-            AI Guide
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "tools"}
-            onClick={() => setTab("tools")}
-            className={cn(
-              "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium transition-colors",
-              tab === "tools"
-                ? "bg-[var(--text-ink)] text-[var(--surface-card)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text-ink)]",
-            )}
-          >
-            <Compass className="size-3.5" aria-hidden="true" />
-            Quick Tools
-          </button>
-        </div>
-      </div>
-
-      {/* Tab 1: AI Guide ------------------------------------------------ */}
-      {tab === "ai" ? (
+      {/* Body: spacious Messages thread OR clean Home tool finder */}
+      {view === "messages" ? (
         <>
           <div
             onScroll={onScroll}
-            className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
+            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-3 pb-4"
           >
-            {aiAvailable === false ? (
-              <div className="p-4">
-                <div className="rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-                  <p className="text-[13px] font-medium text-[var(--text-ink)]">
-                    AI chat is not enabled on this deployment
-                  </p>
-                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-muted)]">
-                    You can still search and launch all 107 tools instantly from the Quick Tools
-                    tab — completely offline.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setTab("tools")}
-                    className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-lg bg-brand-500 px-3.5 text-[12.5px] font-medium text-white hover:bg-brand-600"
-                  >
-                    <Compass className="size-3.5" aria-hidden="true" />
-                    Open Quick Tools
-                  </button>
-                </div>
-              </div>
-            ) : turns.length === 0 ? (
-              <div className="flex min-w-0 flex-col gap-3 p-4">
-                {currentTool ? (
-                  <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5">
-                    <Wrench className="size-4 shrink-0 text-brand-500" aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[12.5px] font-semibold text-[var(--text-ink)]">
-                        {currentTool.name}
-                      </p>
-                      <p className="truncate text-[11px] text-[var(--text-muted)]">
-                        {processingLabel(currentTool.processing)} · {currentTool.category}
-                      </p>
-                    </div>
-                  </div>
-                ) : null}
-
-                <p className="text-[13px] leading-relaxed text-[var(--text-muted)]">
-                  Describe what you want to do with a file, image, PDF, audio, or text — I&apos;ll
-                  recommend the exact tool and show you how to use it.
-                </p>
-
-                <ul className="flex min-w-0 flex-col gap-2">
-                  {quickPrompts.map((question) => (
-                    <li key={question} className="min-w-0">
+            <div className="flex flex-col gap-3.5">
+              {/* Friendly initial greeting bubble (always visible at top of thread) */}
+              <div className="flex items-start gap-2.5">
+                <BotAvatar />
+                <div className="max-w-[82%] rounded-2xl rounded-tl-md bg-[var(--surface-card-2)] px-4 py-2.5 text-[13.5px] leading-relaxed text-[var(--text-ink)]">
+                  <p>{greetingText}</p>
+                  {aiAvailable === false ? (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-3 text-[12px]">
                       <button
                         type="button"
-                        onClick={() => void send(turns, question)}
-                        className="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)]/60 px-3.5 py-2.5 text-left text-[13px] text-[var(--text-ink)] transition-colors hover:border-brand-500 hover:bg-[var(--surface-card-2)]"
+                        onClick={() => setView("home")}
+                        className="font-medium text-brand-500 underline underline-offset-2"
                       >
-                        <span className="min-w-0 flex-1 break-words leading-snug">{question}</span>
-                        <ArrowUpRight
-                          className="size-3.5 shrink-0 text-[var(--text-muted)]"
-                          aria-hidden="true"
-                        />
+                        Browse tools offline
                       </button>
-                    </li>
-                  ))}
-                </ul>
+                      {onRetryStatus ? (
+                        <button
+                          type="button"
+                          onClick={onRetryStatus}
+                          className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-ink)]"
+                        >
+                          <RotateCcw className="size-3" aria-hidden="true" />
+                          Retry AI
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
               </div>
-            ) : (
-              <ol className="flex min-w-0 flex-col gap-4 p-4">
-                {turns.map((turn) =>
-                  turn.role === "user" ? (
-                    <li key={turn.id} className="flex min-w-0 justify-end">
-                      <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-2xl bg-[var(--surface-card-2)] px-3.5 py-2.5 text-[13.5px] leading-relaxed text-[var(--text-ink)] [overflow-wrap:anywhere]">
-                        {turn.content}
-                      </p>
-                    </li>
-                  ) : (
-                    <li key={turn.id} className="flex min-w-0 flex-col gap-2.5">
+
+              {/* Conversation messages */}
+              {turns.map((turn) =>
+                turn.role === "user" ? (
+                  <div key={turn.id} className="flex justify-end">
+                    <p className="max-w-[82%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-brand-500 px-4 py-2.5 text-[13.5px] leading-relaxed text-white [overflow-wrap:anywhere]">
+                      {turn.content}
+                    </p>
+                  </div>
+                ) : (
+                  <div key={turn.id} className="flex items-start gap-2.5">
+                    <BotAvatar />
+                    <div className="flex min-w-0 max-w-[84%] flex-col gap-1.5">
                       <div
-                        className="min-w-0 max-w-full"
                         role="region"
                         aria-label="Assistant reply"
                         aria-busy={turn.streaming === true}
+                        className="rounded-2xl rounded-tl-md bg-[var(--surface-card-2)] px-4 py-2.5"
                       >
-                        <AssistantReplyContent
+                        <BubbleContent
                           content={turn.content}
                           streaming={turn.streaming === true}
                           onNavigate={onClose}
                         />
                       </div>
 
+                      {turn.stopped ? (
+                        <p className="px-1 text-[11.5px] text-[var(--text-muted)]">Stopped early.</p>
+                      ) : null}
+
+                      {turn.failed ? (
+                        <div className="flex flex-wrap items-center gap-2 px-1 text-[12px]">
+                          <span className="text-amber-600 dark:text-amber-400">{turn.failed}</span>
+                          <button
+                            type="button"
+                            onClick={onRetry}
+                            disabled={busy}
+                            className="inline-flex items-center gap-1 font-medium text-[var(--text-ink)] underline underline-offset-2 disabled:opacity-40"
+                          >
+                            <RotateCcw className="size-3" aria-hidden="true" />
+                            Retry
+                          </button>
+                        </div>
+                      ) : null}
+
+                      {/* Compact direct links below reply when tools are suggested */}
+                      {!turn.streaming &&
+                      ((turn.workspaceLinks && turn.workspaceLinks.length > 0) ||
+                        (turn.suggestedTools && turn.suggestedTools.length > 0)) ? (
+                        <div className="flex flex-col divide-y divide-[var(--surface-line)] rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3">
+                          {turn.workspaceLinks?.map((item) => (
+                            <Link
+                              key={item.href}
+                              href={item.href}
+                              onClick={onClose}
+                              className="group flex min-h-10 items-center justify-between gap-2 py-2 text-[12.5px] font-medium text-[var(--text-ink)] hover:text-brand-500"
+                            >
+                              <span className="flex min-w-0 items-center gap-2">
+                                <WorkspaceIcon
+                                  kind={item.kind}
+                                  className="size-3.5 shrink-0 text-brand-500"
+                                />
+                                <span className="truncate">{item.label}</span>
+                              </span>
+                              <ArrowUpRight
+                                className="size-3.5 shrink-0 text-[var(--text-muted)] group-hover:text-brand-500"
+                                aria-hidden="true"
+                              />
+                            </Link>
+                          ))}
+                          {turn.suggestedTools?.map((tool) => (
+                            <Link
+                              key={tool.id}
+                              href={tool.route}
+                              onClick={onClose}
+                              className="group flex min-h-10 items-center justify-between gap-2 py-2"
+                            >
+                              <span className="min-w-0 truncate text-[12.5px] font-medium text-[var(--text-ink)] group-hover:text-brand-500">
+                                {tool.name}
+                                <span className="ml-1.5 text-[11px] font-normal text-[var(--text-muted)]">
+                                  · {processingLabel(tool.processing)}
+                                </span>
+                              </span>
+                              <ArrowUpRight
+                                className="size-3.5 shrink-0 text-[var(--text-muted)] group-hover:text-brand-500"
+                                aria-hidden="true"
+                              />
+                            </Link>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {/* Subtle copy control */}
                       {!turn.streaming && turn.content.length > 0 ? (
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-3 px-1 text-[11.5px] text-[var(--text-muted)]">
                           <button
                             type="button"
                             onClick={() => void onCopyReply(turn)}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[11.5px] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+                            className="inline-flex items-center gap-1 transition-colors hover:text-[var(--text-ink)]"
                           >
                             {copiedId === turn.id ? (
                               <>
@@ -1068,589 +963,257 @@ export function AgentPanel({
                           </button>
                         </div>
                       ) : null}
+                    </div>
+                  </div>
+                ),
+              )}
 
-                      {turn.stopped ? (
-                        <p className="text-[11px] text-[var(--text-muted)]">
-                          Stopped early — partial reply shown.
-                        </p>
-                      ) : null}
-
-                      {turn.failed ? (
-                        <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
-                          <p className="break-words text-[12px] leading-relaxed text-amber-600 dark:text-amber-400">
-                            {turn.failed}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={onRegenerate}
-                              disabled={busy}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--text-ink)] px-2.5 text-[11.5px] font-medium text-[var(--surface-card)] hover:opacity-90 disabled:opacity-40"
-                            >
-                              <RotateCcw className="size-3" aria-hidden="true" />
-                              Try again
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setTab("tools")}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2.5 text-[11.5px] font-medium text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]"
-                            >
-                              <Compass className="size-3" aria-hidden="true" />
-                              Browse Quick Tools
-                            </button>
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {/* 1-tap Suggested Tool Cards (strictly flex-col + min-w-0 so mobile never overflows) */}
-                      {(turn.suggestedTools && turn.suggestedTools.length > 0) ||
-                      turn.suggestDrive ||
-                      turn.suggestGmail ? (
-                        <div className="flex min-w-0 w-full flex-col gap-1.5 pt-0.5">
-                          <p className="text-[10.5px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                            Suggested tools
-                          </p>
-                          <div className="flex min-w-0 w-full flex-col gap-1.5">
-                            {turn.suggestGmail ? (
-                              <Link
-                                href="/gmail"
-                                onClick={onClose}
-                                className="group flex min-h-12 w-full min-w-0 items-center justify-between gap-2.5 overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5 transition-colors hover:border-brand-500"
-                              >
-                                <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                                  <Mail
-                                    className="mt-0.5 size-4 shrink-0 text-brand-500"
-                                    aria-hidden="true"
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <p className="break-words text-[12.5px] font-semibold leading-snug text-[var(--text-ink)] group-hover:text-brand-500">
-                                      Gmail
-                                    </p>
-                                    <p className="line-clamp-2 text-[11px] leading-snug text-[var(--text-muted)]">
-                                      Read emails, download attachments for tools, and send files
-                                    </p>
-                                  </div>
-                                </div>
-                                <ArrowUpRight
-                                  className="size-3.5 shrink-0 text-[var(--text-muted)] group-hover:text-brand-500"
-                                  aria-hidden="true"
-                                />
-                              </Link>
-                            ) : null}
-
-                            {turn.suggestDrive ? (
-                              <Link
-                                href="/drive"
-                                onClick={onClose}
-                                className="group flex min-h-12 w-full min-w-0 items-center justify-between gap-2.5 overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5 transition-colors hover:border-brand-500"
-                              >
-                                <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                                  <HardDrive
-                                    className="mt-0.5 size-4 shrink-0 text-brand-500"
-                                    aria-hidden="true"
-                                  />
-                                  <div className="min-w-0 flex-1">
-                                    <p className="break-words text-[12.5px] font-semibold leading-snug text-[var(--text-ink)] group-hover:text-brand-500">
-                                      Google Drive
-                                    </p>
-                                    <p className="line-clamp-2 text-[11px] leading-snug text-[var(--text-muted)]">
-                                      Browse, search, upload, and download your Drive files
-                                    </p>
-                                  </div>
-                                </div>
-                                <ArrowUpRight
-                                  className="size-3.5 shrink-0 text-[var(--text-muted)] group-hover:text-brand-500"
-                                  aria-hidden="true"
-                                />
-                              </Link>
-                            ) : null}
-
-                            {turn.suggestedTools?.map((tool) => (
-                              <Link
-                                key={tool.id}
-                                href={tool.route}
-                                onClick={onClose}
-                                className="group flex min-h-12 w-full min-w-0 items-start justify-between gap-2.5 overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5 transition-colors hover:border-brand-500 sm:items-center"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <p className="break-words text-[12.5px] font-semibold leading-snug text-[var(--text-ink)] group-hover:text-brand-500">
-                                    {tool.name}
-                                  </p>
-                                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--text-muted)]">
-                                    {tool.description}
-                                  </p>
-                                </div>
-                                <div className="flex shrink-0 items-center gap-1.5 pt-0.5 sm:pt-0">
-                                  <span className="rounded-md border border-[var(--surface-line-strong)] bg-[var(--surface-card)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
-                                    {processingLabel(tool.processing)}
-                                  </span>
-                                  <ArrowUpRight
-                                    className="size-3.5 text-[var(--text-muted)] group-hover:text-brand-500"
-                                    aria-hidden="true"
-                                  />
-                                </div>
-                              </Link>
-                            ))}
-                          </div>
-                        </div>
-                      ) : null}
-                    </li>
-                  ),
-                )}
-                <div ref={endRef} />
-              </ol>
-            )}
+              <div ref={endRef} />
+            </div>
           </div>
 
-          {/* Upgraded Chat Bar Composer ---------------------------------- */}
-          <div
-            ref={composerRef}
-            className="relative shrink-0 border-t border-[var(--surface-line)] bg-[var(--surface-card)] px-3 pt-2 pb-2.5"
-          >
-            {/* Inline `/` Slash-Command Tool Picker */}
-            {slashOpen ? (
-              <div
-                role="listbox"
-                aria-label="Quick jump to tools"
-                className="absolute right-3 bottom-full left-3 z-20 mb-2 overflow-hidden rounded-2xl border border-[var(--surface-line-strong)] bg-[var(--surface-card)] shadow-xl"
+          {/* Crisp rounded bottom composer matching the messenger screenshot */}
+          <div ref={promptsRef} className="relative shrink-0 px-4 pt-1 pb-1.5">
+            {!pinned && turns.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setPinned(true);
+                  endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+                }}
+                aria-label="Jump to latest message"
+                className="absolute -top-9 left-1/2 z-10 inline-flex h-7 -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--surface-line-strong)] bg-[var(--surface-card)] px-2.5 text-[11.5px] font-medium text-[var(--text-ink)] shadow-sm hover:border-brand-500"
               >
-                <div className="flex items-center justify-between border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]/70 px-3 py-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                    {slashQuery ? `Tools matching "/${slashQuery}"` : "Quick jump to tool"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSlashMenuForced(false);
-                      if (trimmedStart === "/") setInput("");
-                    }}
-                    aria-label="Close tool picker"
-                    className="inline-flex size-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-card)] hover:text-[var(--text-ink)]"
-                  >
-                    <X className="size-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-
-                {slashMatches.length === 0 ? (
-                  <p className="px-3 py-3 text-[12.5px] text-[var(--text-muted)]">
-                    No matching tools — press Enter to ask AI Guide instead.
-                  </p>
-                ) : (
-                  <ul className="max-h-60 divide-y divide-[var(--surface-line)] overflow-y-auto">
-                    {slashMatches.map((item, idx) => {
-                      const active = idx === slashIndex;
-                      return (
-                        <li
-                          key={item.id}
-                          role="option"
-                          aria-selected={active}
-                          className={cn(
-                            "flex min-w-0 items-center gap-1.5 px-2 py-1.5 transition-colors",
-                            active ? "bg-[var(--surface-card-2)]" : "hover:bg-[var(--surface-card-2)]/60",
-                          )}
-                        >
-                          <button
-                            type="button"
-                            onMouseEnter={() => setSlashIndex(idx)}
-                            onClick={() => openSlashRoute(item.route)}
-                            className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 text-left"
-                          >
-                            {item.kind === "gmail" ? (
-                              <Mail
-                                className="size-4 shrink-0 text-brand-500"
-                                aria-hidden="true"
-                              />
-                            ) : item.kind === "drive" ? (
-                              <HardDrive
-                                className="size-4 shrink-0 text-brand-500"
-                                aria-hidden="true"
-                              />
-                            ) : item.kind === "calendar" ? (
-                              <Calendar
-                                className="size-4 shrink-0 text-brand-500"
-                                aria-hidden="true"
-                              />
-                            ) : item.kind === "plugins" ? (
-                              <Puzzle
-                                className="size-4 shrink-0 text-brand-500"
-                                aria-hidden="true"
-                              />
-                            ) : item.kind === "chat" ? (
-                              <Sparkles
-                                className="size-4 shrink-0 text-brand-500"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Wrench
-                                className="size-3.5 shrink-0 text-brand-500"
-                                aria-hidden="true"
-                              />
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-[12.5px] font-semibold text-[var(--text-ink)]">
-                                {item.name}
-                              </p>
-                              <p className="truncate text-[11px] text-[var(--text-muted)]">
-                                {item.description}
-                              </p>
-                            </div>
-                            <span className="shrink-0 text-[10px] font-medium text-[var(--text-muted)]">
-                              {item.badge}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => askAboutSlashItem(item.name)}
-                            aria-label={`Ask AI about ${item.name}`}
-                            title={`Ask AI about ${item.name}`}
-                            className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] px-2 text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:border-brand-500 hover:text-[var(--text-ink)]"
-                          >
-                            Ask
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
+                <ChevronDown className="size-3.5" aria-hidden="true" />
+                Latest
+              </button>
             ) : null}
 
-            {/* Compact 1-tap quick-prompt rail in the thumb zone */}
-            {!slashOpen && !busy && aiAvailable !== false && !overBudget ? (
-              <div className="mb-2 flex min-w-0 max-w-full items-center gap-1.5 overflow-x-auto pb-0.5">
-                {quickBarChips.map((chip) => (
+            {/* Quick prompt picker opened by the Smile icon */}
+            {promptsOpen && aiAvailable !== false ? (
+              <div className="absolute right-4 bottom-full left-4 z-20 mb-2 overflow-hidden rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-1.5 shadow-xl">
+                <p className="px-2.5 pt-1 pb-1.5 text-[11.5px] font-medium text-[var(--text-muted)]">
+                  Quick questions
+                </p>
+                {quickPrompts.map((prompt) => (
                   <button
-                    key={chip.label}
+                    key={prompt}
                     type="button"
-                    onClick={() => void send(turns, chip.prompt)}
-                    className="inline-flex h-8 shrink-0 items-center rounded-full border border-[var(--surface-line)] bg-[var(--surface-card-2)]/70 px-3 text-[11.5px] font-medium text-[var(--text-muted)] transition-colors hover:border-brand-500 hover:text-[var(--text-ink)] active:scale-[0.98]"
+                    onClick={() => void sendMessage(turns, prompt)}
+                    className="flex min-h-10 w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-[13px] text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)]"
                   >
-                    {chip.label}
+                    <span className="truncate">{prompt}</span>
+                    <ArrowUpRight className="size-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                   </button>
                 ))}
               </div>
             ) : null}
 
-            <div className="rounded-[22px] border border-[var(--surface-line-strong)] bg-[var(--surface-card-2)]/60 shadow-sm transition-colors focus-within:border-[var(--text-muted)] focus-within:bg-[var(--surface-card)]">
-              <label htmlFor="agent-input" className="sr-only">
-                Ask about any tool
+            <div className="rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3.5 pt-2.5 pb-2 shadow-[0_2px_14px_rgba(0,0,0,0.05)] transition-colors focus-within:border-[var(--surface-line-strong)]">
+              <label htmlFor="ask-ai-composer" className="sr-only">
+                Compose your message
               </label>
-              <Textarea
-                id="agent-input"
+              <textarea
+                id="ask-ai-composer"
                 ref={inputRef}
                 rows={1}
                 value={input}
                 disabled={overBudget || aiAvailable === false}
                 maxLength={MAX_INPUT_CHARS}
                 placeholder={
-                  currentTool
-                    ? `Ask about ${currentTool.name} or type / for tools…`
-                    : "Ask anything or type / to jump to a tool…"
+                  aiAvailable === false
+                    ? "Tap Home above to search tools…"
+                    : "Compose your message…"
                 }
-                onChange={(event) => {
-                  const next = event.target.value;
-                  setInput(next);
-                  if (!next.trimStart().startsWith("/") && slashMenuForced) {
-                    setSlashMenuForced(false);
-                  }
-                }}
+                onChange={(event) => setInput(event.target.value)}
                 onKeyDown={(event) => {
-                  if (slashOpen && slashMatches.length > 0) {
-                    if (event.key === "ArrowDown") {
-                      event.preventDefault();
-                      setSlashIndex((current) => (current + 1) % slashMatches.length);
-                      return;
-                    }
-                    if (event.key === "ArrowUp") {
-                      event.preventDefault();
-                      setSlashIndex(
-                        (current) => (current - 1 + slashMatches.length) % slashMatches.length,
-                      );
-                      return;
-                    }
-                    if (event.key === "Tab") {
-                      event.preventDefault();
-                      const chosen = slashMatches[slashIndex];
-                      if (chosen) askAboutSlashItem(chosen.name);
-                      return;
-                    }
-                    if (event.key === "Escape") {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setSlashMenuForced(false);
-                      if (trimmedStart === "/") setInput("");
-                      return;
-                    }
-                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                      const chosen = slashMatches[slashIndex];
-                      if (chosen) {
-                        event.preventDefault();
-                        openSlashRoute(chosen.route);
-                        return;
-                      }
-                    }
-                  }
-
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
-                    onSend();
+                    onSubmit();
                   }
                 }}
-                className="max-h-[168px] min-h-[44px] w-full resize-none rounded-none border-0 border-transparent bg-transparent px-3.5 pt-3 text-base leading-6 shadow-none hover:border-transparent focus:border-transparent focus:outline-none focus:ring-0 focus:ring-transparent focus:ring-offset-0 focus:shadow-none sm:text-[13.5px]"
+                className="max-h-[128px] min-h-[28px] w-full resize-none bg-transparent text-base leading-6 text-[var(--text-ink)] placeholder:text-[var(--text-muted)] focus:outline-none sm:text-[14px]"
               />
-              <div className="flex items-center gap-1 px-2 pb-2">
-                <button
-                  type="button"
-                  onClick={toggleSlashPicker}
-                  disabled={busy || overBudget || aiAvailable === false}
-                  aria-expanded={slashOpen}
-                  aria-label={slashOpen ? "Close quick menu" : "Open quick tools and shortcuts menu"}
-                  title="Tools, integrations & shortcuts (/)"
-                  className={cn(
-                    "grid size-10 shrink-0 place-items-center rounded-full border transition-colors duration-150 disabled:opacity-40 sm:size-8",
-                    slashOpen
-                      ? "border-[var(--text-ink)] bg-[var(--text-ink)] text-[var(--surface-card)]"
-                      : "border-[var(--surface-line-strong)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:border-[var(--text-muted)] hover:bg-[var(--surface-card-2)]",
-                  )}
-                >
-                  <Plus
+
+              <div className="mt-1.5 flex items-center justify-between">
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    disabled={aiAvailable === false || busy}
+                    onClick={() => setPromptsOpen((prev) => !prev)}
+                    aria-label="Quick prompts"
+                    title="Quick prompts"
                     className={cn(
-                      "size-4 transition-transform duration-150",
-                      slashOpen && "rotate-45",
+                      "grid size-8 place-items-center rounded-full transition-colors disabled:opacity-40",
+                      promptsOpen
+                        ? "bg-[var(--surface-card-2)] text-brand-500"
+                        : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
                     )}
-                    strokeWidth={2.25}
-                    aria-hidden="true"
-                  />
-                </button>
+                  >
+                    <Smile className="size-[18px]" aria-hidden="true" />
+                  </button>
 
-                {hasUserTurn ? (
-                  <>
+                  <Link
+                    href="/tools/ai/chat"
+                    onClick={onClose}
+                    aria-label="Attach files in Full AI Chat"
+                    title="Attach images, PDFs & Drive in Full AI Chat"
+                    className="grid size-8 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+                  >
+                    <Paperclip className="size-[17px]" aria-hidden="true" />
+                  </Link>
+
+                  <button
+                    type="button"
+                    onClick={() => setView("home")}
+                    aria-label="Find a tool"
+                    title="Find a tool"
+                    className="grid size-8 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+                  >
+                    <Wrench className="size-[16px]" aria-hidden="true" />
+                  </button>
+
+                  {turns.length > 0 ? (
                     <button
                       type="button"
-                      onClick={onRegenerate}
-                      disabled={busy}
-                      aria-label="Regenerate the last reply"
-                      title="Regenerate"
-                      className="grid size-10 shrink-0 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:opacity-40 sm:size-8"
-                    >
-                      <RotateCcw className="size-3.5" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onClear}
-                      disabled={busy}
-                      aria-label="Start a new chat"
+                      onClick={onResetChat}
+                      aria-label="Start new conversation"
                       title="New chat"
-                      className="grid size-10 shrink-0 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:opacity-40 sm:size-8"
+                      className="grid size-8 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
                     >
-                      <MessageSquarePlus className="size-3.5" aria-hidden="true" />
+                      <RotateCcw className="size-[15px]" aria-hidden="true" />
                     </button>
-                  </>
-                ) : null}
-
-                <span
-                  className={cn(
-                    "ml-auto pr-1 text-[11px] tabular-nums",
-                    overBudget || input.length > MAX_INPUT_CHARS * 0.9
-                      ? "text-amber-500"
-                      : "text-[var(--text-muted)]",
-                  )}
-                >
-                  {overBudget ? (
-                    `Thread full (${formatNumber(transcript.length)}/${AI_MAX_STREAM_MESSAGES})`
-                  ) : input.length > 0 ? (
-                    `${formatNumber(input.length)}/${formatNumber(MAX_INPUT_CHARS)}`
-                  ) : (
-                    <span className="hidden sm:inline">↵ Send</span>
-                  )}
-                </span>
+                  ) : null}
+                </div>
 
                 {busy ? (
                   <button
                     type="button"
                     onClick={() => abortRef.current?.abort()}
-                    aria-label="Stop generating"
+                    aria-label="Stop reply"
                     title="Stop"
-                    className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--text-ink)] text-[var(--surface-card)] transition-transform hover:opacity-90 active:scale-95 sm:size-8"
+                    className="grid size-8 place-items-center rounded-full bg-[var(--text-ink)] text-[var(--surface-card)] transition-opacity hover:opacity-90"
                   >
                     <Square className="size-3" fill="currentColor" aria-hidden="true" />
                   </button>
                 ) : (
                   <button
                     type="button"
-                    onClick={onSend}
+                    onClick={onSubmit}
                     disabled={!canSend}
                     aria-label="Send message"
-                    title="Send (Enter)"
+                    title="Send"
                     className={cn(
-                      "grid size-10 shrink-0 place-items-center rounded-full transition-all active:scale-95 sm:size-8",
+                      "grid size-8 place-items-center rounded-full transition-colors",
                       canSend
-                        ? "bg-[var(--text-ink)] text-[var(--surface-card)] hover:opacity-90"
-                        : "cursor-not-allowed bg-[var(--surface-line)] text-[var(--text-muted)]",
+                        ? "text-brand-500 hover:bg-brand-500/10"
+                        : "cursor-not-allowed text-[var(--text-muted)]/45",
                     )}
                   >
-                    <ArrowUp className="size-4" strokeWidth={2.5} aria-hidden="true" />
+                    <SendHorizontal className="size-[18px]" aria-hidden="true" />
                   </button>
                 )}
               </div>
             </div>
-            <p className="mt-1.5 text-center text-[10.5px] leading-snug text-[var(--text-muted)]">
-              Session-only · Type / for instant tools · AI answers can be wrong.
-            </p>
+
+            {overBudget ? (
+              <p className="mt-1 text-center text-[11px] text-amber-500">
+                Conversation limit reached —{" "}
+                <button type="button" onClick={onResetChat} className="underline">
+                  start a new chat
+                </button>
+                .
+              </p>
+            ) : null}
           </div>
         </>
       ) : (
-        /* Tab 2: Quick Tools (100% Instant Offline Finder) -------------- */
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex shrink-0 min-w-0 flex-col gap-2.5 border-b border-[var(--surface-line)] p-3">
-            <div className="relative min-w-0">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--text-muted)]"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={toolQuery}
-                onChange={(event) => setToolQuery(event.target.value)}
-                placeholder="Find any of 107 tools…"
-                aria-label="Search tools"
-                className="h-11 w-full rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] pl-9 pr-3 text-base text-[var(--text-ink)] placeholder:text-[var(--text-muted)] focus:border-[var(--text-muted)] focus:outline-none sm:h-10 sm:text-sm"
-              />
-            </div>
-
-            {/* Horizontally scrollable touch chips */}
-            <div className="flex min-w-0 max-w-full gap-1.5 overflow-x-auto pb-0.5">
+        /* Home view: clean instant offline tool finder & workspace shortcuts */
+        <div className="flex min-h-0 flex-1 flex-col px-4 pt-1 pb-2">
+          <div className="relative shrink-0">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--text-muted)]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={toolQuery}
+              onChange={(event) => setToolQuery(event.target.value)}
+              placeholder={`Search ${TOOL_COUNT} tools…`}
+              aria-label="Search tools"
+              className="h-10 w-full rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)]/70 pl-9 pr-8 text-base text-[var(--text-ink)] placeholder:text-[var(--text-muted)] focus:border-brand-500 focus:bg-[var(--surface-card)] focus:outline-none sm:text-[13.5px]"
+            />
+            {toolQuery.length > 0 ? (
               <button
                 type="button"
-                onClick={() => setToolCategory("all")}
-                className={cn(
-                  "h-9 shrink-0 rounded-lg px-3 text-xs font-medium transition-colors sm:h-8 sm:px-2.5",
-                  toolCategory === "all"
-                    ? "bg-brand-500 text-white"
-                    : "border border-[var(--surface-line)] bg-[var(--surface-card-2)] text-[var(--text-muted)] hover:text-[var(--text-ink)]",
-                )}
+                onClick={() => setToolQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-[var(--text-muted)] hover:text-[var(--text-ink)]"
               >
-                All
+                <X className="size-3.5" aria-hidden="true" />
               </button>
-              {CATEGORIES.map((category) => (
-                <button
-                  key={category.slug}
-                  type="button"
-                  onClick={() => setToolCategory(category.slug)}
-                  className={cn(
-                    "h-9 shrink-0 rounded-lg px-3 text-xs font-medium transition-colors sm:h-8 sm:px-2.5",
-                    toolCategory === category.slug
-                      ? "bg-brand-500 text-white"
-                      : "border border-[var(--surface-line)] bg-[var(--surface-card-2)] text-[var(--text-muted)] hover:text-[var(--text-ink)]",
-                  )}
-                >
-                  {category.navLabel}
-                </button>
-              ))}
-            </div>
+            ) : null}
           </div>
 
-          <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-3">
-            {/* Workspace shortcuts (Google Drive & Gmail) */}
-            {!toolQuery && toolCategory === "all" ? (
-              <div className="mb-3 flex flex-col gap-1.5">
-                <Link
-                  href="/gmail"
-                  onClick={onClose}
-                  className="flex min-h-12 w-full min-w-0 items-center justify-between gap-2.5 overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5 transition-colors hover:border-brand-500"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <Mail className="size-4 shrink-0 text-brand-500" aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-semibold text-[var(--text-ink)]">
-                        Gmail
-                      </p>
-                      <p className="line-clamp-1 text-[11px] text-[var(--text-muted)]">
-                        Read emails, grab attachments, and send finished files
-                      </p>
-                    </div>
-                  </div>
-                  <ArrowUpRight
-                    className="size-4 shrink-0 text-[var(--text-muted)]"
-                    aria-hidden="true"
-                  />
-                </Link>
-                <Link
-                  href="/drive"
-                  onClick={onClose}
-                  className="flex min-h-12 w-full min-w-0 items-center justify-between gap-2.5 overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5 transition-colors hover:border-brand-500"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <HardDrive className="size-4 shrink-0 text-brand-500" aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-semibold text-[var(--text-ink)]">
-                        Google Drive
-                      </p>
-                      <p className="line-clamp-1 text-[11px] text-[var(--text-muted)]">
-                        Browse, upload, and download your Drive files
-                      </p>
-                    </div>
-                  </div>
-                  <ArrowUpRight
-                    className="size-4 shrink-0 text-[var(--text-muted)]"
-                    aria-hidden="true"
-                  />
-                </Link>
+          <div className="mt-3 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
+            {!toolQuery.trim() ? (
+              <div className="mb-4 grid grid-cols-2 gap-1.5">
+                {WORKSPACE_SHORTCUTS.map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={onClose}
+                    className="flex min-h-10 items-center gap-2 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)]/50 px-3 text-[12.5px] font-medium text-[var(--text-ink)] transition-colors hover:border-brand-500"
+                  >
+                    <WorkspaceIcon kind={item.kind} className="size-4 shrink-0 text-brand-500" />
+                    <span className="truncate">{item.label}</span>
+                  </Link>
+                ))}
               </div>
             ) : null}
 
-            <p className="mb-2 px-0.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            <p className="mb-1 px-0.5 text-[11.5px] font-medium text-[var(--text-muted)]">
               {toolQuery.trim()
-                ? `Matches (${filteredTools.length})`
-                : toolCategory !== "all"
-                  ? `${CATEGORIES.find((c) => c.slug === toolCategory)?.name ?? "Tools"}`
-                  : currentTool
-                    ? `Related to ${currentTool.name}`
-                    : "Popular tools"}
+                ? `Matches (${toolResults.length})`
+                : currentTool
+                  ? `Related to ${currentTool.name}`
+                  : "Popular tools"}
             </p>
 
-            {filteredTools.length === 0 ? (
-              <div className="rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)]/50 p-4 text-center">
-                <p className="text-[13px] text-[var(--text-muted)]">
-                  No tools matched &ldquo;{toolQuery}&rdquo;.
-                </p>
+            {toolResults.length === 0 ? (
+              <p className="px-0.5 py-3 text-[13px] text-[var(--text-muted)]">
+                No matching tools found.{" "}
                 {aiAvailable !== false ? (
                   <button
                     type="button"
-                    onClick={() => void send(turns, `Which tool should I use for: ${toolQuery}`)}
-                    className="mt-2.5 inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--text-ink)] px-3 text-xs font-medium text-[var(--surface-card)]"
+                    onClick={() => void sendMessage(turns, `Which tool should I use for: ${toolQuery}`)}
+                    className="font-medium text-brand-500 underline underline-offset-2"
                   >
-                    <Sparkles className="size-3.5 text-brand-500" aria-hidden="true" />
-                    Ask AI Guide instead
+                    Ask in Messages
                   </button>
                 ) : null}
-              </div>
+              </p>
             ) : (
-              <ul className="flex min-w-0 flex-col gap-1.5">
-                {filteredTools.map((tool) => (
-                  <li key={tool.id} className="min-w-0">
+              <ul className="divide-y divide-[var(--surface-line)]">
+                {toolResults.map((tool) => (
+                  <li key={tool.id}>
                     <Link
                       href={tool.route}
                       onClick={onClose}
-                      className="group flex min-h-12 w-full min-w-0 items-start justify-between gap-2.5 overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-2.5 transition-colors hover:border-brand-500 hover:bg-[var(--surface-card-2)] sm:items-center"
+                      className="group flex min-h-11 items-center justify-between gap-2.5 py-2.5 transition-colors hover:text-brand-500"
                     >
-                      <div className="min-w-0 flex-1">
-                        <p className="break-words text-[13px] font-semibold leading-snug text-[var(--text-ink)] group-hover:text-brand-500">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-medium text-[var(--text-ink)] group-hover:text-brand-500">
                           {tool.name}
-                        </p>
-                        <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-[var(--text-muted)]">
-                          {tool.description}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5 pt-0.5 sm:pt-0">
-                        <span className="rounded-md border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
-                          {processingLabel(tool.processing)}
                         </span>
-                        <ArrowUpRight
-                          className="size-3.5 text-[var(--text-muted)] group-hover:text-brand-500"
-                          aria-hidden="true"
-                        />
-                      </div>
+                        <span className="block truncate text-[11.5px] text-[var(--text-muted)]">
+                          {CATEGORY_MAP[tool.category].name} · {processingLabel(tool.processing)}
+                        </span>
+                      </span>
+                      <ArrowUpRight
+                        className="size-3.5 shrink-0 text-[var(--text-muted)] group-hover:text-brand-500"
+                        aria-hidden="true"
+                      />
                     </Link>
                   </li>
                 ))}
@@ -1659,6 +1222,31 @@ export function AgentPanel({
           </div>
         </div>
       )}
-    </>
+
+      {/* Subtle centered footer line */}
+      <footer className="flex shrink-0 items-center justify-center gap-2 px-4 pt-1 pb-2.5 text-[11.5px] text-[var(--text-muted)]">
+        <Link
+          href="/tools/ai/chat"
+          onClick={onClose}
+          className="inline-flex items-center gap-1 transition-colors hover:text-[var(--text-ink)]"
+        >
+          <span>Powered by</span>
+          <BotMessageSquare className="size-3.5 opacity-85" aria-hidden="true" />
+          <span className="font-semibold text-[var(--text-ink)]/85">Balu Tools</span>
+        </Link>
+        {user && billing?.authenticated ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <Link
+              href="/dashboard?tab=billing"
+              onClick={onClose}
+              className="font-mono tabular-nums transition-colors hover:text-brand-500"
+            >
+              {billing.creditBalance.toLocaleString()} credits
+            </Link>
+          </>
+        ) : null}
+      </footer>
+    </div>
   );
 }

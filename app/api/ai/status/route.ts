@@ -27,7 +27,7 @@ import {
   shouldPreferCustomProvider,
 } from "@/lib/ai/provider";
 import {
-  GEMINI_ASSISTANT_MODEL,
+  GEMINI_FAST_CHAT_MODEL,
   GEMINI_IMAGE_MODEL,
   isGeminiConfigured,
 } from "@/lib/ai/gemini-stream";
@@ -95,7 +95,7 @@ export async function GET(request: Request): Promise<Response> {
         {
           configured: true,
           provider: "Gemini",
-          model: GEMINI_ASSISTANT_MODEL,
+          model: GEMINI_FAST_CHAT_MODEL,
           imageModel: preferPollinations
             ? pollinationsModel
             : (customConfig?.imageModel ?? GEMINI_IMAGE_MODEL),

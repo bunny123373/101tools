@@ -20,6 +20,7 @@ const COLUMNS = [
   {
     title: "Resources",
     links: [
+      { label: "Overview", href: "/landing" },
       { label: "About", href: "/about" },
       { label: "Pricing", href: "/pricing" },
       { label: "Sign in", href: "/login" },

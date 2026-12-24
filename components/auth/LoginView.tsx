@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Cloud,
   CreditCard,
+  Gift,
   HardDrive,
   LayoutDashboard,
   Loader2,
@@ -25,6 +26,11 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { GoogleProfileAvatar } from "@/components/layout/GoogleProfileAvatar";
 import { cn } from "@/lib/utils/cn";
 import { SITE } from "@/lib/site";
+import {
+  REFERRAL_BONUS_CREDITS,
+  readPendingReferralCode,
+  savePendingReferralCode,
+} from "@/lib/billing/referrals";
 
 function getSafeNextPath(raw: string | null): string | null {
   if (!raw) return null;
@@ -87,6 +93,20 @@ export function LoginView() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = getSafeNextPath(searchParams.get("next"));
+  const refParam = searchParams.get("ref");
+  const [pendingRefCode, setPendingRefCode] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (refParam) {
+      const saved = savePendingReferralCode(refParam);
+      if (saved) {
+        setPendingRefCode(saved);
+        return;
+      }
+    }
+    const existing = readPendingReferralCode();
+    if (existing) setPendingRefCode(existing);
+  }, [refParam]);
 
   const {
     user,
@@ -114,14 +134,18 @@ export function LoginView() {
               ? { forceAccountPicker: true }
               : undefined,
         );
-        if (result && nextPath && mode !== "switch") {
-          router.replace(nextPath);
+        if (result && mode !== "switch") {
+          if (nextPath) {
+            router.replace(nextPath);
+          } else if (pendingRefCode) {
+            router.replace("/dashboard?tab=referrals");
+          }
         }
       } finally {
         setPendingAction(null);
       }
     },
-    [nextPath, router, signIn],
+    [nextPath, pendingRefCode, router, signIn],
   );
 
   const isBusy = signingIn || pendingAction !== null;
@@ -201,6 +225,14 @@ export function LoginView() {
                   Continue to {nextPath}
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
+              ) : pendingRefCode ? (
+                <Link
+                  href="/dashboard?tab=referrals"
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 text-sm font-medium text-white transition-colors hover:bg-brand-600"
+                >
+                  <Gift className="size-4" aria-hidden="true" />
+                  Claim +{REFERRAL_BONUS_CREDITS} credits ({pendingRefCode})
+                </Link>
               ) : null}
 
               {needsWorkspaceReconnect ? (
@@ -233,6 +265,7 @@ export function LoginView() {
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+                    { label: "Refer (+50)", href: "/dashboard?tab=referrals", icon: Gift },
                     { label: "Settings", href: "/settings", icon: Settings },
                     { label: "Browse tools", href: "/tools", icon: Wrench },
                     { label: "Pricing & credits", href: "/pricing", icon: CreditCard },
@@ -292,6 +325,17 @@ export function LoginView() {
                   Continue with your Google account to sync favourites, AI credits, and settings
                   across devices.
                 </p>
+                {pendingRefCode ? (
+                  <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-brand-500/25 bg-brand-500/10 px-3 py-2.5 text-xs text-[var(--text-ink)]">
+                    <Gift className="mt-0.5 size-4 shrink-0 text-brand-500" aria-hidden="true" />
+                    <p className="leading-relaxed">
+                      Invited by a friend! Sign in to redeem code{" "}
+                      <span className="font-mono font-semibold">{pendingRefCode}</span> and earn{" "}
+                      <span className="font-semibold">+{REFERRAL_BONUS_CREDITS} AI credits</span>{" "}
+                      each.
+                    </p>
+                  </div>
+                ) : null}
                 {nextPath ? (
                   <p className="mt-2 text-xs text-[var(--text-muted)]">
                     After signing in, you&apos;ll return to{" "}

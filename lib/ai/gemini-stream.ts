@@ -6,20 +6,33 @@ import type { AiErrorCode, AiUsage } from "./schemas";
 import type { StreamChatMessage } from "./stream";
 
 export const GEMINI_ASSISTANT_MODEL = "gemini-4-hydrogen";
+export const GEMINI_FAST_CHAT_MODEL = "gemini-3.5-flash-lite";
 export const GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
 export const GEMINI_IMAGE_MODEL = "gemini-3.1-flash-lite-image";
 export const GEMINI_PRO_IMAGE_MODEL = "gemini-nano-banana-3";
 export const GEMINI_TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
 export const GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts";
 
+/** First-token deadline per model attempt so hung upstream calls fail over quickly. */
+const CHAT_FIRST_TOKEN_TIMEOUT_MS = 4_500;
+const CHAT_SEARCH_FIRST_TOKEN_TIMEOUT_MS = 8_500;
+
 export function isGeminiConfigured(): boolean {
   const key = process.env.GEMINI_API_KEY;
   return typeof key === "string" && key.trim().length > 0;
 }
 
+let cachedGeminiClient: GoogleGenAI | null = null;
+let cachedGeminiClientKey = "";
+
 function getGeminiClient(): GoogleGenAI {
-  return new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
+  const key = process.env.GEMINI_API_KEY ?? "";
+  if (cachedGeminiClient && cachedGeminiClientKey === key) {
+    return cachedGeminiClient;
+  }
+  cachedGeminiClientKey = key;
+  cachedGeminiClient = new GoogleGenAI({
+    apiKey: key,
     httpOptions: {
       // Fail fast so our explicit model/grounding fallback chain runs immediately
       // instead of stalling ~30s inside the SDK's hidden 429 retry backoff.
@@ -29,24 +42,43 @@ function getGeminiClient(): GoogleGenAI {
       },
     },
   });
+  return cachedGeminiClient;
 }
 
+let cachedGeminiV1BetaClient: GoogleGenAI | null = null;
+let cachedGeminiV1BetaClientKey = "";
+
 function getGeminiV1BetaClient(): GoogleGenAI {
-  return new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
+  const key = process.env.GEMINI_API_KEY ?? "";
+  if (cachedGeminiV1BetaClient && cachedGeminiV1BetaClientKey === key) {
+    return cachedGeminiV1BetaClient;
+  }
+  cachedGeminiV1BetaClientKey = key;
+  cachedGeminiV1BetaClient = new GoogleGenAI({
+    apiKey: key,
     apiVersion: "v1beta",
     httpOptions: {
+      // Fail fast on 429/503 instead of stalling ~30s inside SDK retry loops.
+      retryOptions: { attempts: 1 },
       headers: {
         "User-Agent": "aistudio-build",
       },
     },
   });
+  return cachedGeminiV1BetaClient;
 }
 
-function getGeminiImageClient(apiVersion?: "v1beta"): GoogleGenAI {
-  return new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-    ...(apiVersion ? { apiVersion } : {}),
+let cachedGeminiImageClient: GoogleGenAI | null = null;
+let cachedGeminiImageClientKey = "";
+
+function getGeminiImageClient(): GoogleGenAI {
+  const key = process.env.GEMINI_API_KEY ?? "";
+  if (cachedGeminiImageClient && cachedGeminiImageClientKey === key) {
+    return cachedGeminiImageClient;
+  }
+  cachedGeminiImageClientKey = key;
+  cachedGeminiImageClient = new GoogleGenAI({
+    apiKey: key,
     httpOptions: {
       timeout: 120_000,
       // Fail fast on permanent quota/billing/free-tier blocks instead of spending
@@ -57,6 +89,7 @@ function getGeminiImageClient(apiVersion?: "v1beta"): GoogleGenAI {
       },
     },
   });
+  return cachedGeminiImageClient;
 }
 
 function extractStatus(error: unknown): number | null {
@@ -146,20 +179,6 @@ function classifyGeminiError(error: unknown): {
   };
 }
 
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        reject(new DOMException("Aborted", "AbortError"));
-      },
-      { once: true },
-    );
-  });
-}
-
 /**
  * When an API key's Google Search grounding quota is exhausted (429), avoid
  * wasting a failed round-trip on every subsequent turn for a short window so
@@ -169,10 +188,10 @@ let searchGroundingCooldownUntil = 0;
 const SEARCH_GROUNDING_COOLDOWN_MS = 5 * 60 * 1000;
 
 /**
- * Streams a multi-turn chat reply from Gemini (`gemini-4-hydrogen`, with
- * automatic fallback to `gemini-3.5-flash-lite` on temporary 503/429 demand
- * spikes and graceful fallback without `googleSearch` when grounding quota is
- * exhausted) as SSE frames matching the `/api/ai/chat/stream` wire format.
+ * Streams a multi-turn chat reply from Gemini leading with the fast low-latency
+ * model (`gemini-3.5-flash-lite`, minimal thinking) for ~500ms first-token
+ * replies, with instant zero-delay failover to `gemini-4-hydrogen` on errors
+ * or first-token stalls. Emits SSE frames matching `/api/ai/chat/stream`.
  */
 export function streamGeminiChat(
   systemInstruction: string,
@@ -253,27 +272,27 @@ export function streamGeminiChat(
 
         const modelAttempts: {
           model: string;
-          useLowThinking: boolean;
+          thinkingLevel: ThinkingLevel | null;
           includeSearch: boolean;
         }[] = [];
 
         if (allowSearchFirst) {
           modelAttempts.push({
-            model: GEMINI_ASSISTANT_MODEL,
-            useLowThinking: true,
+            model: GEMINI_FAST_CHAT_MODEL,
+            thinkingLevel: ThinkingLevel.MINIMAL,
             includeSearch: true,
           });
         }
-        // Always include non-search attempts so chat keeps working cleanly even
-        // when Google Search grounding quota is exhausted (429) on the API key.
+        // Lead with the lowest-latency model so replies arrive instantly without
+        // waiting on high-demand 503 retries or slow reasoning overhead.
         modelAttempts.push({
-          model: GEMINI_ASSISTANT_MODEL,
-          useLowThinking: true,
+          model: GEMINI_FAST_CHAT_MODEL,
+          thinkingLevel: ThinkingLevel.MINIMAL,
           includeSearch: false,
         });
         modelAttempts.push({
-          model: GEMINI_FALLBACK_MODEL,
-          useLowThinking: false,
+          model: GEMINI_ASSISTANT_MODEL,
+          thinkingLevel: ThinkingLevel.LOW,
           includeSearch: false,
         });
 
@@ -286,6 +305,21 @@ export function streamGeminiChat(
           if (closed || options.signal?.aborted) break;
           const target = modelAttempts[attempt]!;
           const attemptTools = buildTools(target.includeSearch);
+          const attemptAbort = new AbortController();
+          const onExternalAbortForAttempt = () => attemptAbort.abort();
+          options.signal?.addEventListener("abort", onExternalAbortForAttempt, { once: true });
+
+          const firstTokenMs = target.includeSearch
+            ? CHAT_SEARCH_FIRST_TOKEN_TIMEOUT_MS
+            : CHAT_FIRST_TOKEN_TIMEOUT_MS;
+          let timedOutBeforeFirstToken = false;
+          const firstTokenTimer = setTimeout(() => {
+            if (!emitted) {
+              timedOutBeforeFirstToken = true;
+              attemptAbort.abort();
+            }
+          }, firstTokenMs);
+
           try {
             const responseStream = await ai.models.generateContentStream({
               model: target.model,
@@ -293,10 +327,10 @@ export function streamGeminiChat(
               config: {
                 systemInstruction,
                 ...(attemptTools.length > 0 ? { tools: attemptTools } : {}),
-                ...(target.useLowThinking
-                  ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                ...(target.thinkingLevel !== null
+                  ? { thinkingConfig: { thinkingLevel: target.thinkingLevel } }
                   : {}),
-                ...(options.signal ? { abortSignal: options.signal } : {}),
+                abortSignal: attemptAbort.signal,
               },
             });
 
@@ -305,6 +339,9 @@ export function streamGeminiChat(
               if (closed || options.signal?.aborted) break;
               const text = chunk.text;
               if (typeof text === "string" && text.length > 0) {
+                if (!emitted) {
+                  clearTimeout(firstTokenTimer);
+                }
                 emitted = true;
                 totalChars += text.length;
                 enqueue({ type: "delta", text });
@@ -349,18 +386,18 @@ export function streamGeminiChat(
             if (isSearchQuotaFallback) {
               searchRateLimited = true;
             }
-            if (
-              emitted ||
-              (!classified.retryable && !isSearchQuotaFallback) ||
-              attempt >= modelAttempts.length - 1 ||
-              options.signal?.aborted
-            ) {
+            const canFailOver =
+              !emitted &&
+              !options.signal?.aborted &&
+              attempt < modelAttempts.length - 1 &&
+              (timedOutBeforeFirstToken || classified.retryable || isSearchQuotaFallback);
+            if (!canFailOver) {
               throw error;
             }
-            const delayMs = isSearchQuotaFallback ? 0 : attempt === 0 ? 400 : 1000;
-            if (delayMs > 0) {
-              await sleep(delayMs, options.signal);
-            }
+            // Immediate zero-delay switch to the next healthy model in the chain.
+          } finally {
+            clearTimeout(firstTokenTimer);
+            options.signal?.removeEventListener("abort", onExternalAbortForAttempt);
           }
         }
 
@@ -395,9 +432,9 @@ export function streamGeminiChat(
 }
 
 /**
- * One-shot multimodal image analysis using Gemini (`gemini-4-hydrogen`, with
- * automatic fallback to `gemini-3.1-flash-lite`). Used by `/api/ai/vision`
- * when `GEMINI_API_KEY` is configured.
+ * One-shot multimodal image analysis using Gemini (`gemini-3.5-flash-lite`
+ * minimal thinking for fast replies, with zero-delay fallback to
+ * `gemini-4-hydrogen`). Used by `/api/ai/vision`.
  */
 export async function runGeminiVision(params: {
   systemInstruction: string;
@@ -407,9 +444,9 @@ export async function runGeminiVision(params: {
   maxOutputTokens?: number;
 }): Promise<{ text: string; model: string }> {
   const ai = getGeminiClient();
-  const modelAttempts: { model: string; useLowThinking: boolean }[] = [
-    { model: GEMINI_ASSISTANT_MODEL, useLowThinking: true },
-    { model: GEMINI_FALLBACK_MODEL, useLowThinking: false },
+  const modelAttempts: { model: string; thinkingLevel: ThinkingLevel; timeoutMs: number }[] = [
+    { model: GEMINI_FAST_CHAT_MODEL, thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 12_000 },
+    { model: GEMINI_ASSISTANT_MODEL, thinkingLevel: ThinkingLevel.LOW, timeoutMs: 20_000 },
   ];
 
   let lastError: unknown = null;
@@ -436,9 +473,8 @@ export async function runGeminiVision(params: {
         config: {
           systemInstruction: params.systemInstruction,
           ...(params.maxOutputTokens ? { maxOutputTokens: params.maxOutputTokens } : {}),
-          ...(target.useLowThinking
-            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-            : {}),
+          thinkingConfig: { thinkingLevel: target.thinkingLevel },
+          abortSignal: AbortSignal.timeout(target.timeoutMs),
         },
       });
 
@@ -453,18 +489,22 @@ export async function runGeminiVision(params: {
         if (attempt >= modelAttempts.length - 1) throw error;
         continue;
       }
+      const isTimeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
       const classified = classifyGeminiError(error);
-      if (!classified.retryable || attempt >= modelAttempts.length - 1) {
+      if ((!classified.retryable && !isTimeout) || attempt >= modelAttempts.length - 1) {
         const status = extractStatus(error);
         const raw = error instanceof Error ? error.message : String(error ?? "");
         console.error(
           "[gemini-vision]",
-          status ?? "unknown",
+          status ?? (isTimeout ? "timeout" : "unknown"),
           redactCredentials(raw).slice(0, 240),
         );
-        throw new AiError(classified.code, { detail: classified.message, cause: error });
+        throw new AiError(
+          isTimeout ? "timeout" : classified.code,
+          { detail: isTimeout ? "The AI vision request timed out." : classified.message, cause: error },
+        );
       }
-      await sleep(attempt === 0 ? 150 : 500);
+      // Fail over immediately to the backup model with zero artificial sleep.
     }
   }
 
@@ -474,10 +514,9 @@ export async function runGeminiVision(params: {
 }
 
 /**
- * Multi-turn PDF Q&A using Gemini (`gemini-4-hydrogen`, with automatic fallback
- * to `gemini-3.1-flash-lite`). Supports both extracted text prompts and native
- * multimodal PDF uploads (`inlineData: application/pdf`) for scanned pages,
- * tables, and diagrams.
+ * Multi-turn PDF Q&A using Gemini (`gemini-3.5-flash-lite` minimal thinking
+ * for fast replies, with zero-delay fallback to `gemini-4-hydrogen`). Supports
+ * both extracted text prompts and native multimodal PDF uploads.
  */
 export async function runGeminiPdfChat(params: {
   systemInstruction: string;
@@ -486,9 +525,9 @@ export async function runGeminiPdfChat(params: {
   pdfBase64?: string;
 }): Promise<{ text: string; model: string; usage?: AiUsage }> {
   const ai = getGeminiClient();
-  const modelAttempts: { model: string; useLowThinking: boolean }[] = [
-    { model: GEMINI_ASSISTANT_MODEL, useLowThinking: true },
-    { model: GEMINI_FALLBACK_MODEL, useLowThinking: false },
+  const modelAttempts: { model: string; thinkingLevel: ThinkingLevel; timeoutMs: number }[] = [
+    { model: GEMINI_FAST_CHAT_MODEL, thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 15_000 },
+    { model: GEMINI_ASSISTANT_MODEL, thinkingLevel: ThinkingLevel.LOW, timeoutMs: 25_000 },
   ];
 
   const contents: Array<{
@@ -530,9 +569,8 @@ export async function runGeminiPdfChat(params: {
         contents,
         config: {
           systemInstruction: params.systemInstruction,
-          ...(target.useLowThinking
-            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-            : {}),
+          thinkingConfig: { thinkingLevel: target.thinkingLevel },
+          abortSignal: AbortSignal.timeout(target.timeoutMs),
         },
       });
 
@@ -556,18 +594,22 @@ export async function runGeminiPdfChat(params: {
         if (attempt >= modelAttempts.length - 1) throw error;
         continue;
       }
+      const isTimeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
       const classified = classifyGeminiError(error);
-      if (!classified.retryable || attempt >= modelAttempts.length - 1) {
+      if ((!classified.retryable && !isTimeout) || attempt >= modelAttempts.length - 1) {
         const status = extractStatus(error);
         const raw = error instanceof Error ? error.message : String(error ?? "");
         console.error(
           "[gemini-pdf]",
-          status ?? "unknown",
+          status ?? (isTimeout ? "timeout" : "unknown"),
           redactCredentials(raw).slice(0, 240),
         );
-        throw new AiError(classified.code, { detail: classified.message, cause: error });
+        throw new AiError(
+          isTimeout ? "timeout" : classified.code,
+          { detail: isTimeout ? "The PDF chat request timed out." : classified.message, cause: error },
+        );
       }
-      await sleep(attempt === 0 ? 150 : 500);
+      // Fail over immediately to the backup model with zero artificial sleep.
     }
   }
 
@@ -577,18 +619,18 @@ export async function runGeminiPdfChat(params: {
 }
 
 /**
- * One-shot text generation using Gemini (`gemini-4-hydrogen`, with automatic
- * fallback to `gemini-3.1-flash-lite`). Used by `/api/ai/chat` for AI Writer,
- * Summarizer, Paraphraser, Grammar Fixer, and Translator.
+ * One-shot text generation using Gemini (`gemini-3.5-flash-lite` minimal
+ * thinking for fast replies, with zero-delay fallback to `gemini-4-hydrogen`).
+ * Used by `/api/ai/chat` and `/api/ai/website`.
  */
 export async function runGeminiText(params: {
   systemInstruction: string;
   prompt: string;
 }): Promise<{ text: string; model: string; usage?: AiUsage }> {
   const ai = getGeminiClient();
-  const modelAttempts: { model: string; useLowThinking: boolean }[] = [
-    { model: GEMINI_ASSISTANT_MODEL, useLowThinking: true },
-    { model: GEMINI_FALLBACK_MODEL, useLowThinking: false },
+  const modelAttempts: { model: string; thinkingLevel: ThinkingLevel; timeoutMs: number }[] = [
+    { model: GEMINI_FAST_CHAT_MODEL, thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 15_000 },
+    { model: GEMINI_ASSISTANT_MODEL, thinkingLevel: ThinkingLevel.LOW, timeoutMs: 25_000 },
   ];
 
   let lastError: unknown = null;
@@ -601,9 +643,8 @@ export async function runGeminiText(params: {
         contents: params.prompt,
         config: {
           systemInstruction: params.systemInstruction,
-          ...(target.useLowThinking
-            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-            : {}),
+          thinkingConfig: { thinkingLevel: target.thinkingLevel },
+          abortSignal: AbortSignal.timeout(target.timeoutMs),
         },
       });
 
@@ -627,18 +668,22 @@ export async function runGeminiText(params: {
         if (attempt >= modelAttempts.length - 1) throw error;
         continue;
       }
+      const isTimeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
       const classified = classifyGeminiError(error);
-      if (!classified.retryable || attempt >= modelAttempts.length - 1) {
+      if ((!classified.retryable && !isTimeout) || attempt >= modelAttempts.length - 1) {
         const status = extractStatus(error);
         const raw = error instanceof Error ? error.message : String(error ?? "");
         console.error(
           "[gemini-text]",
-          status ?? "unknown",
+          status ?? (isTimeout ? "timeout" : "unknown"),
           redactCredentials(raw).slice(0, 240),
         );
-        throw new AiError(classified.code, { detail: classified.message, cause: error });
+        throw new AiError(
+          isTimeout ? "timeout" : classified.code,
+          { detail: isTimeout ? "The AI text request timed out." : classified.message, cause: error },
+        );
       }
-      await sleep(attempt === 0 ? 150 : 500);
+      // Fail over immediately to the backup model with zero artificial sleep.
     }
   }
 
@@ -900,7 +945,6 @@ export async function runGeminiImage(params: {
         attempt < modelAttempts.length - 1 &&
         (classified.retryable || status === 404 || status === 400)
       ) {
-        await sleep(250);
         continue;
       }
 

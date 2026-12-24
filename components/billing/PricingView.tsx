@@ -4,10 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  ArrowRight,
   Check,
   Clock,
   Coins,
   ExternalLink,
+  Gift,
   Heart,
   ShieldCheck,
   Sparkles,
@@ -927,6 +929,27 @@ export function PricingView({
               </div>
             );
           })}
+        </div>
+
+        <div className="mt-6 flex flex-col gap-3 border-t border-[var(--surface-line)] pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <Gift className="mt-0.5 size-4 shrink-0 text-brand-500" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-[13.5px] font-semibold text-[var(--text-ink)]">
+                Earn +50 free credits per friend
+              </p>
+              <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                Share your invite link and both of you receive 50 non-expiring AI credits.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/dashboard?tab=referrals"
+            className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-brand-500 transition-colors hover:underline"
+          >
+            Invite friends
+            <ArrowRight className="size-3.5" aria-hidden="true" />
+          </Link>
         </div>
       </section>
 

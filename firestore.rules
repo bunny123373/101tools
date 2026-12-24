@@ -455,6 +455,57 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidReferralCodeId(code) {
+      return code is string
+        && code.size() >= 6
+        && code.size() <= 16
+        && code.matches('^[A-Z0-9]{6,16}$');
+    }
+
+    function isValidReferralCode(data, code) {
+      return data.keys().hasAll(['code', 'ownerId', 'createdAt'])
+        && data.keys().hasOnly(['code', 'ownerId', 'createdAt'])
+        && isValidReferralCodeId(data.code)
+        && data.code == code
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReferralClaim(data) {
+      return data.keys().hasAll(['refereeUid', 'referrerUid', 'code', 'rewardCredits', 'createdAt'])
+        && data.keys().hasOnly(['refereeUid', 'referrerUid', 'code', 'rewardCredits', 'createdAt'])
+        && isValidId(data.refereeUid)
+        && isValidId(data.referrerUid)
+        && data.refereeUid != data.referrerUid
+        && isValidReferralCodeId(data.code)
+        && data.rewardCredits is int
+        && data.rewardCredits == 50
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReferralState(data, userId) {
+      return data.keys().hasAll(['ownerId', 'code', 'credits', 'totalEarned', 'referralCount', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'code', 'credits', 'totalEarned', 'referralCount',
+          'referredByCode', 'referredByUid', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidReferralCodeId(data.code)
+        && data.credits is int
+        && data.credits >= 0
+        && data.credits <= 10000
+        && data.totalEarned is int
+        && data.totalEarned >= 0
+        && data.totalEarned <= 100000
+        && data.referralCount is int
+        && data.referralCount >= 0
+        && data.referralCount <= 500
+        && (!('referredByCode' in data) || isValidReferralCodeId(data.referredByCode))
+        && (!('referredByUid' in data) || (isValidId(data.referredByUid) && data.referredByUid != userId))
+        && data.updatedAt is timestamp;
+    }
+
     function isValidDirectUpiConfig(data) {
       return data.keys().hasAll(['enabled', 'payeeName', 'updatedBy', 'updatedAt'])
         && data.keys().hasOnly(['enabled', 'vpa', 'qrImageDataUrl', 'payeeName', 'instructions', 'updatedBy', 'updatedAt'])
@@ -911,6 +962,85 @@ service cloud.firestore {
 
         allow delete: if false;
       }
+
+      // Subcollection: Refer-a-friend AI credits (+50 per valid friend referral, atomic ledger guard)
+      match /referralState/{stateId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && stateId == 'current'
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if false;
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && stateId == 'current'
+          && request.auth.uid == userId
+          && isValidReferralState(incoming(), userId)
+          && incoming().credits == 0
+          && incoming().totalEarned == 0
+          && incoming().referralCount == 0
+          && !('referredByCode' in incoming())
+          && !('referredByUid' in incoming())
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && existsAfter(/databases/$(database)/documents/referralCodes/$(incoming().code))
+          && getAfter(/databases/$(database)/documents/referralCodes/$(incoming().code)).data.ownerId == userId;
+
+        allow update: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && stateId == 'current'
+          && isValidReferralState(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().code == existing().code
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            // Action 1: Owner redeems a friend's referral code once for +50 credits
+            (
+              request.auth.uid == userId
+              && !('referredByCode' in existing())
+              && !('referredByUid' in existing())
+              && ('referredByCode' in incoming())
+              && ('referredByUid' in incoming())
+              && incoming().referredByUid != userId
+              && incoming().credits == existing().credits + 50
+              && incoming().totalEarned == existing().totalEarned + 50
+              && incoming().referralCount == existing().referralCount
+              && !exists(/databases/$(database)/documents/referrals/$('ref_' + request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/referrals/$('ref_' + request.auth.uid))
+              && getAfter(/databases/$(database)/documents/referrals/$('ref_' + request.auth.uid)).data.referrerUid == incoming().referredByUid
+              && getAfter(/databases/$(database)/documents/referrals/$('ref_' + request.auth.uid)).data.code == incoming().referredByCode
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'credits', 'totalEarned', 'referredByCode', 'referredByUid', 'updatedAt'
+              ])
+            ) ||
+            // Action 2: Referred friend atomically awards +50 credits to referrer in the same batch
+            (
+              request.auth.uid != userId
+              && incoming().credits == existing().credits + 50
+              && incoming().totalEarned == existing().totalEarned + 50
+              && incoming().referralCount == existing().referralCount + 1
+              && !exists(/databases/$(database)/documents/referrals/$('ref_' + request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/referrals/$('ref_' + request.auth.uid))
+              && getAfter(/databases/$(database)/documents/referrals/$('ref_' + request.auth.uid)).data.referrerUid == userId
+              && getAfter(/databases/$(database)/documents/referrals/$('ref_' + request.auth.uid)).data.code == existing().code
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'credits', 'totalEarned', 'referralCount', 'updatedAt'
+              ])
+            ) ||
+            // Action 3: Owner spends 1 credit on an AI operation (strictly monotonic decrement)
+            (
+              request.auth.uid == userId
+              && existing().credits >= 1
+              && incoming().credits == existing().credits - 1
+              && incoming().diff(existing()).affectedKeys().hasOnly(['credits', 'updatedAt'])
+            )
+          );
+
+        allow delete: if false;
+      }
     }
 
     // Admin collection-group read for aggregate usage monitoring (writes denied here)
@@ -1091,6 +1221,45 @@ service cloud.firestore {
         ]);
 
       allow delete: if false;
+    }
+
+    // Referral Code Lookup — immutable code -> ownerId mapping (no list, no PII)
+    match /referralCodes/{code} {
+      allow get: if isVerifiedSignedIn() && isValidReferralCodeId(code);
+      allow list: if false;
+
+      allow create: if isVerifiedSignedIn()
+        && isValidReferralCodeId(code)
+        && isValidReferralCode(incoming(), code)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/referralState/current);
+
+      allow update, delete: if false;
+    }
+
+    // Referral Claims — immutable one-time ledger keyed by ref_{refereeUid} (no PII)
+    match /referrals/{claimId} {
+      allow get: if isVerifiedSignedIn()
+        && isValidId(claimId)
+        && (existing().refereeUid == request.auth.uid || existing().referrerUid == request.auth.uid || isAdmin());
+
+      allow list: if isVerifiedSignedIn()
+        && (resource.data.referrerUid == request.auth.uid || resource.data.refereeUid == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedSignedIn()
+        && isValidId(claimId)
+        && claimId == 'ref_' + request.auth.uid
+        && isValidReferralClaim(incoming())
+        && incoming().refereeUid == request.auth.uid
+        && incoming().referrerUid != request.auth.uid
+        && incoming().rewardCredits == 50
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/referralCodes/$(incoming().code))
+        && get(/databases/$(database)/documents/referralCodes/$(incoming().code)).data.ownerId == incoming().referrerUid
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/referralState/current);
+
+      allow update, delete: if false;
     }
   }
 }

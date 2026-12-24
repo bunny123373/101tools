@@ -7,6 +7,7 @@ import { Hero } from "@/components/home/Hero";
 import { CategoriesSection, ClosingCta, PrivacyStrip, Section } from "@/components/home/Sections";
 import { InstallPrompt, TrendingRail } from "@/components/home/YourToolsRail";
 import { QuickLaunchStrip } from "@/components/home/QuickLaunchStrip";
+import { HomeDemoVideo } from "@/components/home/HomeDemoVideo";
 import { ToolShowcaseSlider } from "@/components/home/ToolShowcaseSlider";
 import { ToolCard } from "@/components/tools/ToolCard";
 import { FreeTierAdSlot } from "@/components/billing/FreeTierAdSlot";
@@ -33,11 +34,21 @@ export default function HomePage() {
 
       <Hero />
 
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-16 px-4 py-14 sm:px-6 sm:py-16 lg:gap-20 lg:px-8">
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-12 px-4 py-10 sm:px-6 sm:py-12 lg:gap-16 lg:px-8">
         <QuickLaunchStrip />
-        <ToolShowcaseSlider popular={popular} newest={newest} statusMap={statusMap} />
-
         <CategoriesSection />
+
+        <Section
+          id="demo"
+          eyebrow="Demo"
+          title="See Balu Tools in action"
+          description="A quick walkthrough of image compression, PDF merging, developer formatting, and Ask AI with Workspace sync."
+          action={{ label: "Explore all tools", href: "/tools" }}
+        >
+          <HomeDemoVideo />
+        </Section>
+
+        <ToolShowcaseSlider popular={popular} newest={newest} statusMap={statusMap} />
 
         <TrendingRail />
 

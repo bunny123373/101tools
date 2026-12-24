@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { Breadcrumb } from "@/components/ui/breadcrumb";
 import { DashboardTabs } from "@/components/user/DashboardTabs";
@@ -23,12 +24,14 @@ export default function DashboardPage() {
           Dashboard
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-[var(--text-muted)]">
-          Everything you have done on Balu Tools, read from this browser. No account is required and
-          nothing is sent to a server.
+          Manage favourites, recent tools, AI credits, referrals, and browser data. Works locally
+          without signing in, or sign in with Google to sync across devices.
         </p>
       </header>
 
-      <DashboardTabs />
+      <Suspense fallback={<div className="min-h-[240px]" aria-busy="true" />}>
+        <DashboardTabs />
+      </Suspense>
     </div>
   );
 }
