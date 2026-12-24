@@ -96,6 +96,7 @@ type StaticRoute = {
  */
 const STATIC_ROUTES: readonly StaticRoute[] = [
   { path: "/", changeFrequency: "weekly", priority: 1, lastModified: registryDate() },
+  { path: "/landing", changeFrequency: "weekly", priority: 0.9, lastModified: registryDate() },
   { path: "/tools", changeFrequency: "weekly", priority: 0.9, lastModified: registryDate() },
   { path: "/faq", changeFrequency: "monthly", priority: 0.6, lastModified: registryDate() },
   { path: "/request-tool", changeFrequency: "monthly", priority: 0.5 },

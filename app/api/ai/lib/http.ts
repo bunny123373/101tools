@@ -20,7 +20,6 @@ import {
 } from "@/lib/ai/schemas";
 import { AiError } from "@/lib/ai/provider";
 import { consumeAiRequest, type AiRateBucket } from "@/lib/ai/rate-limit";
-import { clientIp } from "@/lib/api/respond";
 import { extractBearerToken, verifyRequestUser } from "@/lib/billing/auth";
 import type { PlanId } from "@/lib/billing/plans";
 import { recordPersistedAiUsage } from "@/lib/billing/firestore-usage";
@@ -169,7 +168,13 @@ export async function guardAiQuota(
 ): Promise<AiQuotaGuard> {
   const idToken = extractBearerToken(request);
   const user = await verifyRequestUser(request);
-  const usageKey = user ? `uid:${user.uid}` : `ip:${clientIp(request)}`;
+  if (!user) {
+    return {
+      allowed: false,
+      response: aiError("unauthorized", `Please sign in with Google to use ${featureLabel}.`),
+    };
+  }
+  const usageKey = `uid:${user.uid}`;
   const billing = await getUserBillingSnapshot(user, usageKey, idToken);
   const quota = evaluateAiQuotaFromUsage(billing.usage, billing.creditBalance);
 

@@ -9,6 +9,7 @@ import { breadcrumbJsonLd, faqJsonLd, getToolMetadata, softwareApplicationJsonLd
 import { resolveToolStatus } from "@/lib/tools/runtime";
 import { JsonLd } from "@/components/layout/JsonLd";
 import { ToolHeader } from "@/components/tools/ToolHeader";
+import { AiToolGate } from "@/components/tools/AiToolGate";
 import { ToolWorkspace } from "@/components/tools/workspaces/registry";
 import { ToolCard } from "@/components/tools/ToolCard";
 import { TrackToolView } from "@/components/user/TrackToolView";
@@ -72,7 +73,9 @@ export default async function ToolPage({
         <JsonLd data={faqJsonLd(tool)} />
         <TrackToolView toolId={tool.id} />
         <div className="flex min-h-0 flex-1 flex-col">
-          <ToolWorkspace tool={tool} />
+          <AiToolGate toolName={tool.name} fullScreen>
+            <ToolWorkspace tool={tool} />
+          </AiToolGate>
         </div>
       </div>
     );
@@ -90,7 +93,13 @@ export default async function ToolPage({
       <ToolHeader tool={tool} status={status} />
 
       <div className="mt-6">
-        <ToolWorkspace tool={tool} />
+        {tool.processing === "ai" || tool.id === "audio-to-text" ? (
+          <AiToolGate toolName={tool.name}>
+            <ToolWorkspace tool={tool} />
+          </AiToolGate>
+        ) : (
+          <ToolWorkspace tool={tool} />
+        )}
       </div>
 
       <FreeTierAdSlot placement="tool" className="mt-5" />

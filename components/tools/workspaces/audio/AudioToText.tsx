@@ -27,6 +27,7 @@ import { recordJob } from "@/components/user/recordJob";
 import type { Tool } from "@/lib/tools/types";
 import { AUDIO_TOOLS } from "@/lib/tools/definitions/audio";
 import { analyseAudio, decodeAudio, type AudioAnalysis } from "@/lib/tools/engines/media";
+import { getOptionalAuthHeaders } from "@/components/tools/workspaces/ai/ai-client";
 
 const TOOL: Pick<Tool, "id" | "category" | "processing"> = {
   id: "audio-to-text",
@@ -135,13 +136,17 @@ export default function AudioToTextWorkspace() {
 
       let response: Response;
       try {
-        response = await fetch(ENDPOINT, { method: "POST", body });
+        const headers = await getOptionalAuthHeaders();
+        response = await fetch(ENDPOINT, { method: "POST", headers, body });
       } catch {
         throw new Error(
           "The request could not be sent. If this deployment has no transcription route configured, that is expected - see the setup note below.",
         );
       }
 
+      if (response.status === 401) {
+        throw new Error("Please sign in with Google to transcribe audio with AI.");
+      }
       // A missing route is not a failure we should paper over: it means the
       // operator has not configured a provider, and the tool must say so.
       if (response.status === 501 || response.status === 404) {

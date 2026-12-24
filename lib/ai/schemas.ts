@@ -819,6 +819,10 @@ export const AI_ERROR_CODES = [
    * (operator API key balance) so the UI can show upgrade/credits actions.
    */
   "quota_exceeded",
+  /**
+   * Caller must sign in with Google before running AI tools (HTTP 401).
+   */
+  "unauthorized",
 ] as const;
 export type AiErrorCode = (typeof AI_ERROR_CODES)[number];
 
@@ -843,6 +847,7 @@ export const AI_ERROR_MESSAGES: Readonly<Record<AiErrorCode, string>> = {
     "This AI model requires a billing-enabled (paid) API key or available account credit. Select a paid API key in Settings → Secrets or check your provider billing settings.",
   quota_exceeded:
     "You have reached this month's AI allowance. Upgrade your plan or add non-expiring AI credits to keep generating.",
+  unauthorized: "Please sign in with Google to use AI tools.",
 };
 
 /** HTTP status for each failure class. */
@@ -857,6 +862,7 @@ export const AI_ERROR_STATUS: Readonly<Record<AiErrorCode, number>> = {
   network: 502,
   billing: 402,
   quota_exceeded: 402,
+  unauthorized: 401,
 };
 
 export const aiErrorResponseSchema = z.strictObject({

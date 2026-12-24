@@ -1209,9 +1209,10 @@ function FreeMusicProView({
         } | null = null;
 
         try {
+          const statusHeaders = await getOptionalAuthHeaders({ "Content-Type": "application/json" });
           statusRes = await fetch("/api/ai/music-pro/status", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: statusHeaders,
             body: JSON.stringify({ uniqueId }),
           });
           statusJson = (await statusRes.json().catch(() => null)) as {

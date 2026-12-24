@@ -985,6 +985,8 @@ function errorHeadline(code: AiErrorCode | null): string {
       return "Monthly AI allowance reached";
     case "billing":
       return "Paid API key required";
+    case "unauthorized":
+      return "Sign in required";
     case "auth":
       return "API key could not be verified";
     case "rate_limited":

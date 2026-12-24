@@ -282,6 +282,10 @@ export default function WebsiteBuilderWorkspace() {
     const prompt = (override?.prompt ?? genPrompt).trim();
     const brandName = (override?.brand ?? genBrand).trim();
     const style = override?.style ?? genStyle;
+    if (!user) {
+      setGenError("Please sign in with Google to generate websites with AI.");
+      return;
+    }
     if (prompt.length < 4) {
       setGenError("Please describe the website you want to generate (at least a few words).");
       return;

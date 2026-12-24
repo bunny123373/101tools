@@ -114,6 +114,9 @@ async function toError(response: Response): Promise<AiRequestError> {
     // fault and must not be shown to them.
   }
 
+  if (response.status === 401) {
+    return new AiRequestError("unauthorized", AI_ERROR_MESSAGES.unauthorized);
+  }
   if (response.status === 402) {
     return new AiRequestError("quota_exceeded", AI_ERROR_MESSAGES.quota_exceeded);
   }

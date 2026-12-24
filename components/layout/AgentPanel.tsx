@@ -23,6 +23,8 @@ import {
   Copy,
   HardDrive,
   Home,
+  Loader2,
+  Lock,
   Mail,
   BotMessageSquare,
   Paperclip,
@@ -510,7 +512,7 @@ export function AgentPanel({
   onRetryStatus,
   onClose,
 }: AgentPanelProps) {
-  const { user } = useAuth();
+  const { user, authReady, signingIn, signIn } = useAuth();
   const { snapshot: billing } = useBilling();
   const currentTool = React.useMemo(() => getToolByRoute(pathname), [pathname]);
   const [view, setView] = React.useState<WidgetView>("messages");
@@ -582,7 +584,9 @@ export function AgentPanel({
   const characters = transcript.reduce((sum, turn) => sum + turn.content.length, 0);
   const overBudget = characters > AI_MAX_STREAM_CHARS || transcript.length >= AI_MAX_STREAM_MESSAGES;
   const trimmedInput = input.trim();
-  const canSend = !busy && trimmedInput.length > 0 && !overBudget && aiAvailable !== false;
+  const needsSignIn = authReady && !user;
+  const canSend =
+    Boolean(user) && !busy && trimmedInput.length > 0 && !overBudget && aiAvailable !== false;
 
   const toolResults = React.useMemo(() => {
     if (toolQuery.trim().length > 0) return searchTools(toolQuery, { limit: 14 });
@@ -612,6 +616,7 @@ export function AgentPanel({
 
   const sendMessage = React.useCallback(
     async (history: Turn[], question: string) => {
+      if (!user) return;
       const controller = new AbortController();
       abortRef.current = controller;
 
@@ -697,11 +702,11 @@ export function AgentPanel({
         setBusy(false);
       }
     },
-    [currentTool, pathname],
+    [currentTool, pathname, user],
   );
 
   const onSubmit = () => {
-    if (!canSend) return;
+    if (!canSend || !user) return;
     void sendMessage(turns, trimmedInput);
   };
 
@@ -990,7 +995,7 @@ export function AgentPanel({
             ) : null}
 
             {/* Quick prompt picker opened by the Smile icon */}
-            {promptsOpen && aiAvailable !== false ? (
+            {promptsOpen && aiAvailable !== false && user ? (
               <div className="absolute right-4 bottom-full left-4 z-20 mb-2 overflow-hidden rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-1.5 shadow-xl">
                 <p className="px-2.5 pt-1 pb-1.5 text-[11.5px] font-medium text-[var(--text-muted)]">
                   Quick questions
@@ -1009,6 +1014,28 @@ export function AgentPanel({
               </div>
             ) : null}
 
+            {needsSignIn && aiAvailable !== false ? (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-brand-500/25 bg-brand-500/[0.06] px-3 py-2">
+                <div className="flex min-w-0 items-center gap-2 text-[12px] text-[var(--text-ink)]">
+                  <Lock className="size-3.5 shrink-0 text-brand-500" aria-hidden="true" />
+                  <span className="truncate">Sign in to use AI chat</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => {
+                    void signIn();
+                  }}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-brand-500 px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-60"
+                >
+                  {signingIn ? (
+                    <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                  ) : null}
+                  {signingIn ? "Signing in…" : "Sign in"}
+                </button>
+              </div>
+            ) : null}
+
             <div className="rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3.5 pt-2.5 pb-2 shadow-[0_2px_14px_rgba(0,0,0,0.05)] transition-colors focus-within:border-[var(--surface-line-strong)]">
               <label htmlFor="ask-ai-composer" className="sr-only">
                 Compose your message
@@ -1018,12 +1045,14 @@ export function AgentPanel({
                 ref={inputRef}
                 rows={1}
                 value={input}
-                disabled={overBudget || aiAvailable === false}
+                disabled={overBudget || aiAvailable === false || needsSignIn}
                 maxLength={MAX_INPUT_CHARS}
                 placeholder={
                   aiAvailable === false
                     ? "Tap Home above to search tools…"
-                    : "Compose your message…"
+                    : needsSignIn
+                      ? "Sign in with Google to chat with AI…"
+                      : "Compose your message…"
                 }
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={(event) => {
@@ -1039,7 +1068,7 @@ export function AgentPanel({
                 <div className="flex items-center gap-0.5">
                   <button
                     type="button"
-                    disabled={aiAvailable === false || busy}
+                    disabled={aiAvailable === false || busy || needsSignIn}
                     onClick={() => setPromptsOpen((prev) => !prev)}
                     aria-label="Quick prompts"
                     title="Quick prompts"

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { guardRateLimit, NO_STORE, readJsonBody } from "../../lib/http";
+import { aiError, guardRateLimit, NO_STORE, readJsonBody } from "../../lib/http";
+import { verifyRequestUser } from "@/lib/billing/auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -38,6 +39,11 @@ interface FreeMusicTask {
 export async function POST(request: Request): Promise<Response> {
   const limited = guardRateLimit(request, "status");
   if (limited) return limited;
+
+  const user = await verifyRequestUser(request);
+  if (!user) {
+    return aiError("unauthorized", "Please sign in with Google to check AI music status.");
+  }
 
   const apiKey = process.env.FREEMUSIC_API_KEY?.trim() ?? "";
   if (!apiKey) {
