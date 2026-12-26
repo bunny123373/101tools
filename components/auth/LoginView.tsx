@@ -23,6 +23,8 @@ import {
   Wrench,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { useLanguage } from "@/components/providers/LanguageProvider";
+import { AUTH_PRICING_MESSAGES } from "@/lib/i18n/auth-pricing";
 import { GoogleProfileAvatar } from "@/components/layout/GoogleProfileAvatar";
 import { cn } from "@/lib/utils/cn";
 import { SITE } from "@/lib/site";
@@ -71,30 +73,23 @@ function GoogleMark({ className }: { className?: string }) {
   );
 }
 
-const QUICK_BENEFITS = [
-  {
-    icon: Cloud,
-    title: "Sync across devices",
-    detail: "Keep favourites, recent tools, and preferences in sync.",
-  },
-  {
-    icon: Sparkles,
-    title: "AI credits & history",
-    detail: "Track usage and return to saved generations anytime.",
-  },
-  {
-    icon: HardDrive,
-    title: "Optional Workspace access",
-    detail: "Connect Drive, Gmail, Calendar, and Docs only when you want.",
-  },
-] as const;
-
 export function LoginView() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { locale, messages } = useLanguage();
+  const t = AUTH_PRICING_MESSAGES[locale].auth;
   const nextPath = getSafeNextPath(searchParams.get("next"));
   const refParam = searchParams.get("ref");
   const [pendingRefCode, setPendingRefCode] = React.useState<string | null>(null);
+
+  const quickBenefits = React.useMemo(
+    () => [
+      { icon: Cloud, title: t.benefitSyncTitle, detail: t.benefitSyncDesc },
+      { icon: Sparkles, title: t.benefitCreditsTitle, detail: t.benefitCreditsDesc },
+      { icon: HardDrive, title: t.benefitWorkspaceTitle, detail: t.benefitWorkspaceDesc },
+    ],
+    [t],
+  );
 
   React.useEffect(() => {
     if (refParam) {
@@ -173,16 +168,16 @@ export function LoginView() {
           {!authReady ? (
             <div className="mt-8 flex min-h-[260px] flex-col items-center justify-center gap-3 text-center">
               <Loader2 className="size-5 animate-spin text-[var(--text-muted)]" aria-hidden="true" />
-              <p className="text-sm text-[var(--text-muted)]">Checking sign-in status…</p>
+              <p className="text-sm text-[var(--text-muted)]">{t.checkingStatus}</p>
             </div>
           ) : user ? (
             <div className="mt-7 space-y-6">
               <div>
                 <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-ink)]">
-                  You&apos;re signed in
+                  {t.signedInTitle}
                 </h1>
                 <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-muted)]">
-                  Your Google account is active in this browser.
+                  {t.signedInDesc}
                 </p>
               </div>
 
@@ -210,8 +205,8 @@ export function LoginView() {
                     />
                     <span className="truncate">
                       {workspaceConnected
-                        ? "Drive, Gmail, Calendar & sync active"
-                        : "Cloud sync active"}
+                        ? messages.nav.connectedStatus
+                        : messages.nav.signedInStatus}
                     </span>
                   </p>
                 </div>
@@ -222,8 +217,8 @@ export function LoginView() {
                   href={nextPath}
                   className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 text-sm font-medium text-white transition-colors hover:bg-brand-600"
                 >
-                  Continue to {nextPath}
-                  <ArrowRight className="size-4" aria-hidden="true" />
+                  {nextPath}
+                  <ArrowRight className="size-4 rtl:rotate-180" aria-hidden="true" />
                 </Link>
               ) : pendingRefCode ? (
                 <Link
@@ -231,7 +226,7 @@ export function LoginView() {
                   className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 text-sm font-medium text-white transition-colors hover:bg-brand-600"
                 >
                   <Gift className="size-4" aria-hidden="true" />
-                  Claim +{REFERRAL_BONUS_CREDITS} credits ({pendingRefCode})
+                  +{REFERRAL_BONUS_CREDITS} ({pendingRefCode})
                 </Link>
               ) : null}
 
@@ -252,28 +247,28 @@ export function LoginView() {
                     aria-hidden="true"
                   />
                   {pendingAction === "workspace"
-                    ? "Connecting Workspace…"
-                    : "Connect Drive, Gmail & Calendar"}
+                    ? t.connectingWorkspace
+                    : messages.nav.syncWorkspace}
                 </button>
               ) : null}
 
               {/* Quick destinations */}
               <div>
                 <p className="mb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                  Go to
+                  {t.goTo}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {[
-                    { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-                    { label: "Refer (+50)", href: "/dashboard?tab=referrals", icon: Gift },
-                    { label: "Settings", href: "/settings", icon: Settings },
-                    { label: "Browse tools", href: "/tools", icon: Wrench },
-                    { label: "Pricing & credits", href: "/pricing", icon: CreditCard },
+                    { label: messages.nav.dashboard, href: "/dashboard", icon: LayoutDashboard },
+                    { label: t.referLabel, href: "/dashboard?tab=referrals", icon: Gift },
+                    { label: messages.nav.settings, href: "/settings", icon: Settings },
+                    { label: t.browseTools, href: "/tools", icon: Wrench },
+                    { label: messages.nav.pricing, href: "/pricing", icon: CreditCard },
                     ...(workspaceConnected
                       ? [
-                          { label: "Google Drive", href: "/drive", icon: HardDrive },
-                          { label: "Gmail", href: "/gmail", icon: Mail },
-                          { label: "Calendar", href: "/calendar", icon: Calendar },
+                          { label: messages.nav.drive, href: "/drive", icon: HardDrive },
+                          { label: messages.nav.gmail, href: "/gmail", icon: Mail },
+                          { label: messages.nav.calendar, href: "/calendar", icon: Calendar },
                         ]
                       : []),
                     ...(isAdmin ? [{ label: "Admin", href: "/admin", icon: ShieldCheck }] : []),
@@ -302,7 +297,7 @@ export function LoginView() {
                   className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 text-sm font-medium text-[var(--text-ink)] transition-colors hover:border-[var(--surface-line-strong)] disabled:opacity-50"
                 >
                   <UserRoundCheck className="size-4 shrink-0" aria-hidden="true" />
-                  Switch account
+                  {messages.nav.switchAccount}
                 </button>
                 <button
                   type="button"
@@ -311,7 +306,7 @@ export function LoginView() {
                   className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl border border-brand-500/30 bg-brand-500/10 px-3 text-sm font-medium text-brand-500 transition-colors hover:bg-brand-500/15 disabled:opacity-50"
                 >
                   <LogOut className="size-4 shrink-0" aria-hidden="true" />
-                  Sign out
+                  {messages.nav.signOut}
                 </button>
               </div>
             </div>
@@ -319,27 +314,23 @@ export function LoginView() {
             <div className="mt-7 space-y-6">
               <div>
                 <h1 className="text-2xl font-semibold tracking-[-0.025em] text-[var(--text-ink)]">
-                  Sign in
+                  {t.signInTitle}
                 </h1>
                 <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-muted)]">
-                  Continue with your Google account to sync favourites, AI credits, and settings
-                  across devices.
+                  {t.signInDesc}
                 </p>
                 {pendingRefCode ? (
                   <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-brand-500/25 bg-brand-500/10 px-3 py-2.5 text-xs text-[var(--text-ink)]">
                     <Gift className="mt-0.5 size-4 shrink-0 text-brand-500" aria-hidden="true" />
                     <p className="leading-relaxed">
-                      Invited by a friend! Sign in to redeem code{" "}
-                      <span className="font-mono font-semibold">{pendingRefCode}</span> and earn{" "}
-                      <span className="font-semibold">+{REFERRAL_BONUS_CREDITS} AI credits</span>{" "}
-                      each.
+                      <span className="font-mono font-semibold">{pendingRefCode}</span> ·{" "}
+                      <span className="font-semibold">+{REFERRAL_BONUS_CREDITS} AI credits</span>
                     </p>
                   </div>
                 ) : null}
                 {nextPath ? (
                   <p className="mt-2 text-xs text-[var(--text-muted)]">
-                    After signing in, you&apos;ll return to{" "}
-                    <span className="font-mono text-[var(--text-ink)]">{nextPath}</span>.
+                    → <span className="font-mono text-[var(--text-ink)]">{nextPath}</span>
                   </p>
                 ) : null}
               </div>
@@ -356,7 +347,7 @@ export function LoginView() {
                   ) : (
                     <GoogleMark />
                   )}
-                  {pendingAction === "basic" ? "Opening Google…" : "Continue with Google"}
+                  {pendingAction === "basic" ? t.openingGoogle : t.continueGoogle}
                 </button>
 
                 <button
@@ -370,20 +361,14 @@ export function LoginView() {
                   ) : (
                     <HardDrive className="size-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                   )}
-                  {pendingAction === "workspace"
-                    ? "Connecting Workspace…"
-                    : "Sign in with Drive, Gmail & Calendar"}
+                  {pendingAction === "workspace" ? t.connectingWorkspace : t.signInWorkspace}
                 </button>
               </div>
 
-              <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                Standard sign-in only asks for your basic Google profile (name, email, and photo).
-                Workspace permissions are only requested if you choose them above or open Drive,
-                Gmail, Calendar, or Docs.
-              </p>
+              <p className="text-xs leading-relaxed text-[var(--text-muted)]">{t.workspaceHint}</p>
 
               <ul className="space-y-3 border-t border-[var(--surface-line)] pt-5">
-                {QUICK_BENEFITS.map((item) => {
+                {quickBenefits.map((item) => {
                   const Icon = item.icon;
                   return (
                     <li key={item.title} className="flex items-start gap-3">
@@ -408,22 +393,29 @@ export function LoginView() {
         {/* Outside card footer links */}
         <div className="mt-5 space-y-2 text-center text-xs text-[var(--text-muted)]">
           <p>
-            No account required for local browser tools.{" "}
+            {t.noAccountNote}{" "}
             <Link
               href="/tools"
               className="font-medium text-[var(--text-ink)] underline-offset-4 hover:underline"
             >
-              Browse tools
+              {t.browseTools}
+            </Link>{" "}
+            ·{" "}
+            <Link
+              href="/pricing"
+              className="font-medium text-brand-500 underline-offset-4 hover:underline"
+            >
+              {t.comparePlans}
             </Link>
           </p>
           <p>
-            By signing in, you agree to our{" "}
+            {t.agreePrefix}{" "}
             <Link href="/terms" className="underline underline-offset-2 hover:text-[var(--text-ink)]">
-              Terms
+              {t.terms}
             </Link>{" "}
-            and{" "}
+            {t.and}{" "}
             <Link href="/privacy" className="underline underline-offset-2 hover:text-[var(--text-ink)]">
-              Privacy Policy
+              {t.privacyPolicy}
             </Link>
             .
           </p>

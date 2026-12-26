@@ -57,6 +57,8 @@ import { clearLocalAiImages, loadLocalAiImages } from "@/lib/ai/image-gallery";
 import type { AiImageStyle, AiImageType, AiSize } from "@/lib/ai/schemas";
 import { useTheme } from "@/components/layout/theme-provider";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { useLanguage } from "@/components/providers/LanguageProvider";
+import { LanguageSwitcher } from "@/components/layout/LanguageSwitcher";
 import { GoogleProfileAvatar } from "@/components/layout/GoogleProfileAvatar";
 import {
   DETAIL_CHOICES,
@@ -202,6 +204,7 @@ function isFavoriteArray(raw: unknown): raw is FavoriteEntry[] {
 
 export function SettingsWorkspace({ embedded = false }: { embedded?: boolean }) {
   const { theme, setTheme } = useTheme();
+  const { messages } = useLanguage();
   const {
     user,
     authReady,
@@ -442,6 +445,16 @@ export function SettingsWorkspace({ embedded = false }: { embedded?: boolean }) 
               />
             </div>
           </div>
+        </div>
+
+        <div className="mt-3 rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-4">
+          <p className="text-[13px] font-medium text-[var(--text-ink)]">
+            {messages.settings.languageTitle}
+          </p>
+          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+            {messages.settings.languageDesc}
+          </p>
+          <LanguageSwitcher variant="settings" className="mt-3" />
         </div>
       </section>
 

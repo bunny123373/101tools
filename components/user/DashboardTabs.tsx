@@ -497,9 +497,7 @@ function ProfileTab({ onNavigateTab }: { onNavigateTab: (tab: TabValue) => void 
 
   return (
     <div className="flex flex-col gap-6">
-      {!authReady ? (
-        <div className="min-h-[160px] animate-pulse rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)]" />
-      ) : user ? (
+      {!authReady ? null : user ? (
         <section className="rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-5 sm:p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3.5">

@@ -611,9 +611,7 @@ export function GmailWorkspace() {
   };
 
   if (!authReady) {
-    return (
-      <div className="h-72 animate-pulse rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]" />
-    );
+    return null;
   }
 
   if (!gmailAccessToken) {

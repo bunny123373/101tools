@@ -42,7 +42,9 @@ import type { ToolCategory } from "@/lib/tools/types";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { useLanguage } from "@/components/providers/LanguageProvider";
 import { useTheme } from "./theme-provider";
+import { LanguageSwitcher } from "./LanguageSwitcher";
 import { SearchDialog } from "./SearchDialog";
 import { GoogleProfileAvatar } from "./GoogleProfileAvatar";
 import { PWAInstallButton } from "@/components/pwa/PWAInstallButton";
@@ -56,16 +58,6 @@ const CATEGORY_ICONS: Record<ToolCategory, React.ComponentType<{ className?: str
   ai: Sparkles,
   developer: Code,
 };
-
-/* Desktop navigation links. Home + All Tools + one per category. */
-const DESKTOP_LINKS = [
-  { label: "Home", href: "/" },
-  { label: "All Tools", href: "/tools" },
-  ...CATEGORIES.map((category) => ({
-    label: category.navLabel,
-    href: category.route,
-  })),
-] as const;
 
 const WORKSPACE_ITEMS = [
   { label: "Google Drive", detail: "Browse & save files", href: "/drive", icon: HardDrive },
@@ -89,6 +81,7 @@ const LAUNCHER_ROUTES = [
 export function Navbar() {
   const pathname = usePathname();
   const { theme, toggle, mounted } = useTheme();
+  const { messages, fmt } = useLanguage();
   const {
     user,
     workspaceConnected,
@@ -98,6 +91,38 @@ export function Navbar() {
     signIn,
     logOut,
   } = useAuth();
+
+  const desktopLinks = React.useMemo(
+    () => [
+      { label: messages.nav.home, href: "/" },
+      { label: messages.nav.allTools, href: "/tools" },
+      ...CATEGORIES.map((category) => ({
+        label: messages.categories[category.slug],
+        href: category.route,
+      })),
+    ],
+    [messages],
+  );
+
+  const workspaceItems = React.useMemo(
+    () => [
+      { label: messages.nav.drive, detail: messages.nav.driveDetail, href: "/drive", icon: HardDrive },
+      { label: messages.nav.gmail, detail: messages.nav.gmailDetail, href: "/gmail", icon: Mail },
+      { label: messages.nav.calendar, detail: messages.nav.calendarDetail, href: "/calendar", icon: Calendar },
+      { label: messages.nav.plugins, detail: messages.nav.pluginsDetail, href: "/plugins", icon: Puzzle },
+    ],
+    [messages],
+  );
+
+  const libraryItems = React.useMemo(
+    () => [
+      { label: messages.nav.dashboard, href: "/dashboard", icon: LayoutDashboard },
+      { label: messages.nav.favorites, href: "/favorites", icon: Star },
+      { label: messages.nav.recent, href: "/recent", icon: History },
+      { label: messages.nav.pricing, href: "/pricing", icon: CreditCard },
+    ],
+    [messages],
+  );
 
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
@@ -224,7 +249,7 @@ export function Navbar() {
 
           {/* Desktop primary navigation */}
           <div className="hidden min-w-0 flex-1 items-center gap-0.5 lg:flex xl:gap-1">
-            {DESKTOP_LINKS.map((link) => {
+            {desktopLinks.map((link) => {
               const active = isActive(link.href);
               return (
                 <Link
@@ -254,26 +279,26 @@ export function Navbar() {
           <div className="ml-auto flex shrink-0 items-center gap-1 lg:ml-0">
             <HeaderClock />
 
-            <Tooltip content="Search tools (Ctrl + K)" side="bottom">
+            <Tooltip content={messages.nav.searchTooltip} side="bottom">
               <Button
                 variant="ghost"
                 size="md"
                 onClick={() => setSearchOpen(true)}
-                aria-label="Search tools"
+                aria-label={messages.nav.searchAria}
                 aria-keyshortcuts="Control+K"
                 className="w-10 justify-center px-0 xl:w-auto xl:justify-start xl:border xl:border-[var(--surface-line)] xl:bg-[var(--surface-card-2)]/60 xl:px-3 xl:hover:border-[var(--surface-line-strong)] xl:hover:bg-[var(--surface-card-2)]"
               >
                 <Search className="size-4 shrink-0" aria-hidden="true" />
-                <span className="hidden text-[13px] xl:inline">Search</span>
+                <span className="hidden text-[13px] xl:inline">{messages.nav.search}</span>
                 <kbd className="hidden shrink-0 rounded border border-[var(--surface-line-strong)] bg-[var(--surface-card)] px-1 py-0.5 font-mono text-[10px] text-[var(--text-muted)] xl:inline">
                   Ctrl K
                 </kbd>
               </Button>
             </Tooltip>
 
-            {/* Unified Workspace & Library launcher (replaces 4 separate icon buttons) */}
+            {/* Unified Workspace & Library launcher */}
             <div ref={appsRef} className="relative hidden sm:block">
-              <Tooltip content={appsOpen ? "" : "Workspace & apps"} side="bottom">
+              <Tooltip content={appsOpen ? "" : messages.nav.workspaceApps} side="bottom">
                 <Button
                   variant="ghost"
                   size="icon"
@@ -283,7 +308,7 @@ export function Navbar() {
                   }}
                   aria-expanded={appsOpen}
                   aria-haspopup="menu"
-                  aria-label="Open Workspace and apps menu"
+                  aria-label={messages.nav.workspaceApps}
                   className={cn(
                     appsOpen && "bg-[var(--surface-card-2)] text-[var(--text-ink)]",
                     launcherActive && !appsOpen && "text-brand-500",
@@ -296,15 +321,15 @@ export function Navbar() {
               {appsOpen ? (
                 <div
                   role="menu"
-                  aria-label="Workspace and apps"
-                  className="animate-fade-up absolute right-0 top-[calc(100%+8px)] z-50 w-72 overflow-hidden rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] shadow-2xl"
+                  aria-label={messages.nav.workspaceApps}
+                  className="animate-fade-up absolute end-0 top-[calc(100%+8px)] z-50 w-72 overflow-hidden rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] shadow-2xl"
                 >
                   <div className="p-2">
                     <p className="px-2 pb-1.5 pt-1 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                      Workspace
+                      {messages.nav.workspace}
                     </p>
                     <div className="grid grid-cols-1 gap-0.5">
-                      {WORKSPACE_ITEMS.map((item) => {
+                      {workspaceItems.map((item) => {
                         const Icon = item.icon;
                         const active = isActive(item.href);
                         return (
@@ -343,10 +368,10 @@ export function Navbar() {
 
                   <div className="border-t border-[var(--surface-line)] p-2">
                     <p className="px-2 pb-1.5 pt-1 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                      Library
+                      {messages.nav.library}
                     </p>
                     <div className="grid grid-cols-2 gap-1">
-                      {LIBRARY_ITEMS.map((item) => {
+                      {libraryItems.map((item) => {
                         const Icon = item.icon;
                         const active = isActive(item.href);
                         return (
@@ -373,12 +398,14 @@ export function Navbar() {
               ) : null}
             </div>
 
-            <Tooltip content="Settings" side="bottom">
+            <LanguageSwitcher variant="navbar" />
+
+            <Tooltip content={messages.nav.settings} side="bottom">
               <Button
                 variant="ghost"
                 size="icon"
                 href="/settings"
-                aria-label="Open Settings"
+                aria-label={messages.nav.settings}
                 aria-current={isActive("/settings") ? "page" : undefined}
                 className="hidden md:inline-flex"
               >
@@ -390,7 +417,7 @@ export function Navbar() {
             </Tooltip>
 
             <Tooltip
-              content={mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              content={mounted && theme === "dark" ? messages.nav.switchToLight : messages.nav.switchToDark}
               side="bottom"
             >
               <Button
@@ -398,7 +425,7 @@ export function Navbar() {
                 size="icon"
                 onClick={(event) => toggle(event)}
                 aria-label={
-                  mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+                  mounted && theme === "dark" ? messages.nav.switchToLight : messages.nav.switchToDark
                 }
               >
                 <Sun className="dark-only theme-icon-swap size-4" aria-hidden="true" />
@@ -468,8 +495,8 @@ export function Navbar() {
                               aria-hidden="true"
                             />
                             {workspaceConnected
-                              ? "Drive, Gmail, Calendar & Sync active"
-                              : "Signed in · Cloud sync active"}
+                              ? messages.nav.connectedStatus
+                              : messages.nav.signedInStatus}
                           </p>
                         </div>
                       </div>
@@ -488,17 +515,17 @@ export function Navbar() {
                             className={cn("size-3.5", signingIn && "animate-spin")}
                             aria-hidden="true"
                           />
-                          {signingIn ? "Syncing…" : "Sync Drive, Gmail & Calendar"}
+                          {signingIn ? messages.nav.syncing : messages.nav.syncWorkspace}
                         </button>
                       ) : null}
                     </div>
 
                     <div className="grid grid-cols-2 gap-1 p-2">
                       {[
-                        { label: "Google Drive", href: "/drive", icon: HardDrive },
-                        { label: "Gmail", href: "/gmail", icon: Mail },
-                        { label: "Calendar", href: "/calendar", icon: Calendar },
-                        { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+                        { label: messages.nav.drive, href: "/drive", icon: HardDrive },
+                        { label: messages.nav.gmail, href: "/gmail", icon: Mail },
+                        { label: messages.nav.calendar, href: "/calendar", icon: Calendar },
+                        { label: messages.nav.dashboard, href: "/dashboard", icon: LayoutDashboard },
                       ].map((item) => {
                         const Icon = item.icon;
                         return (
@@ -534,7 +561,7 @@ export function Navbar() {
                         )}
                       >
                         <CreditCard className="size-3.5 shrink-0" aria-hidden="true" />
-                        Pricing &amp; credits
+                        {messages.nav.pricing}
                       </Link>
                       <Link
                         href="/settings"
@@ -548,7 +575,7 @@ export function Navbar() {
                         )}
                       >
                         <Settings className="size-3.5 shrink-0" aria-hidden="true" />
-                        Settings
+                        {messages.nav.settings}
                       </Link>
                       <button
                         type="button"
@@ -561,7 +588,7 @@ export function Navbar() {
                         className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] disabled:opacity-50"
                       >
                         <UserRoundCheck className="size-3.5 shrink-0" aria-hidden="true" />
-                        Switch Google account
+                        {messages.nav.switchAccount}
                       </button>
                       <button
                         type="button"
@@ -573,27 +600,30 @@ export function Navbar() {
                         className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-brand-500 transition-colors hover:bg-brand-500/10"
                       >
                         <LogOut className="size-3.5 shrink-0" aria-hidden="true" />
-                        Sign out
+                        {messages.nav.signOut}
                       </button>
                     </div>
                   </div>
                 ) : null}
               </div>
             ) : (
-              <Tooltip content="Sign in" side="bottom">
+              <Tooltip content={messages.nav.signIn} side="bottom">
                 <Button
                   variant="secondary"
-                  size="icon"
+                  size="md"
                   href="/login"
-                  aria-label="Sign in"
+                  aria-label={messages.nav.signIn}
                   aria-current={isActive("/login") ? "page" : undefined}
                   className={cn(
-                    "border-[var(--surface-line-strong)] text-[var(--text-ink)] hover:border-brand-500/50 hover:bg-brand-500/10 hover:text-brand-500",
+                    "w-10 justify-center px-0 border-[var(--surface-line-strong)] text-[var(--text-ink)] hover:border-brand-500/50 hover:bg-brand-500/10 hover:text-brand-500 xl:w-auto xl:gap-1.5 xl:px-3",
                     isActive("/login") &&
                       "border-brand-500/50 bg-brand-500/10 text-brand-500 hover:bg-brand-500/15",
                   )}
                 >
-                  <CircleUserRound className="size-[18px]" aria-hidden="true" />
+                  <CircleUserRound className="size-[18px] shrink-0" aria-hidden="true" />
+                  <span className="hidden whitespace-nowrap text-[13px] xl:inline">
+                    {messages.nav.signIn}
+                  </span>
                 </Button>
               </Tooltip>
             )}
@@ -609,7 +639,7 @@ export function Navbar() {
               }}
               aria-expanded={mobileOpen}
               aria-controls="mobile-nav"
-              aria-label={mobileOpen ? "Close menu" : "Open menu"}
+              aria-label={mobileOpen ? messages.nav.closeMenu : messages.nav.openMenu}
             >
               {mobileOpen ? (
                 <X className="size-5" aria-hidden="true" />
@@ -649,7 +679,9 @@ export function Navbar() {
                   className="flex h-11 w-full items-center gap-2.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3.5 text-left text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--surface-line-strong)] hover:text-[var(--text-ink)]"
                 >
                   <Search className="size-4 shrink-0" aria-hidden="true" />
-                  <span className="flex-1 truncate">Search {TOOL_COUNT} tools…</span>
+                  <span className="flex-1 truncate">
+                    {fmt(messages.nav.searchToolsCount, { count: TOOL_COUNT })}
+                  </span>
                 </button>
 
                 {/* Account / Sign in at top for effortless thumb access */}
@@ -686,7 +718,7 @@ export function Navbar() {
                             className={cn("size-3.5", signingIn && "animate-spin")}
                             aria-hidden="true"
                           />
-                          {signingIn ? "Syncing…" : "Sync Drive, Gmail & Calendar"}
+                          {signingIn ? messages.nav.syncing : messages.nav.syncWorkspace}
                         </button>
                       ) : (
                         <p className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
@@ -694,7 +726,7 @@ export function Navbar() {
                             className="size-3.5 shrink-0 text-emerald-500"
                             aria-hidden="true"
                           />
-                          Drive, Gmail, Calendar &amp; sync active
+                          {messages.nav.connectedStatus}
                         </p>
                       )}
 
@@ -709,7 +741,7 @@ export function Navbar() {
                           className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 text-xs font-medium text-[var(--text-ink)] transition-colors hover:border-[var(--surface-line-strong)] disabled:opacity-50"
                         >
                           <UserRoundCheck className="size-3.5 shrink-0" aria-hidden="true" />
-                          Switch account
+                          {messages.nav.switchAccount}
                         </button>
                         <button
                           type="button"
@@ -720,7 +752,7 @@ export function Navbar() {
                           className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-brand-500/30 bg-brand-500/10 px-3 text-xs font-medium text-brand-500 transition-colors hover:bg-brand-500/15"
                         >
                           <LogOut className="size-3.5 shrink-0" aria-hidden="true" />
-                          Sign out
+                          {messages.nav.signOut}
                         </button>
                       </div>
                     </div>
@@ -749,10 +781,10 @@ export function Navbar() {
                         </span>
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-semibold text-[var(--text-ink)]">
-                            Sign in with Google
+                            {messages.nav.signInWithGoogle}
                           </span>
                           <span className="block truncate text-xs text-[var(--text-muted)]">
-                            Sync favourites, AI credits &amp; settings
+                            {messages.nav.signInSubtitle}
                           </span>
                         </span>
                       </span>
@@ -763,7 +795,7 @@ export function Navbar() {
                 {/* Categories */}
                 <div>
                   <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                    Browse tools
+                    {messages.nav.browseTools}
                   </p>
                   <ul className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                     <li>
@@ -778,7 +810,7 @@ export function Navbar() {
                         )}
                       >
                         <Home className="size-4 shrink-0 opacity-75" aria-hidden="true" />
-                        <span className="truncate">Home</span>
+                        <span className="truncate">{messages.nav.home}</span>
                       </Link>
                     </li>
                     <li>
@@ -793,7 +825,9 @@ export function Navbar() {
                         )}
                       >
                         <Wrench className="size-4 shrink-0 opacity-75" aria-hidden="true" />
-                        <span className="truncate">All ({TOOL_COUNT})</span>
+                        <span className="truncate">
+                          {messages.toolsBrowser.all} ({TOOL_COUNT})
+                        </span>
                       </Link>
                     </li>
                     {CATEGORIES.map((category) => {
@@ -812,7 +846,7 @@ export function Navbar() {
                             )}
                           >
                             <Icon className="size-4 shrink-0 opacity-75" aria-hidden="true" />
-                            <span className="truncate">{category.navLabel}</span>
+                            <span className="truncate">{messages.categories[category.slug]}</span>
                           </Link>
                         </li>
                       );
@@ -823,12 +857,12 @@ export function Navbar() {
                 {/* Workspace & Library */}
                 <div>
                   <p className="px-1 pb-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                    Workspace &amp; library
+                    {messages.nav.workspaceLibrary}
                   </p>
                   <ul className="grid grid-cols-2 gap-1">
                     {[
-                      ...WORKSPACE_ITEMS.map(({ label, href, icon }) => ({ label, href, icon })),
-                      ...LIBRARY_ITEMS,
+                      ...workspaceItems.map(({ label, href, icon }) => ({ label, href, icon })),
+                      ...libraryItems,
                     ].map((item) => {
                       const Icon = item.icon;
                       const active = isActive(item.href);
@@ -853,41 +887,45 @@ export function Navbar() {
                   </ul>
                 </div>
 
-                {/* Preferences row */}
-                <div className="grid grid-cols-2 gap-2 border-t border-[var(--surface-line)] pt-4">
-                  <Link
-                    href="/settings"
-                    onClick={() => setMobileOpen(false)}
-                    className={cn(
-                      "flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-sm font-medium transition-colors",
-                      isActive("/settings")
-                        ? "border-brand-500/40 bg-brand-500/10 text-brand-500"
-                        : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
-                    )}
-                  >
-                    <Settings className="size-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-                    <span className="truncate">Settings</span>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={(event) => toggle(event)}
-                    aria-label={
-                      mounted && theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
-                    }
-                    className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-2 text-left text-sm font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)]"
-                  >
-                    <Sun
-                      className="dark-only theme-icon-swap size-4 shrink-0 text-[var(--text-muted)]"
-                      aria-hidden="true"
-                    />
-                    <Moon
-                      className="light-only theme-icon-swap size-4 shrink-0 text-[var(--text-muted)]"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {mounted && theme === "dark" ? "Dark mode" : "Light mode"}
-                    </span>
-                  </button>
+                {/* Preferences row + language selector */}
+                <div className="space-y-2 border-t border-[var(--surface-line)] pt-4">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Link
+                      href="/settings"
+                      onClick={() => setMobileOpen(false)}
+                      className={cn(
+                        "flex min-h-11 items-center gap-2.5 rounded-xl border px-3 py-2 text-sm font-medium transition-colors",
+                        isActive("/settings")
+                          ? "border-brand-500/40 bg-brand-500/10 text-brand-500"
+                          : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-ink)] hover:bg-[var(--surface-card-2)]",
+                      )}
+                    >
+                      <Settings className="size-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+                      <span className="truncate">{messages.nav.settings}</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={(event) => toggle(event)}
+                      aria-label={
+                        mounted && theme === "dark" ? messages.nav.switchToLight : messages.nav.switchToDark
+                      }
+                      className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-2 text-start text-sm font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)]"
+                    >
+                      <Sun
+                        className="dark-only theme-icon-swap size-4 shrink-0 text-[var(--text-muted)]"
+                        aria-hidden="true"
+                      />
+                      <Moon
+                        className="light-only theme-icon-swap size-4 shrink-0 text-[var(--text-muted)]"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        {mounted && theme === "dark" ? messages.nav.darkMode : messages.nav.lightMode}
+                      </span>
+                    </button>
+                  </div>
+
+                  <LanguageSwitcher variant="mobile" />
                 </div>
 
                 <PWAInstallButton

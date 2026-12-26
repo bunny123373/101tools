@@ -25,6 +25,18 @@ export default function PrivacyPage() {
       <Prose>
         <p className="text-[13px] text-[var(--text-ink-dim)]">Last updated: {LAST_UPDATED}</p>
 
+        <Callout tone="info" title="App provider & purpose">
+          <p>
+            <strong>App provider:</strong> {SITE.provider} ({SITE.url.replace(/^https?:\/\//, "")}) ·{" "}
+            <a href={`mailto:${SITE.contactEmail}`} className="underline underline-offset-2">
+              {SITE.contactEmail}
+            </a>
+          </p>
+          <p className="mt-1.5">
+            <strong>App purpose:</strong> {SITE.purpose}
+          </p>
+        </Callout>
+
         <h2>The short version</h2>
         <ul>
           <li>
@@ -128,7 +140,20 @@ export default function PrivacyPage() {
           your basic profile (name, email, photo), synced favourites, AI usage counts, and any
           rewarded-ad AI credits in Firebase Firestore so your preferences follow you across
           devices. Google Drive, Gmail, Calendar, and Docs access is only requested if you
-          explicitly choose to connect those features.
+          explicitly choose to connect those features — solely to browse/save files, read or send
+          mail, manage calendar events, and export Docs at your direction.
+        </p>
+        <p>
+          Balu Tools&apos; use and transfer of information received from Google APIs adheres to the{" "}
+          <a
+            href="https://developers.google.com/terms/api-services-user-data-policy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-brand-500 underline underline-offset-2"
+          >
+            Google API Services User Data Policy
+          </a>
+          , including the Limited Use requirements.
         </p>
 
         <h2>Analytics</h2>

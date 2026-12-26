@@ -1,33 +1,28 @@
+import * as React from "react";
 import type { Metadata } from "next";
-import { AdminRequestsClient } from "@/components/admin/AdminRequestsClient";
-import { getStore, describeStore } from "@/lib/storage";
-import { Notice } from "@/components/tools/states";
+import { AdminInboxClient } from "@/components/admin/AdminInboxClient";
+import { getStore } from "@/lib/storage";
 
-export const metadata: Metadata = { title: "Tool requests" };
+export const metadata: Metadata = { title: "Requests & Inbox" };
 export const dynamic = "force-dynamic";
 
 export default async function AdminRequestsPage() {
-  const requests = await getStore().listToolRequests();
-  const store = describeStore();
+  const legacyRequests = await getStore().listToolRequests();
 
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <h2 className="text-sm font-semibold text-[var(--text-ink)]">Tool requests</h2>
-        <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-muted)]">
-          Submissions from the public request form. Mark them pending, planned or completed as you
-          work through them.
+        <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--text-ink)]">
+          Requests &amp; Inbox
+        </h2>
+        <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">
+          Triage submitted tool requests and review contact messages with one-click CSV export.
         </p>
       </div>
 
-      {!store.persistent ? (
-        <Notice tone="warning" title="This list is held in memory.">
-          {store.hint} Requests will disappear when the process restarts. Set{" "}
-          <code className="font-mono text-[12px]">TOOL_REQUESTS_ENDPOINT</code> to persist them.
-        </Notice>
-      ) : null}
-
-      <AdminRequestsClient initial={requests} />
+      <React.Suspense fallback={null}>
+        <AdminInboxClient legacyInitial={legacyRequests} />
+      </React.Suspense>
     </div>
   );
 }

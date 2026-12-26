@@ -20,14 +20,7 @@ export default function RequestToolPage() {
       description="Tell us what you were trying to do. If it doesn't exist, it might be the next thing we build."
       eyebrow="Contribute"
     >
-      <Suspense
-        fallback={
-          <div
-            className="h-96 animate-pulse rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]"
-            aria-hidden="true"
-          />
-        }
-      >
+      <Suspense fallback={null}>
         <StorageWarning persistent={true} mailed={isMailConfigured()} />
 
         <div className="mt-5 rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5 sm:p-6">

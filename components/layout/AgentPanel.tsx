@@ -56,7 +56,8 @@ import {
 } from "@/lib/tools/registry";
 
 const MAX_INPUT_CHARS = 4_000;
-const MAX_COMPOSER_PX = 128;
+const MAX_COMPOSER_ROWS = 6;
+const MAX_COMPOSER_PX = MAX_COMPOSER_ROWS * 24 + 24;
 
 type WidgetView = "messages" | "home";
 
@@ -1061,7 +1062,7 @@ export function AgentPanel({
                     onSubmit();
                   }
                 }}
-                className="max-h-[128px] min-h-[28px] w-full resize-none bg-transparent text-base leading-6 text-[var(--text-ink)] placeholder:text-[var(--text-muted)] focus:outline-none sm:text-[14px]"
+                className="max-h-[168px] min-h-[28px] w-full resize-none bg-transparent text-base leading-6 text-[var(--text-ink)] placeholder:text-[var(--text-muted)] focus:outline-none sm:text-[14px]"
               />
 
               <div className="mt-1.5 flex items-center justify-between">
@@ -1073,7 +1074,7 @@ export function AgentPanel({
                     aria-label="Quick prompts"
                     title="Quick prompts"
                     className={cn(
-                      "grid size-8 place-items-center rounded-full transition-colors disabled:opacity-40",
+                      "grid size-10 place-items-center rounded-full transition-colors disabled:opacity-40 sm:size-8",
                       promptsOpen
                         ? "bg-[var(--surface-card-2)] text-brand-500"
                         : "text-[var(--text-muted)] hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]",
@@ -1087,7 +1088,7 @@ export function AgentPanel({
                     onClick={onClose}
                     aria-label="Attach files in Full AI Chat"
                     title="Attach images, PDFs & Drive in Full AI Chat"
-                    className="grid size-8 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+                    className="grid size-10 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:size-8"
                   >
                     <Paperclip className="size-[17px]" aria-hidden="true" />
                   </Link>
@@ -1097,7 +1098,7 @@ export function AgentPanel({
                     onClick={() => setView("home")}
                     aria-label="Find a tool"
                     title="Find a tool"
-                    className="grid size-8 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+                    className="grid size-10 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:size-8"
                   >
                     <Wrench className="size-[16px]" aria-hidden="true" />
                   </button>
@@ -1108,7 +1109,7 @@ export function AgentPanel({
                       onClick={onResetChat}
                       aria-label="Start new conversation"
                       title="New chat"
-                      className="grid size-8 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)]"
+                      className="grid size-10 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-card-2)] hover:text-[var(--text-ink)] sm:size-8"
                     >
                       <RotateCcw className="size-[15px]" aria-hidden="true" />
                     </button>
@@ -1121,7 +1122,7 @@ export function AgentPanel({
                     onClick={() => abortRef.current?.abort()}
                     aria-label="Stop reply"
                     title="Stop"
-                    className="grid size-8 place-items-center rounded-full bg-[var(--text-ink)] text-[var(--surface-card)] transition-opacity hover:opacity-90"
+                    className="grid size-10 place-items-center rounded-full bg-[var(--text-ink)] text-[var(--surface-card)] transition-opacity hover:opacity-90 sm:size-8"
                   >
                     <Square className="size-3" fill="currentColor" aria-hidden="true" />
                   </button>
@@ -1133,7 +1134,7 @@ export function AgentPanel({
                     aria-label="Send message"
                     title="Send"
                     className={cn(
-                      "grid size-8 place-items-center rounded-full transition-colors",
+                      "grid size-10 place-items-center rounded-full transition-colors sm:size-8",
                       canSend
                         ? "text-brand-500 hover:bg-brand-500/10"
                         : "cursor-not-allowed text-[var(--text-muted)]/45",

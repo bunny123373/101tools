@@ -27,6 +27,13 @@ export default function TermsPage() {
 
         <h2>1. Agreement</h2>
         <p>
+          {SITE.name} is provided by <strong>{SITE.provider}</strong> (contact:{" "}
+          <a href={`mailto:${SITE.contactEmail}`} className="underline underline-offset-2">
+            {SITE.contactEmail}
+          </a>
+          ). {SITE.purpose}
+        </p>
+        <p>
           By using Balu Tools you agree to these terms. If you do not agree, please do not use the
           site. These terms are written to be read; where a clause is unusual we have said why
           rather than burying it.

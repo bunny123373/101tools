@@ -241,7 +241,7 @@ export async function safeFetchText(
   rawUrl: string,
   options: {
     allowHttp?: boolean;
-    method?: "GET" | "POST";
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     headers?: Record<string, string>;
     body?: string;
     timeoutMs?: number;
@@ -253,6 +253,7 @@ export async function safeFetchText(
   const timeoutMs = options.timeoutMs ?? 10_000;
   const maxBytes = options.maxBytes ?? 384 * 1024;
   const maxRedirects = options.maxRedirects ?? 3;
+  const supportsBody = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
 
   const startedAt = Date.now();
   const controller = new AbortController();
@@ -269,7 +270,7 @@ export async function safeFetchText(
           Accept: "application/json, text/html, text/plain, */*;q=0.8",
           ...(options.headers ?? {}),
         },
-        ...(method === "POST" && options.body !== undefined ? { body: options.body } : {}),
+        ...(supportsBody && options.body !== undefined ? { body: options.body } : {}),
         redirect: "manual",
         signal: controller.signal,
       });

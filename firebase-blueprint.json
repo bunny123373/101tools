@@ -365,6 +365,149 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "code", "credits", "totalEarned", "referralCount", "updatedAt"]
+    },
+    "SiteConfig": {
+      "title": "Public Site Configuration",
+      "description": "Admin-managed live site controls and global announcement banner (non-PII, public read, admin write).",
+      "type": "object",
+      "properties": {
+        "bannerEnabled": { "type": "boolean" },
+        "bannerMessage": { "type": "string", "maxLength": 220 },
+        "bannerTone": { "type": "string", "enum": ["info", "promo", "warning"] },
+        "bannerLinkLabel": { "type": "string", "maxLength": 40 },
+        "bannerLinkHref": { "type": "string", "maxLength": 240 },
+        "bannerDismissible": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 240 },
+        "aiToolsPaused": { "type": "boolean" },
+        "showAdSupportedNotice": { "type": "boolean" },
+        "updatedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "bannerEnabled",
+        "bannerMessage",
+        "bannerTone",
+        "bannerDismissible",
+        "maintenanceMode",
+        "aiToolsPaused",
+        "showAdSupportedNotice",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "ToolOverrides": {
+      "title": "Tool Catalog Overrides",
+      "description": "Compact single-document override lists for featured, hidden, beta, and maintenance tools (public read, admin write).",
+      "type": "object",
+      "properties": {
+        "featuredIds": { "type": "array", "items": { "type": "string", "maxLength": 120 } },
+        "hiddenIds": { "type": "array", "items": { "type": "string", "maxLength": 120 } },
+        "betaIds": { "type": "array", "items": { "type": "string", "maxLength": 120 } },
+        "disabledIds": { "type": "array", "items": { "type": "string", "maxLength": 120 } },
+        "updatedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["featuredIds", "hiddenIds", "betaIds", "disabledIds", "updatedBy", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "Admin Audit Log Entry",
+      "description": "Immutable append-only record of administrative actions performed in the control center.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "action": {
+          "type": "string",
+          "enum": [
+            "credits_adjusted",
+            "plan_updated",
+            "site_config_updated",
+            "tool_overrides_updated",
+            "request_status_updated",
+            "request_deleted",
+            "contact_deleted",
+            "upi_reviewed"
+          ]
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["user", "site_config", "tool_catalog", "tool_request", "contact_message", "upi_payment"]
+        },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetType", "targetId", "summary", "createdAt"]
+    },
+    "ProviderConnectionMeta": {
+      "title": "AI Provider Connection Metadata",
+      "description": "Non-secret metadata for a user's BYOK AI provider connection. Plaintext API keys are never persisted here.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "providerId": { "type": "string", "enum": ["gemini", "groq", "openrouter", "huggingface", "cloudflare"] },
+        "connectionName": { "type": "string", "maxLength": 80 },
+        "maskedKey": { "type": "string", "maxLength": 40 },
+        "storageMode": { "type": "string", "enum": ["memory", "encrypted_idb"] },
+        "defaultModel": { "type": "string", "maxLength": 160 },
+        "accountId": { "type": "string", "maxLength": 64 },
+        "isDefault": { "type": "boolean" },
+        "priority": { "type": "integer" },
+        "fallbackEnabled": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["connected", "not_connected", "invalid_key", "rate_limited", "quota_exceeded", "unavailable", "connection_error"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "providerId", "connectionName", "maskedKey", "storageMode", "defaultModel", "isDefault", "priority", "fallbackEnabled", "status", "updatedAt"]
+    },
+    "AiUsageLog": {
+      "title": "AI Platform Usage Log",
+      "description": "Append-only record of provider-reported token usage and latency.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "providerId": { "type": "string", "enum": ["gemini", "groq", "openrouter", "huggingface", "cloudflare"] },
+        "model": { "type": "string", "maxLength": 160 },
+        "requestType": { "type": "string", "enum": ["chat", "test", "model_discovery"] },
+        "latencyMs": { "type": "integer" },
+        "status": { "type": "string", "enum": ["success", "error"] },
+        "fallbackUsed": { "type": "boolean" },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "providerId", "model", "requestType", "latencyMs", "status", "fallbackUsed", "timestamp", "createdAt"]
+    },
+    "PluginExecutionLog": {
+      "title": "Plugin Execution Log",
+      "description": "Append-only sanitized execution log (duration, status, sanitizedError only).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "pluginId": { "type": "string", "maxLength": 80 },
+        "pluginName": { "type": "string", "maxLength": 80 },
+        "actionId": { "type": "string", "maxLength": 60 },
+        "method": { "type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+        "status": { "type": "string", "enum": ["success", "blocked", "error", "approval_required"] },
+        "durationMs": { "type": "integer" },
+        "sanitizedError": { "type": "string", "maxLength": 240 },
+        "executedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "pluginId", "pluginName", "actionId", "method", "status", "durationMs", "executedAt", "createdAt"]
+    },
+    "RestPluginDoc": {
+      "title": "Custom REST API Plugin Manifest",
+      "description": "Non-secret JSON manifest for user-configured REST API plugins.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["developer", "document", "utility", "web", "ai", "custom"] },
+        "enabled": { "type": "boolean" },
+        "manifestJson": { "type": "string", "maxLength": 28000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "category", "enabled", "manifestJson", "updatedAt"]
     }
   },
   "firestore": {
@@ -383,6 +526,22 @@
     "/users/{userId}/customPlugins/{pluginId}": {
       "schema": { "$ref": "#/entities/CustomPlugin" },
       "description": "Private per-user custom prompt and webhook plugin definitions."
+    },
+    "/users/{userId}/providerConnections/{connectionId}": {
+      "schema": { "$ref": "#/entities/ProviderConnectionMeta" },
+      "description": "Private per-user non-secret AI provider connection metadata (never plaintext keys)."
+    },
+    "/users/{userId}/aiUsage/{usageLogId}": {
+      "schema": { "$ref": "#/entities/AiUsageLog" },
+      "description": "Append-only per-user AI provider usage logs."
+    },
+    "/users/{userId}/pluginExecutionLogs/{logId}": {
+      "schema": { "$ref": "#/entities/PluginExecutionLog" },
+      "description": "Append-only sanitized plugin execution logs."
+    },
+    "/users/{userId}/restPlugins/{pluginId}": {
+      "schema": { "$ref": "#/entities/RestPluginDoc" },
+      "description": "Private per-user custom REST API plugin JSON manifests."
     },
     "/users/{userId}/chatThreads/{threadId}": {
       "schema": { "$ref": "#/entities/ChatThread" },
@@ -430,7 +589,11 @@
     },
     "/adminSettings/{settingId}": {
       "schema": { "$ref": "#/entities/CreditAlertConfig" },
-      "description": "Admin-only configuration documents (creditAlerts and upiConfig)."
+      "description": "Admin configuration documents (creditAlerts, upiConfig, siteConfig, toolOverrides)."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable append-only admin activity ledger readable and creatable exclusively by admins."
     },
     "/upiPayments/{paymentId}": {
       "schema": { "$ref": "#/entities/UpiPayment" },

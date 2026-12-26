@@ -52,7 +52,7 @@ export function FavoriteButton({
           event.stopPropagation();
           toggle(toolId, toolName);
         }}
-        className={cn(appearance === "icon" && "-mr-1 -mt-1", className)}
+        className={cn(className)}
       >
         <Heart
           className={cn("size-4 transition-colors", active && "fill-brand-500 text-brand-500")}

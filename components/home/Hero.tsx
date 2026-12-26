@@ -1,17 +1,22 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, LayoutGrid } from "lucide-react";
 import { PLATFORM_STATS } from "@/lib/tools/registry";
+import { useLanguage } from "@/components/providers/LanguageProvider";
 import { SearchBox } from "./SearchBox";
 
-const HERO_STATS = [
-  { value: `${PLATFORM_STATS.tools}+`, label: "Tools" },
-  { value: `${PLATFORM_STATS.categories}`, label: "Categories" },
-  { value: `${PLATFORM_STATS.browserBased}`, label: "Browser based" },
-  { value: "Free", label: "To use" },
-] as const;
-
 export function Hero() {
+  const { messages, fmt } = useLanguage();
+
+  const heroStats = [
+    { value: `${PLATFORM_STATS.tools}+`, label: messages.hero.statTools },
+    { value: `${PLATFORM_STATS.categories}`, label: messages.hero.statCategories },
+    { value: `${PLATFORM_STATS.browserBased}`, label: messages.hero.statBrowserBased },
+    { value: messages.hero.statFree, label: messages.hero.statToUse },
+  ] as const;
+
   return (
     <section className="relative overflow-hidden border-b border-[var(--surface-line)]">
       {/* A single soft radial wash. Kept subtle on purpose — no gradients on
@@ -38,18 +43,17 @@ export function Hero() {
 
           <span className="inline-flex items-center gap-2 rounded-full border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.1em] text-[var(--text-muted)]">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-brand-500" />
-            Free online tools
+            {messages.hero.badge}
           </span>
 
           <h1 className="mt-6 text-4xl font-semibold leading-[1.08] tracking-[-0.03em] text-[var(--text-ink)] sm:text-5xl lg:text-6xl">
-            Simple tools.
+            {messages.hero.titleLine1}
             <br />
-            <span className="text-brand-500">Powerful results.</span>
+            <span className="text-brand-500">{messages.hero.titleLine2}</span>
           </h1>
 
           <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-[var(--text-muted)] sm:text-lg">
-            Fast, private and easy-to-use online tools for images, PDFs, videos, audio, text, AI
-            and developers.
+            {messages.hero.subtitle}
           </p>
 
           <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
@@ -57,15 +61,15 @@ export function Hero() {
               href="/tools"
               className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand-500 px-6 text-sm font-medium text-white transition-colors hover:bg-brand-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
             >
-              Explore Tools
-              <ArrowRight className="size-4" aria-hidden="true" />
+              {messages.hero.exploreTools}
+              <ArrowRight className="size-4 rtl:rotate-180" aria-hidden="true" />
             </Link>
             <Link
               href="#categories"
               className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-[var(--surface-line-strong)] px-6 text-sm font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
             >
               <LayoutGrid className="size-4" aria-hidden="true" />
-              View Categories
+              {messages.hero.viewCategories}
             </Link>
           </div>
 
@@ -75,7 +79,7 @@ export function Hero() {
         </div>
 
         <dl className="mx-auto mt-12 grid max-w-3xl grid-cols-2 gap-px overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-line)] sm:grid-cols-4">
-          {HERO_STATS.map((stat) => (
+          {heroStats.map((stat) => (
             <div
               key={stat.label}
               className="flex flex-col items-center gap-0.5 bg-[var(--surface-card)] px-4 py-4"
@@ -90,15 +94,12 @@ export function Hero() {
           ))}
         </dl>
 
-        {/*
-          Honest framing: most tools run in the browser, but the AI tools and a
-          few server-backed tools genuinely do not. We state the real split
-          rather than claiming 100% offline.
-        */}
         <p className="mx-auto mt-6 max-w-2xl text-center text-[12px] leading-relaxed text-[var(--text-muted)]">
-          {PLATFORM_STATS.browserBased} of {PLATFORM_STATS.tools} tools process your files entirely
-          on your own device. The remaining {PLATFORM_STATS.serverBacked} send data to a server or
-          an AI provider, and each of those pages says so before you use it.
+          {fmt(messages.hero.privacySplit, {
+            browserBased: PLATFORM_STATS.browserBased,
+            tools: PLATFORM_STATS.tools,
+            serverBacked: PLATFORM_STATS.serverBacked,
+          })}
         </p>
       </div>
     </section>

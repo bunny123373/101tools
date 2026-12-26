@@ -4,7 +4,13 @@ import { getResolvedStatusMap } from "@/lib/tools/runtime";
 import { SITE } from "@/lib/site";
 import { organizationJsonLd, websiteJsonLd } from "@/lib/seo";
 import { Hero } from "@/components/home/Hero";
-import { CategoriesSection, ClosingCta, PrivacyStrip, Section } from "@/components/home/Sections";
+import {
+  CategoriesSection,
+  ClosingCta,
+  DemoSection,
+  PrivacyStrip,
+  RecentlyAddedSection,
+} from "@/components/home/Sections";
 import { InstallPrompt, TrendingRail } from "@/components/home/YourToolsRail";
 import { QuickLaunchStrip } from "@/components/home/QuickLaunchStrip";
 import { HomeDemoVideo } from "@/components/home/HomeDemoVideo";
@@ -38,32 +44,21 @@ export default function HomePage() {
         <QuickLaunchStrip />
         <CategoriesSection />
 
-        <Section
-          id="demo"
-          eyebrow="Demo"
-          title="See Balu Tools in action"
-          description="A quick walkthrough of image compression, PDF merging, developer formatting, and Ask AI with Workspace sync."
-          action={{ label: "Explore all tools", href: "/tools" }}
-        >
+        <DemoSection>
           <HomeDemoVideo />
-        </Section>
+        </DemoSection>
 
         <ToolShowcaseSlider popular={popular} newest={newest} statusMap={statusMap} />
 
         <TrendingRail />
 
-        <Section
-          eyebrow="New"
-          title="Recently added"
-          description="The newest additions to the toolbox."
-          action={{ label: "Browse everything", href: "/tools?sort=newest" }}
-        >
+        <RecentlyAddedSection>
           <div className="stagger-grid grid-auto-fill-tools grid gap-2.5 sm:gap-3">
             {newest.slice(0, 6).map((tool) => (
               <ToolCard key={tool.id} tool={tool} status={statusMap[tool.id]} variant="dense" />
             ))}
           </div>
-        </Section>
+        </RecentlyAddedSection>
 
         <FreeTierAdSlot placement="home" />
 

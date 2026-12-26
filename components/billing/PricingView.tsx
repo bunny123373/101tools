@@ -15,6 +15,8 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { useLanguage } from "@/components/providers/LanguageProvider";
+import { AUTH_PRICING_MESSAGES, type AuthPricingMessages } from "@/lib/i18n/auth-pricing";
 import { Callout, PageCta, Prose } from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
 import { PLANS, getEntitlements, type Plan } from "@/lib/billing/plans";
@@ -149,7 +151,9 @@ export function PricingView({
   initialDirectUpiConfig = null,
 }: PricingViewProps) {
   const searchParams = useSearchParams();
-  const { user, signIn, signingIn } = useAuth();
+  const { user, isAdmin, signIn, signingIn } = useAuth();
+  const { locale } = useLanguage();
+  const t = AUTH_PRICING_MESSAGES[locale].pricing;
   const { snapshot, currency, setCurrency, refresh, getIdToken } = useBilling();
 
   const [interval, setInterval] = React.useState<BillingInterval>("yearly");
@@ -418,8 +422,10 @@ export function PricingView({
     setRazorpayNotice(null);
     if (!configured) {
       toast.info(
-        "Payments are not configured yet",
-        "Add your own UPI ID in Admin → Revenue (no Razorpay needed), or connect Razorpay/Stripe keys.",
+        gatewaysPaused ? t.pausedTitle : "Payments are not available yet",
+        isAdmin
+          ? "Add your own UPI ID in Admin → Revenue (no Razorpay needed), or connect Razorpay/Stripe keys."
+          : t.pausedBody,
       );
       return;
     }
@@ -483,8 +489,10 @@ export function PricingView({
     setRazorpayNotice(null);
     if (!configured) {
       toast.info(
-        "Payments are not configured yet",
-        "Add your own UPI ID in Admin → Revenue (no Razorpay needed), or connect Razorpay/Stripe keys.",
+        gatewaysPaused ? t.pausedTitle : "Payments are not available yet",
+        isAdmin
+          ? "Add your own UPI ID in Admin → Revenue (no Razorpay needed), or connect Razorpay/Stripe keys."
+          : t.pausedBody,
       );
       return;
     }
@@ -621,52 +629,62 @@ export function PricingView({
       ) : null}
 
       <section
-        aria-label="Earn free AI credits with rewarded ads"
+        aria-label={t.rewardTitle}
         className="flex flex-col gap-4 rounded-2xl border border-brand-500/35 bg-brand-500/[0.06] p-5 sm:flex-row sm:items-center sm:justify-between"
       >
         <div className="min-w-0 space-y-1">
           <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.09em] text-brand-500">
-            Free unlock · Rewarded ads
+            {t.rewardEyebrow}
           </p>
           <h2 className="text-base font-semibold tracking-[-0.01em] text-[var(--text-ink)]">
-            Watch 1 ad, unlock 10 AI credits
+            {t.rewardTitle}
           </h2>
           <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-            Earn up to 50 bonus AI credits every day (5 ads/day UTC). Credits never expire and
-            unlock AI Chat, Image, Website, Presentation, and Audio tools right away.
+            {t.rewardDesc}
           </p>
         </div>
-        <WatchAdCreditsButton label="Watch ad · +10 credits" variant="primary" className="shrink-0" />
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <WatchAdCreditsButton label={t.rewardCta} variant="primary" className="shrink-0" />
+          {!user ? (
+            <Button variant="secondary" href="/login?next=/pricing" className="shrink-0">
+              {t.signInCreditsCta}
+            </Button>
+          ) : null}
+        </div>
       </section>
 
       {gatewaysPaused && !useDirectUpi ? (
-        <Callout tone="info" title="Payment gateways paused — free ad-supported mode">
-          Hosted payment gateways (Stripe and Razorpay) are currently paused while Balu Tools runs
-          in free, ad-supported mode. All browser-local tools remain 100% free with zero watermarks.
-          To resume gateways later, set <code>PAYMENT_GATEWAYS_PAUSED=false</code> in your server
-          environment.
-          {currency === "INR" ? (
-            <>
-              {" "}
-              (Optional zero-gateway Direct UPI can still be enabled in{" "}
-              <Link href="/admin/revenue" className="font-medium text-brand-500 underline underline-offset-2">
-                Admin → Revenue
-              </Link>
-              .)
-            </>
-          ) : null}
-        </Callout>
+        isAdmin ? (
+          <Callout tone="info" title="Admin · Payment gateways paused">
+            Hosted payment gateways (Stripe and Razorpay) are currently paused while Balu Tools runs
+            in free, ad-supported mode. To resume gateways later, configure{" "}
+            <Link href="/admin/revenue" className="font-medium text-brand-500 underline underline-offset-2">
+              Admin → Revenue
+            </Link>{" "}
+            or enable gateways in your server environment.
+          </Callout>
+        ) : (
+          <Callout tone="info" title={t.pausedTitle}>
+            {t.pausedBody}
+          </Callout>
+        )
       ) : !configured ? (
-        <Callout tone="warning" title="Set up your own UPI ID or connect a gateway">
-          For <strong>Direct UPI with no Razorpay or fees</strong>, add your personal or merchant
-          UPI ID in{" "}
-          <Link href="/admin/revenue" className="font-medium text-brand-500 underline underline-offset-2">
-            Admin → Revenue
-          </Link>{" "}
-          (accepts Google Pay, PhonePe, Paytm &amp; BHIM via QR + UTR verification). You can also
-          connect Razorpay or Stripe keys later if you want automated webhooks. Nothing will ever
-          simulate a fake charge.
-        </Callout>
+        isAdmin ? (
+          <Callout tone="warning" title="Set up your own UPI ID or connect a gateway">
+            For <strong>Direct UPI with no Razorpay or fees</strong>, add your personal or merchant
+            UPI ID in{" "}
+            <Link href="/admin/revenue" className="font-medium text-brand-500 underline underline-offset-2">
+              Admin → Revenue
+            </Link>{" "}
+            (accepts Google Pay, PhonePe, Paytm &amp; BHIM via QR + UTR verification). You can also
+            connect Razorpay or Stripe keys later if you want automated webhooks. Nothing will ever
+            simulate a fake charge.
+          </Callout>
+        ) : (
+          <Callout tone="info" title={t.pausedTitle}>
+            {t.pausedBody}
+          </Callout>
+        )
       ) : null}
 
       {upiClaims.length > 0 ? (
@@ -721,8 +739,8 @@ export function PricingView({
         <div className="inline-flex w-fit items-center gap-1 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] p-1">
           {(
             [
-              { value: "monthly", label: "Monthly" },
-              { value: "yearly", label: "Yearly", badge: "Save 20%" },
+              { value: "monthly", label: t.monthly },
+              { value: "yearly", label: t.yearly, badge: t.save20 },
             ] as const
           ).map((option) => {
             const active = interval === option.value;
@@ -759,21 +777,21 @@ export function PricingView({
           {snapshot?.authenticated ? (
             <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
               <span>
-                Plan:{" "}
+                {t.planLabel}:{" "}
                 <strong className="font-semibold capitalize text-[var(--text-ink)]">
                   {activePlan}
                 </strong>
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums text-[var(--text-ink)]">
-                {snapshot.creditBalance.toLocaleString()} credits
+                {snapshot.creditBalance.toLocaleString()} {t.credits}
               </span>
               {snapshot.hasPortalAccess && stripeConfigured ? (
                 <button
                   type="button"
                   disabled={busyKey === "portal"}
                   onClick={() => void openBillingPortal()}
-                  className="ml-1 inline-flex items-center gap-1 font-medium text-brand-500 hover:underline disabled:opacity-60"
+                  className="ms-1 inline-flex items-center gap-1 font-medium text-brand-500 hover:underline disabled:opacity-60"
                 >
                   Manage billing
                   <ExternalLink className="size-3" aria-hidden="true" />
@@ -819,7 +837,6 @@ export function PricingView({
             interval={interval}
             highlighted={plan.id === "pro"}
             configured={configured}
-            gatewaysPaused={gatewaysPaused}
             stripeConfigured={stripeConfigured}
             useDirectUpi={useDirectUpi}
             useRazorpay={useRazorpay}
@@ -827,6 +844,7 @@ export function PricingView({
             hasPortalAccess={Boolean(snapshot?.hasPortalAccess)}
             busy={busyKey === `plan:${plan.id}` || busyKey === "portal" || signingIn}
             signedIn={Boolean(user)}
+            labels={t}
             onSubscribe={(paidPlan) => void startSubscriptionCheckout(paidPlan)}
             onManage={() => void openBillingPortal()}
           />
@@ -842,24 +860,23 @@ export function PricingView({
           <div>
             <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-brand-500">
               <Coins className="size-3.5" aria-hidden="true" />
-              Pay as you go
+              {t.payAsYouGo}
             </p>
             <h2
               id="credit-packs-heading"
               className="mt-1.5 text-xl font-semibold tracking-[-0.02em] text-[var(--text-ink)] sm:text-2xl"
             >
-              Non-expiring AI credit packs
+              {t.creditPacksTitle}
             </h2>
             <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[var(--text-muted)]">
-              Don&apos;t want a monthly subscription? Top up once. Credits never expire and kick in
-              automatically only after your monthly AI allowance is used up.
+              {t.creditPacksDesc}
             </p>
           </div>
           {snapshot?.authenticated ? (
             <p className="shrink-0 font-mono text-xs tabular-nums text-[var(--text-muted)]">
-              Your balance:{" "}
+              {t.yourBalance}:{" "}
               <span className="font-semibold text-[var(--text-ink)]">
-                {snapshot.creditBalance.toLocaleString()} credits
+                {snapshot.creditBalance.toLocaleString()} {t.credits}
               </span>
             </p>
           ) : null}
@@ -883,14 +900,14 @@ export function PricingView({
                   <h3 className="text-[15px] font-semibold text-[var(--text-ink)]">{pack.name}</h3>
                   {pack.popular ? (
                     <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-brand-500">
-                      Best value
+                      {t.bestValue}
                     </span>
                   ) : null}
                 </div>
 
                 <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[var(--text-ink)]">
                   {pack.credits.toLocaleString()}{" "}
-                  <span className="text-sm font-normal text-[var(--text-muted)]">credits</span>
+                  <span className="text-sm font-normal text-[var(--text-muted)]">{t.credits}</span>
                 </p>
 
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
@@ -921,10 +938,8 @@ export function PricingView({
                       ? `Pay via Direct UPI (${formatMoney(minor, currency)})`
                       : useRazorpay
                         ? `Pay with UPI / Card (${formatMoney(minor, currency)})`
-                        : `Buy ${pack.credits.toLocaleString()} credits`
-                    : gatewaysPaused
-                      ? "Payments paused"
-                      : "Set up Direct UPI or Stripe"}
+                        : `Buy ${pack.credits.toLocaleString()} ${t.credits}`
+                    : t.paymentsPaused}
                 </Button>
               </div>
             );
@@ -936,10 +951,10 @@ export function PricingView({
             <Gift className="mt-0.5 size-4 shrink-0 text-brand-500" aria-hidden="true" />
             <div className="min-w-0">
               <p className="text-[13.5px] font-semibold text-[var(--text-ink)]">
-                Earn +50 free credits per friend
+                {t.earnReferralTitle}
               </p>
               <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                Share your invite link and both of you receive 50 non-expiring AI credits.
+                {t.earnReferralDesc}
               </p>
             </div>
           </div>
@@ -947,8 +962,8 @@ export function PricingView({
             href="/dashboard?tab=referrals"
             className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-brand-500 transition-colors hover:underline"
           >
-            Invite friends
-            <ArrowRight className="size-3.5" aria-hidden="true" />
+            {t.inviteFriends}
+            <ArrowRight className="size-3.5 rtl:rotate-180" aria-hidden="true" />
           </Link>
         </div>
       </section>
@@ -959,24 +974,22 @@ export function PricingView({
             id="compare-heading"
             className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-ink)]"
           >
-            Compare plans side by side
+            {t.compareTitle}
           </h2>
           <p className="text-sm text-[var(--text-muted)]">
-            Every browser-local tool stays free with zero watermarks. Free accounts see quiet,
-            non-intrusive ads or a dismissible support note below tool workspaces — active Pro and
-            Business subscribers never see ads anywhere.
+            {t.compareDesc}
           </p>
         </div>
 
         <div className="overflow-x-auto rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)]">
-          <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[600px] border-collapse text-start text-sm">
             <thead>
               <tr className="border-b border-[var(--surface-line)] bg-[var(--surface-card-2)]">
                 <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                  Capability
+                  {t.capability}
                 </th>
                 <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                  Free
+                  {t.free}
                 </th>
                 <th scope="col" className="px-4 py-3.5 text-xs font-semibold uppercase tracking-[0.06em] text-brand-500">
                   Pro
@@ -1007,16 +1020,15 @@ export function PricingView({
           <Heart className="mt-0.5 size-5 shrink-0 text-brand-500" aria-hidden="true" />
           <div>
             <h2 className="text-sm font-semibold text-[var(--text-ink)]">
-              Prefer a one-time thank-you instead?
+              {t.supportTitle}
             </h2>
             <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">
-              Voluntary donations help cover hosting and are completely separate from subscriptions
-              and AI credit packs.
+              {t.supportDesc}
             </p>
           </div>
         </div>
         <Button variant="secondary" href="/support" className="shrink-0">
-          Support Balu Tools
+          {t.supportCta}
         </Button>
       </div>
 
@@ -1102,7 +1114,6 @@ interface PlanCardProps {
   interval: BillingInterval;
   highlighted: boolean;
   configured: boolean;
-  gatewaysPaused: boolean;
   stripeConfigured: boolean;
   useDirectUpi: boolean;
   useRazorpay: boolean;
@@ -1110,6 +1121,7 @@ interface PlanCardProps {
   hasPortalAccess: boolean;
   busy: boolean;
   signedIn: boolean;
+  labels: AuthPricingMessages["pricing"];
   onSubscribe: (planId: PaidPlanId) => void;
   onManage: () => void;
 }
@@ -1120,7 +1132,6 @@ function PlanCard({
   interval,
   highlighted,
   configured,
-  gatewaysPaused,
   stripeConfigured,
   useDirectUpi,
   useRazorpay,
@@ -1128,6 +1139,7 @@ function PlanCard({
   hasPortalAccess,
   busy,
   signedIn,
+  labels,
   onSubscribe,
   onManage,
 }: PlanCardProps) {
@@ -1155,12 +1167,12 @@ function PlanCard({
         <h2 className="text-base font-semibold text-[var(--text-ink)]">{plan.name}</h2>
         {isCurrent ? (
           <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-emerald-500">
-            Current
+            {labels.currentPlan}
           </span>
         ) : highlighted ? (
           <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-brand-500">
             <Sparkles className="size-3" aria-hidden="true" />
-            Most popular
+            {labels.mostPopular}
           </span>
         ) : null}
       </div>
@@ -1170,10 +1182,10 @@ function PlanCard({
       <div className="mt-5">
         <p className="flex items-baseline gap-1.5">
           <span className="font-mono text-3xl font-semibold tabular-nums text-[var(--text-ink)]">
-            {priceEntry ? formatMoney(displayMinor, currency) : "Free"}
+            {priceEntry ? formatMoney(displayMinor, currency) : labels.free}
           </span>
           {priceEntry ? (
-            <span className="text-[13px] text-[var(--text-muted)]">/month</span>
+            <span className="text-[13px] text-[var(--text-muted)]">{labels.perMonth}</span>
           ) : null}
         </p>
         <p className="mt-1 min-h-[1.25rem] text-xs text-[var(--text-muted)]">
@@ -1182,15 +1194,15 @@ function PlanCard({
               ? priceEntry.yearlySavingsPercent > 0
                 ? `Billed ${formatMoney(priceEntry.yearlyMinor, currency)} yearly (save ~${priceEntry.yearlySavingsPercent}%)`
                 : `Billed ${formatMoney(priceEntry.yearlyMinor, currency)} yearly`
-              : "Billed monthly · cancel anytime"
-            : "Forever free · no card needed"}
+              : labels.billedMonthly
+            : labels.foreverFree}
         </p>
       </div>
 
       <div className="mt-5">
         {paidPlanId === null ? (
           <Button variant="secondary" href="/tools" className="w-full">
-            {isCurrent ? "Keep using Free" : "Explore free tools"}
+            {isCurrent ? labels.keepUsingFree : labels.exploreFreeTools}
           </Button>
         ) : isCurrent && hasPortalAccess && stripeConfigured ? (
           <Button
@@ -1212,9 +1224,7 @@ function PlanCard({
             onClick={() => onSubscribe(paidPlanId)}
           >
             {!configured
-              ? gatewaysPaused
-                ? "Payments paused"
-                : "Set up Direct UPI or Stripe"
+              ? labels.paymentsPaused
               : useDirectUpi
                 ? signedIn
                   ? "Pay via Direct UPI"

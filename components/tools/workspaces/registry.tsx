@@ -196,5 +196,9 @@ export function ToolWorkspace({ tool }: { tool: Tool }) {
     );
   }
 
-  return <Workspace />;
+  return (
+    <React.Suspense fallback={null}>
+      <Workspace />
+    </React.Suspense>
+  );
 }

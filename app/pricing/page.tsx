@@ -28,22 +28,11 @@ export default function PricingPage() {
   return (
     <PageShell
       title="Pricing"
-      description="Every browser-local tool is free forever, supported by quiet, non-intrusive ads. Payment gateways are currently paused."
+      description="Every browser-local tool is free forever with zero watermarks. Earn free AI credits daily or upgrade when you need more."
       eyebrow="Plans & ads"
       className="max-w-[1400px]"
     >
-      <React.Suspense
-        fallback={
-          <div className="grid gap-4 lg:grid-cols-3">
-            {[0, 1, 2].map((i) => (
-              <div
-                key={i}
-                className="h-96 animate-pulse rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)]"
-              />
-            ))}
-          </div>
-        }
-      >
+      <React.Suspense fallback={null}>
         <PricingView
           initialConfigured={paymentsConfigured}
           initialGatewaysPaused={gatewaysPaused}

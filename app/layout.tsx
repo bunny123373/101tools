@@ -4,7 +4,9 @@ import Script from "next/script";
 import "./globals.css";
 
 import { ThemeProvider, THEME_INIT_SCRIPT } from "@/components/layout/theme-provider";
+import { LanguageProvider, LANGUAGE_INIT_SCRIPT } from "@/components/providers/LanguageProvider";
 import { Navbar } from "@/components/layout/Navbar";
+import { SiteAnnouncementBanner } from "@/components/layout/SiteAnnouncementBanner";
 import { Footer } from "@/components/layout/Footer";
 import { Toaster } from "@/components/ui/toaster";
 import { ServiceWorker } from "@/components/layout/ServiceWorker";
@@ -13,6 +15,7 @@ import { FloatingAgent } from "@/components/layout/FloatingAgent";
 import { AuthProvider } from "@/components/providers/AuthProvider";
 import { FirebaseProvider } from "@/components/providers/FirebaseProvider";
 import { PluginProvider } from "@/components/providers/PluginProvider";
+import { AiPlatformProvider } from "@/components/providers/AiPlatformProvider";
 import { AppSettingsEffects } from "@/components/user/AppSettingsEffects";
 import { getAdsConfig } from "@/lib/billing/ads";
 import { SITE } from "@/lib/site";
@@ -118,34 +121,42 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Script id="theme-init" strategy="beforeInteractive">
           {THEME_INIT_SCRIPT}
         </Script>
+        <Script id="lang-init" strategy="beforeInteractive">
+          {LANGUAGE_INIT_SCRIPT}
+        </Script>
         <Script id="pwa-install-capture" strategy="beforeInteractive">
           {`window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.__baluDeferredInstallPrompt=e;},{once:true});`}
         </Script>
         <ThemeProvider>
-          <AuthProvider>
-            <FirebaseProvider>
-              <PluginProvider>
-                <a
-                  href="#main"
-                  className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-lg focus:bg-brand-500 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
-                >
-                  Skip to content
-                </a>
-                <Navbar />
-                <main id="main" className="min-w-0 flex-1">
-                  {children}
-                </main>
-                <Footer />
-                <Toaster />
-                <OfflineIndicator />
-                <ServiceWorker />
-                <AppSettingsEffects />
-                {/* Renders nothing unless a provider is configured, so no page ever
-                    shows a chat button that cannot work. */}
-                <FloatingAgent />
-              </PluginProvider>
-            </FirebaseProvider>
-          </AuthProvider>
+          <LanguageProvider>
+            <AuthProvider>
+              <FirebaseProvider>
+                <PluginProvider>
+                  <AiPlatformProvider>
+                    <a
+                      href="#main"
+                      className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-lg focus:bg-brand-500 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+                    >
+                      Skip to content
+                    </a>
+                    <SiteAnnouncementBanner />
+                    <Navbar />
+                    <main id="main" className="min-w-0 flex-1">
+                      {children}
+                    </main>
+                    <Footer />
+                    <Toaster />
+                    <OfflineIndicator />
+                    <ServiceWorker />
+                    <AppSettingsEffects />
+                    {/* Renders nothing unless a provider is configured, so no page ever
+                        shows a chat button that cannot work. */}
+                    <FloatingAgent />
+                  </AiPlatformProvider>
+                </PluginProvider>
+              </FirebaseProvider>
+            </AuthProvider>
+          </LanguageProvider>
         </ThemeProvider>
       </body>
     </html>

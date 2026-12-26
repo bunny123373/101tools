@@ -37,17 +37,17 @@ export function ToolHeader({ tool, status, className }: ToolHeaderProps) {
       />
 
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between lg:gap-8">
-        <div className="flex min-w-0 flex-1 items-start gap-4">
+        <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:gap-4">
           <span
             aria-hidden="true"
-            className="hidden size-12 shrink-0 place-items-center rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] text-brand-500 transition-[border-color,background-color,transform] duration-200 ease-[var(--ease-out-soft)] hover:border-brand-500/40 hover:bg-brand-500/[0.06] sm:grid"
+            className="grid size-10 shrink-0 place-items-center rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] text-brand-500 transition-[border-color,background-color,transform] duration-200 ease-[var(--ease-out-soft)] hover:border-brand-500/40 hover:bg-brand-500/[0.06] sm:size-12"
           >
-            <ToolIcon name={tool.icon} size={22} />
+            <ToolIcon name={tool.icon} size={20} />
           </span>
 
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-[-0.02em] text-[var(--text-ink)] sm:text-[28px] sm:leading-tight">
+              <h1 className="break-words text-xl font-semibold tracking-[-0.02em] text-[var(--text-ink)] sm:text-[28px] sm:leading-tight">
                 {tool.name}
               </h1>
               <StatusBadge
@@ -56,7 +56,7 @@ export function ToolHeader({ tool, status, className }: ToolHeaderProps) {
               />
             </div>
 
-            <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-[var(--text-muted)]">
+            <p className="mt-1.5 max-w-2xl break-words text-[14px] leading-relaxed text-[var(--text-muted)] sm:mt-2 sm:text-[15px]">
               {tool.intro}
             </p>
 

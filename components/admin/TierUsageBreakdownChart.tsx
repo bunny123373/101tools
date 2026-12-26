@@ -321,9 +321,7 @@ export function TierUsageBreakdownChart({
       ) : null}
 
       <div className="mt-5 h-[260px] w-full sm:h-[300px]">
-        {!mounted ? (
-          <div className="h-full w-full animate-pulse rounded-xl bg-[var(--surface-card-2)]/50" />
-        ) : (
+        {!mounted ? null : (
           <ResponsiveContainer width="100%" height="100%">
             {view === "runs" ? (
               <BarChart data={buckets} margin={{ top: 8, right: 12, left: -10, bottom: 0 }}>

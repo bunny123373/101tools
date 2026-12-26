@@ -438,10 +438,9 @@ service cloud.firestore {
         && data.keys().hasOnly(['ownerId', 'credits', 'earnedToday', 'totalEarned', 'dayKey', 'lastClaimAt', 'updatedAt'])
         && isValidId(data.ownerId)
         && data.ownerId == userId
-        && data.ownerId == request.auth.uid
         && data.credits is int
         && data.credits >= 0
-        && data.credits <= 10000
+        && data.credits <= 100000
         && data.earnedToday is int
         && data.earnedToday >= 0
         && data.earnedToday <= 5
@@ -571,6 +570,189 @@ service cloud.firestore {
         && (!('reviewedBy' in data) || isValidId(data.reviewedBy))
         && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll([
+          'bannerEnabled', 'bannerMessage', 'bannerTone', 'bannerDismissible',
+          'maintenanceMode', 'aiToolsPaused', 'showAdSupportedNotice',
+          'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bannerEnabled', 'bannerMessage', 'bannerTone', 'bannerLinkLabel', 'bannerLinkHref',
+          'bannerDismissible', 'maintenanceMode', 'maintenanceMessage',
+          'aiToolsPaused', 'showAdSupportedNotice', 'updatedBy', 'updatedAt'
+        ])
+        && data.bannerEnabled is bool
+        && data.bannerMessage is string
+        && data.bannerMessage.size() <= 220
+        && data.bannerTone is string
+        && data.bannerTone in ['info', 'promo', 'warning']
+        && isValidOptionalString(data, 'bannerLinkLabel', 40)
+        && (
+          !('bannerLinkHref' in data) ||
+          (
+            data.bannerLinkHref is string
+            && data.bannerLinkHref.size() <= 240
+            && (
+              data.bannerLinkHref == '' ||
+              data.bannerLinkHref.matches('^/([^/].*)?$') ||
+              data.bannerLinkHref.matches('^https?://.+')
+            )
+          )
+        )
+        && data.bannerDismissible is bool
+        && data.maintenanceMode is bool
+        && isValidOptionalString(data, 'maintenanceMessage', 240)
+        && data.aiToolsPaused is bool
+        && data.showAdSupportedNotice is bool
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidToolIdList(listVal) {
+      return listVal is list
+        && listVal.size() <= 120
+        && (
+          listVal.size() == 0 ||
+          (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 120)
+        );
+    }
+
+    function isValidToolOverrides(data) {
+      return data.keys().hasAll(['featuredIds', 'hiddenIds', 'betaIds', 'disabledIds', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['featuredIds', 'hiddenIds', 'betaIds', 'disabledIds', 'updatedBy', 'updatedAt'])
+        && isValidToolIdList(data.featuredIds)
+        && isValidToolIdList(data.hiddenIds)
+        && isValidToolIdList(data.betaIds)
+        && isValidToolIdList(data.disabledIds)
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && data.actorEmail is string
+        && data.actorEmail.size() >= 3
+        && data.actorEmail.size() <= 254
+        && data.action is string
+        && data.action in [
+          'credits_adjusted',
+          'plan_updated',
+          'site_config_updated',
+          'tool_overrides_updated',
+          'request_status_updated',
+          'request_deleted',
+          'contact_deleted',
+          'upi_reviewed'
+        ]
+        && data.targetType is string
+        && data.targetType in [
+          'user',
+          'site_config',
+          'tool_catalog',
+          'tool_request',
+          'contact_message',
+          'upi_payment'
+        ]
+        && isValidId(data.targetId)
+        && data.summary is string
+        && data.summary.size() >= 2
+        && data.summary.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProviderConnection(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'providerId', 'connectionName', 'maskedKey',
+          'storageMode', 'defaultModel', 'isDefault', 'priority',
+          'fallbackEnabled', 'status', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'providerId', 'connectionName', 'maskedKey',
+          'storageMode', 'defaultModel', 'accountId', 'isDefault', 'priority',
+          'fallbackEnabled', 'status', 'lastTestedAt', 'lastLatencyMs',
+          'lastError', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && data.providerId in ['gemini', 'groq', 'openrouter', 'huggingface', 'cloudflare']
+        && data.connectionName is string && data.connectionName.size() >= 2 && data.connectionName.size() <= 80
+        // Reject unmasked plaintext API keys at the database boundary.
+        && data.maskedKey is string && data.maskedKey.size() >= 3 && data.maskedKey.size() <= 40
+        && data.maskedKey.matches('.*•.*')
+        && data.storageMode in ['memory', 'encrypted_idb']
+        && data.defaultModel is string && data.defaultModel.size() >= 1 && data.defaultModel.size() <= 160
+        && (!('accountId' in data) || (data.accountId is string && data.accountId.size() <= 64))
+        && data.isDefault is bool
+        && data.priority is int && data.priority >= 1 && data.priority <= 50
+        && data.fallbackEnabled is bool
+        && data.status in ['connected', 'not_connected', 'invalid_key', 'rate_limited', 'quota_exceeded', 'unavailable', 'connection_error']
+        && (!('lastTestedAt' in data) || (data.lastTestedAt is string && data.lastTestedAt.size() <= 40))
+        && (!('lastLatencyMs' in data) || (data.lastLatencyMs is int && data.lastLatencyMs >= 0 && data.lastLatencyMs <= 120000))
+        && (!('lastError' in data) || (data.lastError is string && data.lastError.size() <= 240))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiUsageEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'providerId', 'model', 'requestType',
+          'latencyMs', 'status', 'fallbackUsed', 'timestamp', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'providerId', 'model', 'requestType',
+          'inputTokens', 'outputTokens', 'totalTokens',
+          'latencyMs', 'status', 'fallbackUsed', 'timestamp', 'createdAt'
+        ])
+        && data.ownerId == userId
+        && data.providerId in ['gemini', 'groq', 'openrouter', 'huggingface', 'cloudflare']
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 160
+        && data.requestType in ['chat', 'test', 'model_discovery']
+        && (!('inputTokens' in data) || (data.inputTokens is int && data.inputTokens >= 0))
+        && (!('outputTokens' in data) || (data.outputTokens is int && data.outputTokens >= 0))
+        && (!('totalTokens' in data) || (data.totalTokens is int && data.totalTokens >= 0))
+        && data.latencyMs is int && data.latencyMs >= 0 && data.latencyMs <= 180000
+        && data.status in ['success', 'error']
+        && data.fallbackUsed is bool
+        && data.timestamp is string && data.timestamp.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPluginExecutionLog(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'pluginId', 'pluginName', 'actionId', 'method',
+          'status', 'durationMs', 'executedAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'pluginId', 'pluginName', 'actionId', 'method',
+          'status', 'httpStatus', 'durationMs', 'sanitizedError', 'executedAt', 'createdAt'
+        ])
+        && data.ownerId == userId
+        && data.pluginId is string && data.pluginId.size() >= 1 && data.pluginId.size() <= 80
+        && data.pluginName is string && data.pluginName.size() >= 1 && data.pluginName.size() <= 80
+        && data.actionId is string && data.actionId.size() >= 1 && data.actionId.size() <= 60
+        && data.method in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
+        && data.status in ['success', 'blocked', 'error', 'approval_required']
+        && (!('httpStatus' in data) || (data.httpStatus is int && data.httpStatus >= 100 && data.httpStatus <= 599))
+        && data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 180000
+        && (!('sanitizedError' in data) || (data.sanitizedError is string && data.sanitizedError.size() <= 240))
+        && data.executedAt is string && data.executedAt.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRestPluginDoc(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'category', 'enabled', 'manifestJson', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'category', 'enabled', 'manifestJson', 'updatedAt'])
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.category in ['developer', 'document', 'utility', 'web', 'ai', 'custom']
+        && data.enabled is bool
+        && data.manifestJson is string && data.manifestJson.size() >= 20 && data.manifestJson.size() <= 28000
         && data.updatedAt is timestamp;
     }
 
@@ -720,6 +902,110 @@ service cloud.firestore {
           && isValidId(userId)
           && isValidId(pluginId)
           && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // Subcollection: Non-secret AI Provider Connections metadata (never plaintext API keys)
+      match /providerConnections/{connectionId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(connectionId)
+          && request.auth.uid == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isVerifiedSignedIn()
+          && request.auth.uid == userId
+          && resource.data.ownerId == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow create, update: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(connectionId)
+          && request.auth.uid == userId
+          && isValidProviderConnection(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(connectionId)
+          && request.auth.uid == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // Subcollection: Append-only AI Usage Logs (provider-returned metrics only)
+      match /aiUsage/{usageLogId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(usageLogId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isVerifiedSignedIn()
+          && (request.auth.uid == userId || isAdmin())
+          && resource.data.ownerId == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(usageLogId)
+          && request.auth.uid == userId
+          && isValidAiUsageEntry(incoming(), userId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Append-only Plugin Execution Logs (sanitized errors only)
+      match /pluginExecutionLogs/{logId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(logId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isVerifiedSignedIn()
+          && (request.auth.uid == userId || isAdmin())
+          && resource.data.ownerId == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow create: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(logId)
+          && request.auth.uid == userId
+          && isValidPluginExecutionLog(incoming(), userId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Custom REST API Plugin Manifests (non-secret JSON)
+      match /restPlugins/{pluginId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(pluginId)
+          && request.auth.uid == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isVerifiedSignedIn()
+          && request.auth.uid == userId
+          && resource.data.ownerId == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow create, update: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(pluginId)
+          && request.auth.uid == userId
+          && isValidRestPluginDoc(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(pluginId)
+          && request.auth.uid == userId
           && exists(/databases/$(database)/documents/users/$(userId));
       }
 
@@ -918,28 +1204,44 @@ service cloud.firestore {
         allow create: if isVerifiedSignedIn()
           && isValidId(userId)
           && rewardId == 'current'
-          && request.auth.uid == userId
           && isValidAdRewardBalance(incoming(), userId)
-          && incoming().dayKey == utcDayKey(request.time)
-          && incoming().credits == 10
-          && incoming().earnedToday == 1
-          && incoming().totalEarned == 10
-          && incoming().lastClaimAt == request.time
           && incoming().updatedAt == request.time
-          && existsAfter(/databases/$(database)/documents/users/$(userId));
+          && (
+            (
+              request.auth.uid == userId
+              && incoming().dayKey == utcDayKey(request.time)
+              && incoming().credits == 10
+              && incoming().earnedToday == 1
+              && incoming().totalEarned == 10
+              && incoming().lastClaimAt == request.time
+              && existsAfter(/databases/$(database)/documents/users/$(userId))
+            ) ||
+            (
+              isAdmin()
+              && incoming().dayKey == utcDayKey(request.time)
+              && incoming().earnedToday == 0
+              && incoming().lastClaimAt == request.time
+              && exists(/databases/$(database)/documents/users/$(userId))
+            )
+          );
 
         allow update: if isVerifiedSignedIn()
           && isValidId(userId)
           && rewardId == 'current'
-          && request.auth.uid == userId
           && isValidAdRewardBalance(incoming(), userId)
           && incoming().ownerId == existing().ownerId
           && incoming().updatedAt == request.time
           && exists(/databases/$(database)/documents/users/$(userId))
           && (
+            // Action 0 (Admin): Adjust AI credits manually
+            (
+              isAdmin()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['credits', 'totalEarned', 'updatedAt'])
+            ) ||
             // Action 1: Claim +10 credits after completing an ad (30s cooldown, 5/day UTC cap)
             (
-              incoming().dayKey == utcDayKey(request.time)
+              request.auth.uid == userId
+              && incoming().dayKey == utcDayKey(request.time)
               && request.time >= existing().lastClaimAt + duration.value(30, 's')
               && incoming().lastClaimAt == request.time
               && incoming().credits == existing().credits + 10
@@ -954,7 +1256,8 @@ service cloud.firestore {
             ) ||
             // Action 2: Spend 1 credit on an AI operation (strictly monotonic decrement)
             (
-              existing().credits >= 1
+              request.auth.uid == userId
+              && existing().credits >= 1
               && incoming().credits == existing().credits - 1
               && incoming().diff(existing()).affectedKeys().hasOnly(['credits', 'updatedAt'])
             )
@@ -1123,10 +1426,12 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    // Admin Settings — email alert thresholds and Direct UPI receiver config
+    // Admin Settings — email alert thresholds, Direct UPI config, live site config, and tool overrides
     match /adminSettings/{settingId} {
       allow get: if (isAdmin() && isValidId(settingId) && settingId == 'creditAlerts')
-        || (isVerifiedSignedIn() && isValidId(settingId) && settingId == 'upiConfig');
+        || (isVerifiedSignedIn() && isValidId(settingId) && settingId == 'upiConfig')
+        || (isValidId(settingId) && settingId == 'siteConfig')
+        || (isValidId(settingId) && settingId == 'toolOverrides');
 
       allow list: if false;
 
@@ -1134,7 +1439,9 @@ service cloud.firestore {
         && isValidId(settingId)
         && (
           (settingId == 'creditAlerts' && isValidCreditAlertConfig(incoming()) && incoming().updatedAt == request.time) ||
-          (settingId == 'upiConfig' && isValidDirectUpiConfig(incoming()) && incoming().updatedAt == request.time)
+          (settingId == 'upiConfig' && isValidDirectUpiConfig(incoming()) && incoming().updatedAt == request.time) ||
+          (settingId == 'siteConfig' && isValidSiteConfig(incoming()) && incoming().updatedAt == request.time) ||
+          (settingId == 'toolOverrides' && isValidToolOverrides(incoming()) && incoming().updatedAt == request.time)
         );
 
       allow update: if isAdmin()
@@ -1172,10 +1479,53 @@ service cloud.firestore {
               'updatedBy',
               'updatedAt'
             ])
+          ) ||
+          (
+            settingId == 'siteConfig'
+            && isValidSiteConfig(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'bannerEnabled',
+              'bannerMessage',
+              'bannerTone',
+              'bannerLinkLabel',
+              'bannerLinkHref',
+              'bannerDismissible',
+              'maintenanceMode',
+              'maintenanceMessage',
+              'aiToolsPaused',
+              'showAdSupportedNotice',
+              'updatedBy',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            settingId == 'toolOverrides'
+            && isValidToolOverrides(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'featuredIds',
+              'hiddenIds',
+              'betaIds',
+              'disabledIds',
+              'updatedBy',
+              'updatedAt'
+            ])
           )
         );
 
       allow delete: if false;
+    }
+
+    // Immutable append-only Admin Audit Logs (strictly admin read/create)
+    match /adminAuditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin() && resource.data.actorUid is string;
+
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAdminAuditLog(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
     }
 
     // Direct UPI Payment Claims — keyed by utr_{12-digit-UTR} for uniqueness, verified by admins only

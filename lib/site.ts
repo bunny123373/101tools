@@ -29,6 +29,11 @@ export const SITE_URL = requiredUrl(
 
 export const SITE = {
   name: "Balu Tools",
+  /** App provider shown on About, Privacy, Terms, Sign-in, and Footer. */
+  provider: process.env.NEXT_PUBLIC_APP_PROVIDER ?? "Balu Tools",
+  /** Clear, concise statement of what this app does and why it exists. */
+  purpose:
+    "Balu Tools provides fast, privacy-first browser utilities for images, PDFs, video, audio, text, developer workflows, and AI tasks — with optional Google Workspace integration to help users browse Drive files, manage Gmail, schedule Calendar events, and save drafts directly inside their own Google account.",
   tagline: "Simple tools. Powerful results.",
   /** Used in the footer, hero and structured data. */
   pitch: "Everything you need. One simple toolbox.",

@@ -364,14 +364,7 @@ export function AdminRevenueClient({ adsStatus }: { adsStatus?: AdminAdsStatus }
         ) : null}
 
         {billingLoading && !billingData ? (
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-24 animate-pulse rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)]"
-              />
-            ))}
-          </div>
+          <p className="text-[13px] text-[var(--text-muted)]">Loading revenue…</p>
         ) : billingData?.stripeConfigured && billingData.subscriptions && billingData.revenue ? (
           <>
             <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">

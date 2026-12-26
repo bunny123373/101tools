@@ -1,8 +1,11 @@
+"use client";
+
 import Link from "next/link";
 import { ArrowRight, Cpu, CloudUpload, Lock } from "lucide-react";
 import { CATEGORIES } from "@/lib/tools/categories";
 import { PLATFORM_STATS, getCategoryCount } from "@/lib/tools/registry";
 import { CategoriesRail } from "@/components/home/CategoriesRail";
+import { useLanguage } from "@/components/providers/LanguageProvider";
 
 /* ------------------------------------------------------------------ */
 /*  Section shell                                                      */
@@ -50,7 +53,7 @@ export function Section({
           >
             {action.label}
             <ArrowRight
-              className="size-3.5 transition-transform duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-0.5 motion-reduce:translate-x-0"
+              className="size-3.5 transition-transform duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-0.5 rtl:rotate-180 motion-reduce:translate-x-0"
               aria-hidden="true"
             />
           </Link>
@@ -66,12 +69,13 @@ export function Section({
 /* ------------------------------------------------------------------ */
 
 export function CategoriesSection() {
+  const { messages } = useLanguage();
   return (
     <Section
       id="categories"
-      eyebrow="Browse"
-      title="Everything, by category"
-      description="Seven focused collections. Pick a category or use the search box to jump straight to a tool."
+      eyebrow={messages.home.categoriesEyebrow}
+      title={messages.home.categoriesTitle}
+      description={messages.home.categoriesDesc}
     >
       <CategoriesRail
         items={CATEGORIES.map((category) => ({
@@ -87,33 +91,35 @@ export function CategoriesSection() {
 /*  Privacy strip                                                      */
 /* ------------------------------------------------------------------ */
 
-const PRIVACY_POINTS = [
-  {
-    icon: Cpu,
-    title: "Runs on your device",
-    body: `${PLATFORM_STATS.browserBased} tools decode and process your files in the browser tab. No upload, no queue, no server copy.`,
-  },
-  {
-    icon: CloudUpload,
-    title: "Says so when it uploads",
-    body: `${PLATFORM_STATS.serverBacked} tools need a server or an AI provider. Those pages show an explicit notice above the workspace.`,
-  },
-  {
-    icon: Lock,
-    title: "Nothing kept",
-    body: "We store tool metadata only — never your files, never the text you type. Local data lives in your browser and you can wipe it in one click.",
-  },
-] as const;
-
 export function PrivacyStrip() {
+  const { messages, fmt } = useLanguage();
+
+  const privacyPoints = [
+    {
+      icon: Cpu,
+      title: messages.home.privacyDeviceTitle,
+      body: fmt(messages.home.privacyDeviceBody, { browserBased: PLATFORM_STATS.browserBased }),
+    },
+    {
+      icon: CloudUpload,
+      title: messages.home.privacyUploadTitle,
+      body: fmt(messages.home.privacyUploadBody, { serverBacked: PLATFORM_STATS.serverBacked }),
+    },
+    {
+      icon: Lock,
+      title: messages.home.privacyNothingTitle,
+      body: messages.home.privacyNothingBody,
+    },
+  ] as const;
+
   return (
     <Section
-      eyebrow="Privacy"
-      title="Where your files actually go"
-      description="Every tool declares its processing mode, and the site reflects that declaration everywhere it appears."
+      eyebrow={messages.home.privacyEyebrow}
+      title={messages.home.privacyTitle}
+      description={messages.home.privacyDesc}
     >
       <div className="stagger-grid grid gap-3 sm:grid-cols-3">
-        {PRIVACY_POINTS.map((point) => (
+        {privacyPoints.map((point) => (
           <div
             key={point.title}
             className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-5"
@@ -142,29 +148,64 @@ export function PrivacyStrip() {
 /* ------------------------------------------------------------------ */
 
 export function ClosingCta() {
+  const { messages } = useLanguage();
   return (
     <section className="motion-fade-up panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-6 text-center sm:p-10">
       <h2 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-ink)] sm:text-2xl">
-        Can&apos;t find the tool you need?
+        {messages.home.closingTitle}
       </h2>
       <p className="mx-auto mt-2.5 max-w-lg text-[14px] leading-relaxed text-[var(--text-muted)]">
-        Tell us what you&apos;re trying to do. Requests are read by a human and directly shape what
-        gets built next.
+        {messages.home.closingBody}
       </p>
       <div className="mt-6 flex flex-col items-stretch justify-center gap-3 sm:flex-row">
         <Link
           href="/request-tool"
           className="inline-flex h-11 items-center justify-center rounded-xl bg-brand-500 px-6 text-sm font-medium text-white transition-colors hover:bg-brand-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
         >
-          Request a tool
+          {messages.home.requestTool}
         </Link>
         <Link
           href="/tools"
           className="inline-flex h-11 items-center justify-center rounded-xl border border-[var(--surface-line-strong)] px-6 text-sm font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
         >
-          Browse all tools
+          {messages.home.browseAllTools}
+        </Link>
+        <Link
+          href="/pricing"
+          className="inline-flex h-11 items-center justify-center rounded-xl border border-[var(--surface-line)] px-6 text-sm font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--surface-line-strong)] hover:text-[var(--text-ink)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+        >
+          {messages.home.viewPricing}
         </Link>
       </div>
     </section>
+  );
+}
+
+export function DemoSection({ children }: { children: React.ReactNode }) {
+  const { messages } = useLanguage();
+  return (
+    <Section
+      id="demo"
+      eyebrow={messages.home.demoEyebrow}
+      title={messages.home.demoTitle}
+      description={messages.home.demoDesc}
+      action={{ label: messages.home.exploreAllTools, href: "/tools" }}
+    >
+      {children}
+    </Section>
+  );
+}
+
+export function RecentlyAddedSection({ children }: { children: React.ReactNode }) {
+  const { messages } = useLanguage();
+  return (
+    <Section
+      eyebrow={messages.home.recentlyAddedEyebrow}
+      title={messages.home.recentlyAddedTitle}
+      description={messages.home.recentlyAddedDesc}
+      action={{ label: messages.home.browseEverything, href: "/tools?sort=newest" }}
+    >
+      {children}
+    </Section>
   );
 }

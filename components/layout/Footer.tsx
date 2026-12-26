@@ -5,47 +5,57 @@ import { usePathname } from "next/navigation";
 import { CATEGORIES } from "@/lib/tools/categories";
 import { SITE } from "@/lib/site";
 import { PWAInstallButton } from "@/components/pwa/PWAInstallButton";
+import { useLanguage } from "@/components/providers/LanguageProvider";
+import { LanguageSwitcher } from "./LanguageSwitcher";
 
 const FULLSCREEN_ROUTES = ["/tools/ai/chat"];
 
-const COLUMNS = [
-  {
-    title: "Tools",
-    links: CATEGORIES.slice(0, 4).map((c) => ({ label: c.name, href: c.route })),
-  },
-  {
-    title: "More tools",
-    links: CATEGORIES.slice(4).map((c) => ({ label: c.name, href: c.route })),
-  },
-  {
-    title: "Resources",
-    links: [
-      { label: "Overview", href: "/landing" },
-      { label: "About", href: "/about" },
-      { label: "Pricing", href: "/pricing" },
-      { label: "Sign in", href: "/login" },
-      { label: "FAQ", href: "/faq" },
-      { label: "Privacy", href: "/privacy" },
-      { label: "Terms", href: "/terms" },
-      { label: "Support us", href: "/support" },
-    ],
-  },
-  {
-    title: "Developer",
-    links: [
-      { label: "GitHub", href: SITE.social.github, external: true },
-      { label: "API", href: "/api-docs" },
-      { label: "Request a tool", href: "/request-tool" },
-      { label: "All tools", href: "/tools" },
-    ],
-  },
-] as const;
-
 export function Footer() {
   const pathname = usePathname();
+  const { messages, fmt } = useLanguage();
+
   if (FULLSCREEN_ROUTES.some((route) => pathname === route || pathname?.startsWith(`${route}/`))) {
     return null;
   }
+
+  const columns = [
+    {
+      title: messages.footer.tools,
+      links: CATEGORIES.slice(0, 4).map((c) => ({
+        label: messages.categories[c.slug],
+        href: c.route,
+      })),
+    },
+    {
+      title: messages.footer.moreTools,
+      links: CATEGORIES.slice(4).map((c) => ({
+        label: messages.categories[c.slug],
+        href: c.route,
+      })),
+    },
+    {
+      title: messages.footer.resources,
+      links: [
+        { label: messages.footer.overview, href: "/landing" },
+        { label: messages.footer.about, href: "/about" },
+        { label: messages.footer.pricing, href: "/pricing" },
+        { label: messages.footer.signIn, href: "/login" },
+        { label: messages.footer.faq, href: "/faq" },
+        { label: messages.footer.privacy, href: "/privacy" },
+        { label: messages.footer.terms, href: "/terms" },
+        { label: messages.footer.supportUs, href: "/support" },
+      ],
+    },
+    {
+      title: messages.footer.developer,
+      links: [
+        { label: "GitHub", href: SITE.social.github, external: true },
+        { label: messages.footer.api, href: "/api-docs" },
+        { label: messages.footer.requestTool, href: "/request-tool" },
+        { label: messages.footer.allTools, href: "/tools" },
+      ],
+    },
+  ] as const;
 
   return (
     <footer className="mt-20 border-t border-[var(--surface-line)] bg-[var(--surface-card)]">
@@ -66,10 +76,14 @@ export function Footer() {
             <p className="mt-3 text-[13px] leading-relaxed text-[var(--text-muted)]">
               {SITE.pitch}
             </p>
+            <p className="mt-2 text-[12px] leading-relaxed text-[var(--text-muted)]/90">
+              Provided by <span className="font-medium text-[var(--text-ink)]">{SITE.provider}</span>{" "}
+              — browser utilities for media, PDFs, text, dev, and AI, with optional Google Workspace sync.
+            </p>
             <PWAInstallButton variant="footer" />
           </div>
 
-          {COLUMNS.map((column) => (
+          {columns.map((column) => (
             <nav key={column.title} aria-label={column.title}>
               <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
                 {column.title}
@@ -104,13 +118,14 @@ export function Footer() {
           ))}
         </div>
 
-        <div className="mt-10 flex flex-col gap-3 border-t border-[var(--surface-line)] pt-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-10 flex flex-col gap-4 border-t border-[var(--surface-line)] pt-6 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[12px] text-[var(--text-muted)]">
-            © {SITE.copyrightYear} Balu Tools. All rights reserved.
+            {fmt(messages.footer.rights, { year: SITE.copyrightYear })}
           </p>
-          <p className="text-[12px] text-[var(--text-muted)]">
-            {SITE.tagline}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-[12px] text-[var(--text-muted)]">{SITE.tagline}</p>
+            <LanguageSwitcher variant="footer" />
+          </div>
         </div>
       </div>
     </footer>

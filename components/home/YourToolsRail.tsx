@@ -39,13 +39,7 @@ export function YourToolsRail() {
   const hasAnything = favoriteCount > 0 || recent.length > 0;
 
   if (!mounted) {
-    // The same shape the empty state produces, so the first client render is
-    // identical to the server's and React has nothing to reconcile.
-    return (
-      <Section eyebrow="Yours" title="Pick up where you left off" className="min-h-[13rem]">
-        <div className="h-32 animate-pulse rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]" />
-      </Section>
-    );
+    return null;
   }
 
   if (!hasAnything) {

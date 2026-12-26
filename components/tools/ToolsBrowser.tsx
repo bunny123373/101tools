@@ -12,16 +12,11 @@ import { Button } from "@/components/ui/button";
 import { Input, Segmented } from "@/components/ui/form";
 import { ToolEmptyState } from "@/components/tools/states";
 import { ToolIcon } from "@/components/tools/ToolIcon";
+import { useLanguage } from "@/components/providers/LanguageProvider";
+import { getToolOverrides, type ToolOverrides } from "@/lib/firebase/admin-console";
 
 type SortMode = "popular" | "az" | "newest" | "category";
 type Density = "grid" | "list";
-
-const SORT_OPTIONS: { value: SortMode; label: string }[] = [
-  { value: "popular", label: "Popular" },
-  { value: "az", label: "A–Z" },
-  { value: "newest", label: "Newest" },
-  { value: "category", label: "Category" },
-];
 
 function sortTools(tools: readonly Tool[], mode: SortMode): readonly Tool[] {
   const list = [...tools];
@@ -65,6 +60,17 @@ export interface ToolsBrowserProps {
  */
 export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserProps) {
   const searchParams = useSearchParams();
+  const { messages, fmt } = useLanguage();
+
+  const sortOptions = React.useMemo<{ value: SortMode; label: string }[]>(
+    () => [
+      { value: "popular", label: messages.toolsBrowser.popular },
+      { value: "az", label: messages.toolsBrowser.az },
+      { value: "newest", label: messages.toolsBrowser.newest },
+      { value: "category", label: messages.toolsBrowser.category },
+    ],
+    [messages],
+  );
 
   const [query, setQuery] = React.useState(searchParams.get("q") ?? "");
   const [category, setCategory] = React.useState<ToolCategory | "all">(
@@ -75,6 +81,21 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
   );
   const [density, setDensity] = React.useState<Density>("grid");
   const [filtersOpen, setFiltersOpen] = React.useState(false);
+  const [overrides, setOverrides] = React.useState<ToolOverrides | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void getToolOverrides()
+      .then((data) => {
+        if (!cancelled) setOverrides(data);
+      })
+      .catch(() => {
+        // Silent fail — static catalog works offline.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Keep the URL in sync so the view can be shared and survives a refresh.
   React.useEffect(() => {
@@ -86,15 +107,36 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
     window.history.replaceState(null, "", next ? `?${next}` : window.location.pathname);
   }, [query, category, sort, lockedCategory]);
 
+  const effectiveTools = React.useMemo(() => {
+    if (!overrides) return tools;
+    const hiddenSet = new Set(overrides.hiddenIds);
+    const featuredSet = new Set(overrides.featuredIds);
+    return tools
+      .filter((t) => !hiddenSet.has(t.id))
+      .map((t) => (featuredSet.has(t.id) ? { ...t, popular: true } : t));
+  }, [tools, overrides]);
+
+  const effectiveStatusMap = React.useMemo(() => {
+    if (!overrides) return statusMap;
+    const next: Record<string, ToolStatus> = { ...(statusMap ?? {}) };
+    for (const id of overrides.betaIds) next[id] = "beta";
+    for (const id of overrides.disabledIds) next[id] = "setup-required";
+    return next;
+  }, [statusMap, overrides]);
+
   const results = React.useMemo(() => {
     const activeCat = lockedCategory ?? (category === "all" ? undefined : category);
+    const hiddenSet = overrides ? new Set(overrides.hiddenIds) : null;
+    const featuredSet = overrides ? new Set(overrides.featuredIds) : null;
     const searched = query.trim()
       ? searchTools(query, { category: activeCat, limit: 200 })
+          .filter((tool) => !hiddenSet?.has(tool.id))
+          .map((tool) => (featuredSet?.has(tool.id) ? { ...tool, popular: true } : tool))
       : activeCat
-        ? tools.filter((tool) => tool.category === activeCat)
-        : tools;
+        ? effectiveTools.filter((tool) => tool.category === activeCat)
+        : effectiveTools;
     return sortTools(searched, sort);
-  }, [query, sort, tools, lockedCategory, category]);
+  }, [query, sort, effectiveTools, lockedCategory, category, overrides]);
 
   const categoryCounts = React.useMemo(() => {
     const counts = new Map<ToolCategory, number>();
@@ -116,25 +158,25 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
         <div className="relative flex-1">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--text-muted)]"
+            className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-[var(--text-muted)]"
           />
           <label htmlFor="tools-search" className="sr-only">
-            Search tools
+            {messages.toolsBrowser.searchLabel}
           </label>
           <Input
             id="tools-search"
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search tools by name, description or keyword…"
-            className="h-11 pl-9 pr-9 [&::-webkit-search-cancel-button]:hidden"
+            placeholder={messages.toolsBrowser.searchPlaceholder}
+            className="h-11 ps-9 pe-9 [&::-webkit-search-cancel-button]:hidden"
           />
           {query ? (
             <button
               type="button"
               onClick={() => setQuery("")}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-[var(--text-muted)] hover:text-[var(--text-ink)]"
+              aria-label={messages.toolsBrowser.clearSearch}
+              className="absolute end-2.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-[var(--text-muted)] hover:text-[var(--text-ink)]"
             >
               <X className="size-3.5" />
             </button>
@@ -150,9 +192,9 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
               aria-controls="tools-filters"
             >
               <SlidersHorizontal className="size-4" aria-hidden="true" />
-              Filter
+              {messages.toolsBrowser.filter}
               {category !== "all" ? (
-                <span className="ml-0.5 size-1.5 rounded-full bg-current" aria-hidden="true" />
+                <span className="ms-0.5 size-1.5 rounded-full bg-current" aria-hidden="true" />
               ) : null}
             </Button>
           ) : null}
@@ -164,8 +206,8 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
             onChange={setDensity}
             className="w-auto"
             options={[
-              { value: "grid", label: "", icon: <LayoutGrid className="size-3.5" />, title: "Grid view" },
-              { value: "list", label: "", icon: <List className="size-3.5" />, title: "List view" },
+              { value: "grid", label: "", icon: <LayoutGrid className="size-3.5" />, title: messages.toolsBrowser.gridView },
+              { value: "list", label: "", icon: <List className="size-3.5" />, title: messages.toolsBrowser.listView },
             ]}
           />
         </div>
@@ -184,7 +226,7 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
             <CategoryPill
               active={category === "all"}
               onClick={() => setCategory("all")}
-              label="All"
+              label={messages.toolsBrowser.all}
               count={tools.length}
             />
             {CATEGORIES.map((item) => {
@@ -195,7 +237,7 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
                   key={item.slug}
                   active={category === item.slug}
                   onClick={() => setCategory(category === item.slug ? "all" : item.slug)}
-                  label={item.navLabel}
+                  label={messages.categories[item.slug]}
                   count={count}
                   icon={item.icon}
                 />
@@ -205,14 +247,16 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
         ) : null}
 
         <div className="scrollbar-none -mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-0.5">
-          <span className="shrink-0 text-[12px] text-[var(--text-muted)]">Sort</span>
+          <span className="shrink-0 text-[12px] text-[var(--text-muted)]">
+            {messages.toolsBrowser.sort}
+          </span>
           <Segmented
-            label="Sort tools"
+            label={messages.toolsBrowser.sort}
             size="sm"
             value={sort}
             onChange={setSort}
             className="w-auto shrink-0"
-            options={SORT_OPTIONS}
+            options={sortOptions}
           />
         </div>
       </div>
@@ -221,13 +265,13 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--surface-line)] pt-4">
         <p className="text-[13px] text-[var(--text-muted)]" role="status" aria-live="polite">
           <span className="font-mono tabular-nums text-[var(--text-ink)]">{results.length}</span>{" "}
-          {results.length === 1 ? "tool" : "tools"}
-          {query.trim() ? ` matching “${query.trim()}”` : ""}
+          {results.length === 1 ? messages.toolsBrowser.tool : messages.toolsBrowser.tools}
+          {query.trim() ? ` ${fmt(messages.toolsBrowser.matching, { query: query.trim() })}` : ""}
         </p>
         {hasFilters ? (
           <Button variant="ghost" size="sm" onClick={reset}>
             <X className="size-3.5" aria-hidden="true" />
-            Clear filters
+            {messages.toolsBrowser.clearFilters}
           </Button>
         ) : null}
       </div>
@@ -236,26 +280,26 @@ export function ToolsBrowser({ tools, lockedCategory, statusMap }: ToolsBrowserP
       {results.length === 0 ? (
         <div className="panel-hover rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)]">
           <ToolEmptyState
-            title={`No tools match “${query.trim()}”`}
-            description="Try a different keyword, or clear the filters to see everything."
+            title={fmt(messages.toolsBrowser.noMatchTitle, { query: query.trim() })}
+            description={messages.toolsBrowser.noMatchDesc}
             icon={<Search className="size-5" />}
           >
             <Button variant="secondary" size="sm" onClick={reset} className="mt-1">
-              Clear filters
+              {messages.toolsBrowser.clearFilters}
             </Button>
           </ToolEmptyState>
         </div>
       ) : density === "grid" ? (
         <div className="stagger-grid grid-auto-fill-tools grid gap-2.5 sm:gap-3">
           {results.map((tool) => (
-            <ToolCard key={tool.id} tool={tool} status={statusMap?.[tool.id]} />
+            <ToolCard key={tool.id} tool={tool} status={effectiveStatusMap?.[tool.id]} />
           ))}
         </div>
       ) : (
         <ul className="stagger-grid grid gap-2">
           {results.map((tool) => (
             <li key={tool.id}>
-              <ToolCard key={tool.id} tool={tool} status={statusMap?.[tool.id]} variant="row" />
+              <ToolCard key={tool.id} tool={tool} status={effectiveStatusMap?.[tool.id]} variant="row" />
             </li>
           ))}
         </ul>

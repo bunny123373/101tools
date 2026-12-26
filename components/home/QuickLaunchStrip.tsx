@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { useAuth } from "@/components/providers/AuthProvider";
+import { useLanguage } from "@/components/providers/LanguageProvider";
 
 interface ShortcutItem {
   id: string;
@@ -25,62 +26,67 @@ interface ShortcutItem {
   highlight?: boolean;
 }
 
-const SHORTCUTS: readonly ShortcutItem[] = [
-  {
-    id: "ai-chat",
-    title: "AI Chat",
-    subtitle: "Saved threads & Docs",
-    href: "/tools/ai/chat",
-    icon: MessageSquareText,
-    highlight: true,
-  },
-  {
-    id: "drive",
-    title: "Google Drive",
-    subtitle: "Browse & attach files",
-    href: "/drive",
-    icon: FolderOpen,
-    workspaceKey: "drive",
-  },
-  {
-    id: "gmail",
-    title: "Gmail",
-    subtitle: "Read & draft replies",
-    href: "/gmail",
-    icon: Mail,
-    workspaceKey: "gmail",
-  },
-  {
-    id: "calendar",
-    title: "Calendar",
-    subtitle: "Events & quick add",
-    href: "/calendar",
-    icon: Calendar,
-    workspaceKey: "calendar",
-  },
-  {
-    id: "plugins",
-    title: "Plugin Hub",
-    subtitle: "Templates & macros",
-    href: "/plugins",
-    icon: Puzzle,
-  },
-];
-
 export function QuickLaunchStrip({
   className,
-  heading = "Quick launch",
+  heading,
 }: {
   className?: string;
   heading?: string;
 }) {
   const { authReady, connectedServices, isAuthenticated } = useAuth();
+  const { messages } = useLanguage();
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const [scrollState, setScrollState] = React.useState({
     canLeft: false,
     canRight: false,
     ratio: 0,
   });
+
+  const resolvedHeading = heading ?? messages.quickLaunch.heading;
+  const shortcuts: readonly ShortcutItem[] = React.useMemo(
+    () => [
+      {
+        id: "ai-chat",
+        title: messages.quickLaunch.aiChat,
+        subtitle: messages.quickLaunch.aiChatSub,
+        href: "/tools/ai/chat",
+        icon: MessageSquareText,
+        highlight: true,
+      },
+      {
+        id: "drive",
+        title: messages.nav.drive,
+        subtitle: messages.quickLaunch.driveSub,
+        href: "/drive",
+        icon: FolderOpen,
+        workspaceKey: "drive",
+      },
+      {
+        id: "gmail",
+        title: messages.nav.gmail,
+        subtitle: messages.quickLaunch.gmailSub,
+        href: "/gmail",
+        icon: Mail,
+        workspaceKey: "gmail",
+      },
+      {
+        id: "calendar",
+        title: messages.nav.calendar,
+        subtitle: messages.quickLaunch.calendarSub,
+        href: "/calendar",
+        icon: Calendar,
+        workspaceKey: "calendar",
+      },
+      {
+        id: "plugins",
+        title: messages.nav.plugins,
+        subtitle: messages.quickLaunch.pluginsSub,
+        href: "/plugins",
+        icon: Puzzle,
+      },
+    ],
+    [messages],
+  );
 
   const syncScroll = React.useCallback(() => {
     const el = trackRef.current;
@@ -109,19 +115,19 @@ export function QuickLaunchStrip({
   const hasOverflow = scrollState.canLeft || scrollState.canRight;
 
   return (
-    <section aria-label={heading} className={cn("min-w-0", className)}>
+    <section aria-label={resolvedHeading} className={cn("min-w-0", className)}>
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-baseline gap-2.5">
           <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-[var(--text-ink)]">
-            {heading}
+            {resolvedHeading}
           </h2>
           {authReady && isAuthenticated ? (
             <span className="truncate text-[12px] text-[var(--text-muted)]">
-              Google session active
+              {messages.quickLaunch.sessionActive}
             </span>
           ) : (
             <span className="truncate text-[12px] text-[var(--text-muted)]">
-              Workspace shortcuts
+              {messages.quickLaunch.shortcuts}
             </span>
           )}
         </div>
@@ -157,7 +163,7 @@ export function QuickLaunchStrip({
           onScroll={syncScroll}
           className="scrollbar-none flex snap-x snap-mandatory gap-1.5 overflow-x-auto lg:grid lg:grid-cols-5 lg:gap-1.5 lg:overflow-visible"
         >
-          {SHORTCUTS.map((item) => {
+          {shortcuts.map((item) => {
             const Icon = item.icon;
             const isConnected =
               item.workspaceKey && authReady ? connectedServices[item.workspaceKey] : false;
@@ -193,7 +199,7 @@ export function QuickLaunchStrip({
                     </span>
                     {isConnected ? (
                       <span className="shrink-0 text-[11px] font-medium text-emerald-500">
-                        · Active
+                        · {messages.quickLaunch.active}
                       </span>
                     ) : null}
                   </span>

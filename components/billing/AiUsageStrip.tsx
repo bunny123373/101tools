@@ -60,19 +60,7 @@ export function AiUsageStrip({ compact = false, className }: AiUsageStripProps) 
   const meta = STATE_META[state];
 
   if (!snapshot && loading) {
-    return (
-      <div
-        aria-hidden="true"
-        className={cn(
-          "flex items-center justify-between gap-4 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)]/60 px-3.5",
-          compact ? "h-9 py-1.5" : "min-h-11 py-2.5",
-          className,
-        )}
-      >
-        <div className="h-3 w-40 animate-pulse rounded bg-[var(--surface-card-2)]" />
-        <div className="h-3 w-24 animate-pulse rounded bg-[var(--surface-card-2)]" />
-      </div>
-    );
+    return null;
   }
 
   if (!snapshot) return null;

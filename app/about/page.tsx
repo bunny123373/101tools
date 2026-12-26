@@ -21,6 +21,18 @@ export default function AboutPage() {
       eyebrow="About"
     >
       <Prose>
+        <Callout tone="info" title="App provider & purpose">
+          <p>
+            <strong>Provider:</strong> {SITE.provider} ({SITE.url.replace(/^https?:\/\//, "")}) ·{" "}
+            <a href={`mailto:${SITE.contactEmail}`} className="underline underline-offset-2">
+              {SITE.contactEmail}
+            </a>
+          </p>
+          <p className="mt-1.5">
+            <strong>Purpose:</strong> {SITE.purpose}
+          </p>
+        </Callout>
+
         <p>
           Balu Tools is a collection of {TOOL_COUNT} small utilities across{" "}
           {CATEGORIES.length} categories — images, PDFs, video, audio, text, AI and developer tools.

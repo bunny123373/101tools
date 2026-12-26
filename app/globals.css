@@ -377,7 +377,7 @@
 }
 
 @utility grid-auto-fill-tools {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 165px), 1fr));
   @media (width >= 40rem) {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
   }
@@ -478,22 +478,20 @@
     filter 180ms var(--ease-out-soft);
 }
 
-/* Gentle cascade for card grids — capped at 260ms so long grids stay snappy. */
+/* Snappy cascade for card grids — capped at 120ms so long grids respond immediately. */
 .stagger-grid > * {
-  animation: fade-up 0.4s var(--ease-out-soft) both;
+  animation: fade-up 0.24s var(--ease-out-soft) both;
 }
 .stagger-grid > *:nth-child(1) { animation-delay: 0ms; }
-.stagger-grid > *:nth-child(2) { animation-delay: 26ms; }
-.stagger-grid > *:nth-child(3) { animation-delay: 52ms; }
-.stagger-grid > *:nth-child(4) { animation-delay: 78ms; }
-.stagger-grid > *:nth-child(5) { animation-delay: 104ms; }
-.stagger-grid > *:nth-child(6) { animation-delay: 130ms; }
-.stagger-grid > *:nth-child(7) { animation-delay: 156ms; }
-.stagger-grid > *:nth-child(8) { animation-delay: 182ms; }
-.stagger-grid > *:nth-child(9) { animation-delay: 204ms; }
-.stagger-grid > *:nth-child(10) { animation-delay: 224ms; }
-.stagger-grid > *:nth-child(11) { animation-delay: 242ms; }
-.stagger-grid > *:nth-child(n + 12) { animation-delay: 260ms; }
+.stagger-grid > *:nth-child(2) { animation-delay: 14ms; }
+.stagger-grid > *:nth-child(3) { animation-delay: 28ms; }
+.stagger-grid > *:nth-child(4) { animation-delay: 42ms; }
+.stagger-grid > *:nth-child(5) { animation-delay: 56ms; }
+.stagger-grid > *:nth-child(6) { animation-delay: 70ms; }
+.stagger-grid > *:nth-child(7) { animation-delay: 84ms; }
+.stagger-grid > *:nth-child(8) { animation-delay: 98ms; }
+.stagger-grid > *:nth-child(9) { animation-delay: 108ms; }
+.stagger-grid > *:nth-child(n + 10) { animation-delay: 120ms; }
 
 /* Interactive tool, category, and plugin cards. */
 .card-hover {

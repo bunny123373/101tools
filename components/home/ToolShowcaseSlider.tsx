@@ -18,6 +18,7 @@ import { ToolIcon } from "@/components/tools/ToolIcon";
 import { FavoriteButton } from "@/components/user/FavoriteButton";
 import { useFavorites, useRecent } from "@/lib/user/hooks";
 import { useMounted } from "@/lib/hooks";
+import { useLanguage } from "@/components/providers/LanguageProvider";
 import {
   resolveClientToolStatus,
   useClientLiveCapabilities,
@@ -33,47 +34,10 @@ interface TabDef {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const TABS: readonly TabDef[] = [
-  {
-    id: "popular",
-    label: "Popular",
-    viewAllHref: "/tools",
-    viewAllLabel: "All tools",
-    icon: Zap,
-  },
-  {
-    id: "new",
-    label: "New",
-    viewAllHref: "/tools?sort=newest",
-    viewAllLabel: "Browse newest",
-    icon: Sparkles,
-  },
-  {
-    id: "recent",
-    label: "Recent",
-    viewAllHref: "/recent",
-    viewAllLabel: "View history",
-    icon: Clock,
-  },
-  {
-    id: "favorites",
-    label: "Favourites",
-    viewAllHref: "/favorites",
-    viewAllLabel: "Manage saved",
-    icon: Heart,
-  },
-];
-
 export interface ToolShowcaseSliderProps {
   popular: readonly Tool[];
   newest: readonly Tool[];
   statusMap: Record<string, ToolStatus>;
-}
-
-function processingLabel(processing: Tool["processing"]): string {
-  if (processing === "local") return "On device";
-  if (processing === "ai") return "AI powered";
-  return "Server";
 }
 
 function padTwo(n: number): string {
@@ -81,6 +45,7 @@ function padTwo(n: number): string {
 }
 
 export function ToolShowcaseSlider({ popular, newest, statusMap }: ToolShowcaseSliderProps) {
+  const { messages } = useLanguage();
   const [activeTab, setActiveTab] = React.useState<ShowcaseTab>("popular");
   const trackRef = React.useRef<HTMLDivElement | null>(null);
   const [progress, setProgress] = React.useState(0);
@@ -92,6 +57,46 @@ export function ToolShowcaseSlider({ popular, newest, statusMap }: ToolShowcaseS
   const { ids: favoriteIds, count: favoriteCount } = useFavorites();
   const { recent } = useRecent();
   const caps = useClientLiveCapabilities();
+
+  const tabs = React.useMemo<readonly TabDef[]>(
+    () => [
+      {
+        id: "popular",
+        label: messages.showcase.popular,
+        viewAllHref: "/tools",
+        viewAllLabel: messages.showcase.allTools,
+        icon: Zap,
+      },
+      {
+        id: "new",
+        label: messages.showcase.newTab,
+        viewAllHref: "/tools?sort=newest",
+        viewAllLabel: messages.showcase.browseNewest,
+        icon: Sparkles,
+      },
+      {
+        id: "recent",
+        label: messages.showcase.recent,
+        viewAllHref: "/recent",
+        viewAllLabel: messages.showcase.viewHistory,
+        icon: Clock,
+      },
+      {
+        id: "favorites",
+        label: messages.showcase.favorites,
+        viewAllHref: "/favorites",
+        viewAllLabel: messages.showcase.manageSaved,
+        icon: Heart,
+      },
+    ],
+    [messages],
+  );
+
+  const localizedProcessingLabel = (processing: Tool["processing"]): string => {
+    if (processing === "local") return messages.showcase.onDevice;
+    if (processing === "ai") return messages.showcase.aiPowered;
+    return messages.showcase.server;
+  };
 
   const activeItems = React.useMemo<readonly Tool[]>(() => {
     if (activeTab === "popular") return popular;
@@ -151,19 +156,13 @@ export function ToolShowcaseSlider({ popular, newest, statusMap }: ToolShowcaseS
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
     event.preventDefault();
-    const index = TABS.findIndex((t) => t.id === activeTab);
+    const index = tabs.findIndex((t) => t.id === activeTab);
     const delta = event.key === "ArrowRight" ? 1 : -1;
-    const next = TABS[(index + delta + TABS.length) % TABS.length];
+    const next = tabs[(index + delta + tabs.length) % tabs.length];
     if (next) setActiveTab(next.id);
   };
 
-  const currentTab: TabDef = TABS.find((t) => t.id === activeTab) ?? {
-    id: "popular",
-    label: "Popular",
-    viewAllHref: "/tools",
-    viewAllLabel: "All tools",
-    icon: Zap,
-  };
+  const currentTab: TabDef = tabs.find((t) => t.id === activeTab) ?? tabs[0]!;
   const currentPosition =
     activeItems.length > 0 ? Math.min(activeItems.length, Math.max(1, Math.round(progress * (activeItems.length - 1)) + 1)) : 0;
 
@@ -191,7 +190,7 @@ export function ToolShowcaseSlider({ popular, newest, statusMap }: ToolShowcaseS
             onKeyDown={handleTabKeyDown}
             className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[var(--surface-line)] bg-[var(--surface-canvas)] p-1 scrollbar-none"
           >
-            {TABS.map((tab) => {
+            {tabs.map((tab) => {
               const Icon = tab.icon;
               const selected = tab.id === activeTab;
               const count =
@@ -325,10 +324,12 @@ export function ToolShowcaseSlider({ popular, newest, statusMap }: ToolShowcaseS
                 >
                   <Link
                     href={tool.route}
+                    prefetch={false}
                     className={cn(
-                      "flex h-full flex-col rounded-[12px] border border-[var(--surface-line)] bg-[var(--surface-canvas)] p-4",
+                      "flex h-full min-w-0 flex-col rounded-[12px] border border-[var(--surface-line)] bg-[var(--surface-canvas)] p-4",
                       "transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-out-soft)]",
                       "hover:border-[var(--surface-line-strong)] hover:bg-[var(--surface-card-2)]",
+                      "active:scale-[0.98] active:border-brand-500/50 active:bg-[var(--surface-card-2)]",
                       "focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-500",
                     )}
                   >
@@ -340,7 +341,7 @@ export function ToolShowcaseSlider({ popular, newest, statusMap }: ToolShowcaseS
                         <ToolIcon name={tool.icon} size={18} />
                       </span>
 
-                      <div className="min-w-0 flex-1 pr-8">
+                      <div className="min-w-0 flex-1 pr-10">
                         <span className="block font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                           {padTwo(index + 1)}
                         </span>
@@ -357,9 +358,9 @@ export function ToolShowcaseSlider({ popular, newest, statusMap }: ToolShowcaseS
                     {/* Zero-pill unboxed metadata row */}
                     <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--surface-line)] pt-3">
                       <div className="flex min-w-0 items-center gap-1.5 truncate text-[12px] text-[var(--text-muted)]">
-                        <span>{category.navLabel}</span>
+                        <span>{messages.categories[category.slug] ?? category.navLabel}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{processingLabel(tool.processing)}</span>
+                        <span>{localizedProcessingLabel(tool.processing)}</span>
                         {statusNote ? (
                           <>
                             <span aria-hidden="true">·</span>

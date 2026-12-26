@@ -60,15 +60,15 @@ function createFirestoreInstance(): Firestore {
   // real Firestore errors (offline, configuration, permission-denied) visible.
   setLogLevel("error");
   try {
-    // Force XHR long-polling with the maximum 30s timeout instead of WebChannel
-    // streaming (experimentalAutoDetectLongPolling is already the SDK default and
-    // still opens a streaming Listen channel first, which can abort immediately with
-    // `code=unavailable: The operation could not be completed` in sandboxed iframes,
-    // buffering proxies, or restrictive networks).
+    // Use WebChannel auto-detection so healthy HTTP/2 connections stream immediately
+    // while buffering proxies or restrictive iframes automatically fall back to
+    // long-polling. Cap fallback polls at 10s instead of forcing 30s XHR long-polling,
+    // which otherwise stalls past Firestore's 10s online-state timeout and logs a
+    // false "Could not reach Cloud Firestore backend" error.
     const settings: FirestoreSettings = {
-      experimentalForceLongPolling: true,
+      experimentalAutoDetectLongPolling: true,
       experimentalLongPollingOptions: {
-        timeoutSeconds: 30,
+        timeoutSeconds: 10,
       },
       ignoreUndefinedProperties: true,
     };
@@ -251,7 +251,7 @@ async function probeFirestoreEndpoint(): Promise<EndpointProbeResult> {
     return "invalid";
   }
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), 6000);
   try {
     const res = await fetch(
       `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/${encodeURIComponent(firestoreDatabaseId)}/documents/test/connection?key=${encodeURIComponent(cfg.apiKey)}`,
@@ -340,14 +340,32 @@ async function testConnection() {
       auth.authStateReady(),
       new Promise<void>((resolve) => setTimeout(resolve, 3000)),
     ]);
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      scheduleConnectionRetryOnOnline();
+      return;
+    }
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      connectionTestStarted = false;
+      const onVisibilityChange = () => {
+        if (document.visibilityState === "visible") {
+          document.removeEventListener("visibilitychange", onVisibilityChange);
+          void testConnection();
+        }
+      };
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      return;
+    }
     await getDocFromServer(doc(db, "test", "connection"));
   } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.includes("the client is offline") &&
-      (await probeFirestoreEndpoint()) === "invalid"
-    ) {
-      console.error("Please check your Firebase configuration.");
+    const code = (error as { code?: string })?.code ?? "";
+    const msg = error instanceof Error ? error.message.toLowerCase() : "";
+    if (msg.includes("the client is offline") || code === "unavailable") {
+      const recheck = await probeFirestoreEndpoint();
+      if (recheck === "invalid") {
+        console.error("Please check your Firebase configuration.");
+      } else {
+        scheduleConnectionRetryOnOnline();
+      }
     }
     // Skip logging for permission-denied or transient offline timeouts on this startup probe.
   }

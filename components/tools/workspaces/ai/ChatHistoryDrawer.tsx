@@ -279,15 +279,9 @@ export function ChatHistoryDrawer({
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-2.5">
         {loading && threads.length === 0 ? (
-          <div className="space-y-2 px-1 py-2">
-            {[0, 1, 2].map((i) => (
-              <div
-                key={i}
-                className="h-12 animate-pulse rounded-xl bg-[var(--surface-card)]/70"
-                aria-hidden="true"
-              />
-            ))}
-          </div>
+          <p className="px-2 py-8 text-center text-[12.5px] text-[var(--text-muted)]">
+            Loading chats…
+          </p>
         ) : filtered.length === 0 ? (
           <div className="px-2 py-8 text-center">
             <p className="text-[13px] font-medium text-[var(--text-ink)]">
