@@ -11,6 +11,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -20,6 +21,7 @@ import {
   where,
   type QueryDocumentSnapshot,
   type Timestamp,
+  type Unsubscribe,
 } from "firebase/firestore";
 import { db } from "./client";
 
@@ -254,11 +256,8 @@ export async function listAdminAuditLogs(maxCount = 60): Promise<AdminAuditLogEn
 /*  Public Site Config (/adminSettings/siteConfig)                     */
 /* ------------------------------------------------------------------ */
 
-export async function getSiteConfig(): Promise<SiteConfig> {
-  const ref = doc(db, "adminSettings", "siteConfig");
-  const snap = await getDoc(ref);
-  if (!snap.exists()) return DEFAULT_SITE_CONFIG;
-  const d = snap.data();
+function parseSiteConfig(d: Record<string, unknown> | undefined): SiteConfig {
+  if (!d) return DEFAULT_SITE_CONFIG;
   const tone = d.bannerTone === "promo" || d.bannerTone === "warning" ? d.bannerTone : "info";
   const href = typeof d.bannerLinkHref === "string" && isSafeBannerHref(d.bannerLinkHref)
     ? d.bannerLinkHref
@@ -277,6 +276,38 @@ export async function getSiteConfig(): Promise<SiteConfig> {
     updatedBy: typeof d.updatedBy === "string" ? d.updatedBy : undefined,
     updatedAt: d.updatedAt ? toIso(d.updatedAt) : undefined,
   };
+}
+
+export async function getSiteConfig(): Promise<SiteConfig> {
+  const ref = doc(db, "adminSettings", "siteConfig");
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return DEFAULT_SITE_CONFIG;
+  return parseSiteConfig(snap.data() as Record<string, unknown>);
+}
+
+/**
+ * Subscribes to live admin updates pushed to `/adminSettings/siteConfig`.
+ * Single compact document listener keeps Firestore quota usage minimal while
+ * delivering real-time notification bar updates to every open tab.
+ */
+export function subscribeSiteConfig(
+  onUpdate: (config: SiteConfig) => void,
+  onError?: (error: Error) => void,
+): Unsubscribe {
+  const ref = doc(db, "adminSettings", "siteConfig");
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(DEFAULT_SITE_CONFIG);
+        return;
+      }
+      onUpdate(parseSiteConfig(snap.data() as Record<string, unknown>));
+    },
+    (error) => {
+      onError?.(error instanceof Error ? error : new Error("Could not subscribe to live site updates."));
+    },
+  );
 }
 
 export async function saveSiteConfig(actor: User, config: SiteConfig): Promise<void> {

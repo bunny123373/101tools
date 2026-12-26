@@ -46,6 +46,7 @@ import { useLanguage } from "@/components/providers/LanguageProvider";
 import { useTheme } from "./theme-provider";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { SearchDialog } from "./SearchDialog";
+import { SiteAnnouncementBanner } from "./SiteAnnouncementBanner";
 import { GoogleProfileAvatar } from "./GoogleProfileAvatar";
 import { PWAInstallButton } from "@/components/pwa/PWAInstallButton";
 
@@ -227,6 +228,7 @@ export function Navbar() {
             : "border-[var(--surface-line)] bg-[var(--surface-canvas)]/90",
         )}
       >
+        <SiteAnnouncementBanner />
         <nav
           aria-label="Main"
           className="mx-auto flex h-14 max-w-[1400px] items-center gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-6 xl:px-8"
@@ -649,24 +651,14 @@ export function Navbar() {
             </Button>
           </div>
         </nav>
-      </header>
 
-      {/* Mobile / tablet backdrop + slide-down navigation sheet (outside blurred header so fixed covers full viewport) */}
-      {mobileOpen ? (
-        <>
-          <button
-            type="button"
-            aria-label="Close navigation menu"
-            onClick={() => setMobileOpen(false)}
-            className="animate-fade-in fixed inset-x-0 bottom-0 top-14 z-40 bg-black/55 backdrop-blur-[2px] sm:top-16 lg:hidden"
-          />
-
+        {mobileOpen ? (
           <div
             id="mobile-nav"
             role="dialog"
             aria-modal="true"
             aria-label="Mobile navigation"
-            className="animate-fade-in fixed inset-x-0 top-14 z-50 max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-[var(--surface-line)] bg-[var(--surface-canvas)] pb-[max(1.5rem,var(--safe-bottom))] shadow-2xl sm:top-16 sm:max-h-[calc(100dvh-4rem)] lg:hidden"
+            className="animate-fade-in absolute inset-x-0 top-full z-50 max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-[var(--surface-line)] bg-[var(--surface-canvas)] pb-[max(4rem,var(--safe-bottom))] shadow-2xl sm:max-h-[calc(100dvh-4rem)] lg:hidden"
           >
               <div className="mx-auto max-w-2xl space-y-5 px-4 py-4 sm:px-6">
                 {/* Quick search bar */}
@@ -934,8 +926,17 @@ export function Navbar() {
                 />
               </div>
             </div>
-          </>
         ) : null}
+      </header>
+
+      {mobileOpen ? (
+        <button
+          type="button"
+          aria-label="Close navigation menu"
+          onClick={() => setMobileOpen(false)}
+          className="animate-fade-in fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px] lg:hidden"
+        />
+      ) : null}
 
       <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} />
     </>
