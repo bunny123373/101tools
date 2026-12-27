@@ -156,7 +156,7 @@ function OverviewTab() {
                   </span>
                   <ArrowRight
                     aria-hidden="true"
-                    className="size-3.5 shrink-0 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100"
+                    className="size-3.5 shrink-0 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-70"
                   />
                 </Link>
               </li>

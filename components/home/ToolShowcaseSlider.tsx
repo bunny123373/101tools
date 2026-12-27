@@ -384,7 +384,7 @@ export function ToolShowcaseSlider({ popular, newest, statusMap }: ToolShowcaseS
                     </div>
                   </Link>
 
-                  <div className="absolute right-2.5 top-2.5 opacity-100 transition-opacity duration-150 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                  <div className="absolute right-2.5 top-2.5 opacity-100 transition-opacity duration-150 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                     <FavoriteButton toolId={tool.id} toolName={tool.name} />
                   </div>
                 </div>

@@ -281,9 +281,11 @@
     background-clip: content-box;
   }
 
-  *::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in srgb, var(--text-ink) 30%, transparent);
-    background-clip: content-box;
+  @media (hover: hover) and (pointer: fine) {
+    *::-webkit-scrollbar-thumb:hover {
+      background: color-mix(in srgb, var(--text-ink) 30%, transparent);
+      background-clip: content-box;
+    }
   }
 
   input,
@@ -502,11 +504,13 @@
     box-shadow 120ms var(--ease-out-soft);
 }
 
-.card-hover:hover {
-  transform: translate3d(0, -2px, 0);
-  border-color: var(--surface-line-strong);
-  background-color: var(--surface-card-2);
-  box-shadow: var(--shadow-card-hover);
+@media (hover: hover) and (pointer: fine) {
+  .card-hover:hover {
+    transform: translate3d(0, -2px, 0);
+    border-color: var(--surface-line-strong);
+    background-color: var(--surface-card-2);
+    box-shadow: var(--shadow-card-hover);
+  }
 }
 
 .card-hover:active {
@@ -523,11 +527,13 @@
     box-shadow 110ms var(--ease-out-soft);
 }
 
-.card-hover-row:hover {
-  transform: translate3d(0, -1px, 0);
-  border-color: var(--surface-line-strong);
-  background-color: var(--surface-card-2);
-  box-shadow: var(--shadow-card-hover);
+@media (hover: hover) and (pointer: fine) {
+  .card-hover-row:hover {
+    transform: translate3d(0, -1px, 0);
+    border-color: var(--surface-line-strong);
+    background-color: var(--surface-card-2);
+    box-shadow: var(--shadow-card-hover);
+  }
 }
 
 .card-hover-row:active {
@@ -543,9 +549,11 @@
     box-shadow 120ms var(--ease-out-soft);
 }
 
-.panel-hover:hover {
-  border-color: var(--surface-line-strong);
-  box-shadow: var(--shadow-panel-hover);
+@media (hover: hover) and (pointer: fine) {
+  .panel-hover:hover {
+    border-color: var(--surface-line-strong);
+    box-shadow: var(--shadow-panel-hover);
+  }
 }
 
 /* ------------------------------------------------------------------ */

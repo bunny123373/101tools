@@ -61,6 +61,13 @@ export function Tooltip({ content, children, side = "top", delay = 200, classNam
   };
 
   const show = React.useCallback(() => {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      !window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    ) {
+      return;
+    }
     clearTimer();
     timerRef.current = setTimeout(() => setOpen(true), delay);
   }, [delay]);

@@ -162,7 +162,7 @@ export default async function ToolPage({
                       <span className="truncate">{item.name}</span>
                       <ArrowRight
                         aria-hidden="true"
-                        className="size-3.5 shrink-0 opacity-0 transition-[opacity,transform] duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-0.5 group-hover:opacity-100 motion-reduce:translate-x-0"
+                        className="size-3.5 shrink-0 opacity-0 transition-[opacity,transform] duration-200 ease-[var(--ease-out-soft)] group-hover:translate-x-0.5 group-hover:opacity-100 motion-reduce:translate-x-0 [@media(hover:none)]:opacity-70"
                       />
                     </Link>
                   </li>

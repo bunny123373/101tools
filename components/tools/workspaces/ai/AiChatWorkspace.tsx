@@ -2083,7 +2083,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                                             referrerPolicy="no-referrer"
                                             className="block max-h-48 max-w-[min(220px,78vw)] object-cover sm:max-h-56 sm:max-w-[280px]"
                                           />
-                                          <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/55 px-2.5 py-1 text-left text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100">
+                                          <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/55 px-2.5 py-1 text-left text-[11px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                                             {att.name}
                                           </span>
                                         </button>
@@ -2151,7 +2151,7 @@ function ChatInterface({ tool }: { tool: Tool }) {
                                 <div className="max-w-full whitespace-pre-wrap break-words rounded-[20px] bg-[var(--surface-card-2)] px-3.5 py-2.5 text-[14.5px] leading-relaxed text-[var(--text-ink)] [overflow-wrap:anywhere] sm:px-4 sm:text-[15px]">
                                   {message.content}
                                 </div>
-                                <div className="flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                                <div className="flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
                                   <CopyButton
                                     value={message.content}
                                     label=""

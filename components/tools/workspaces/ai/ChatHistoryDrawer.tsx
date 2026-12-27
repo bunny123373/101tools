@@ -192,7 +192,7 @@ export function ChatHistoryDrawer({
             <div
               className={cn(
                 "flex shrink-0 items-center gap-0.5 transition-opacity",
-                isActive ? "opacity-100" : "opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100",
+                isActive ? "opacity-100" : "opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 [@media(hover:none)]:opacity-100",
               )}
             >
               <button

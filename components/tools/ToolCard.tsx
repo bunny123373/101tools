@@ -150,7 +150,7 @@ export function ToolCard({ tool, status, className, variant = "grid" }: ToolCard
         className={cn(
           "absolute z-10 transition-[opacity,transform] duration-120 ease-[var(--ease-out-soft)]",
           row ? "end-2 top-1/2 -translate-y-1/2" : "end-2 top-2",
-          "opacity-0 scale-95 focus-within:opacity-100 focus-within:scale-100 group-hover:opacity-100 group-hover:scale-100 max-sm:opacity-100 max-sm:scale-100",
+          "opacity-0 scale-95 focus-within:opacity-100 focus-within:scale-100 group-hover:opacity-100 group-hover:scale-100 max-sm:opacity-100 max-sm:scale-100 [@media(hover:none)]:opacity-100 [@media(hover:none)]:scale-100",
         )}
       >
         <FavoriteButton toolId={tool.id} toolName={tool.name} />
