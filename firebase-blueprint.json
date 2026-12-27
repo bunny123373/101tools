@@ -191,6 +191,7 @@
         "dailyOps": { "type": "integer" },
         "aiMonthly": { "type": "integer" },
         "tokensMonthly": { "type": "integer" },
+        "creditsSpent": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "dayKey", "monthKey", "dailyOps", "aiMonthly", "updatedAt"]
@@ -508,6 +509,90 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "name", "category", "enabled", "manifestJson", "updatedAt"]
+    },
+    "CreditWallet": {
+      "title": "Durable Credit Wallet",
+      "description": "Server-authoritative paid credit balance for a user; strictly read-only to clients.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "paidCredits": { "type": "integer" },
+        "lifetimePurchased": { "type": "integer" },
+        "lifetimeSpent": { "type": "integer" },
+        "lifetimeRefunded": { "type": "integer" },
+        "version": { "type": "integer" },
+        "lastTransactionId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "paidCredits", "lifetimePurchased", "lifetimeSpent", "lifetimeRefunded", "version", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "Append-Only Wallet Ledger Entry",
+      "description": "Immutable credit wallet transaction log entry created exclusively by server-side Admin transactions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["purchase", "spend", "refund", "adjustment", "plan_activation"] },
+        "deltaCredits": { "type": "integer" },
+        "balanceBefore": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "provider": { "type": "string", "enum": ["stripe", "razorpay", "upi", "admin", "system"] },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "refundId": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["USD", "INR"] },
+        "description": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "type", "deltaCredits", "balanceBefore", "balanceAfter", "provider", "description", "createdAt"]
+    },
+    "BillingOrder": {
+      "title": "Billing Order",
+      "description": "Server-priced payment order record for idempotent Stripe/Razorpay fulfillment.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "provider": { "type": "string", "enum": ["stripe", "razorpay", "upi"] },
+        "kind": { "type": "string", "enum": ["credits", "plan"] },
+        "status": { "type": "string", "enum": ["pending", "paid", "failed", "refunded"] },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["USD", "INR"] },
+        "credits": { "type": "integer" },
+        "packId": { "type": "string", "enum": ["starter", "creator", "studio"] },
+        "plan": { "type": "string", "enum": ["pro", "business"] },
+        "interval": { "type": "string", "enum": ["monthly", "yearly"] },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "refundId": { "type": "string", "maxLength": 128 },
+        "failureReason": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "ownerId", "provider", "kind", "status", "amountMinor", "currency", "description", "createdAt", "updatedAt"]
+    },
+    "BillingPaymentIndex": {
+      "title": "Billing Payment Uniqueness Index",
+      "description": "Server-only payment ID lock preventing duplicate credits and cross-order/cross-user replay attacks.",
+      "type": "object",
+      "properties": {
+        "paymentKey": { "type": "string", "maxLength": 128 },
+        "provider": { "type": "string", "enum": ["stripe", "razorpay", "upi"] },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["USD", "INR"] },
+        "status": { "type": "string", "enum": ["paid", "refunded"] },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "refundId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentKey", "provider", "paymentId", "orderId", "ownerId", "amountMinor", "currency", "status", "transactionId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -598,6 +683,22 @@
     "/upiPayments/{paymentId}": {
       "schema": { "$ref": "#/entities/UpiPayment" },
       "description": "Direct UPI payment claims keyed by utr_{12-digit-UTR}; readable by owner and admins, reviewed exclusively by admins."
+    },
+    "/users/{userId}/wallet/current": {
+      "schema": { "$ref": "#/entities/CreditWallet" },
+      "description": "Server-authoritative paid credit wallet; strictly read-only to owner and admins."
+    },
+    "/users/{userId}/walletTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Immutable append-only credit wallet ledger; strictly read-only to owner and admins."
+    },
+    "/billingOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/BillingOrder" },
+      "description": "Server-priced billing orders keyed by provider order/session ID; client writes denied."
+    },
+    "/billingPayments/{paymentKey}": {
+      "schema": { "$ref": "#/entities/BillingPaymentIndex" },
+      "description": "Server-only payment uniqueness index preventing replay attacks; all client access denied."
     }
   }
 }

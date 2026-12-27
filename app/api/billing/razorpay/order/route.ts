@@ -2,7 +2,7 @@ import { z } from "zod";
 import { apiError, apiOk, parseJson, withErrorHandling } from "@/lib/api/respond";
 import { LIMITS, rateLimit, rateLimitHeaders } from "@/lib/api/rate-limit";
 import { verifyRequestUser } from "@/lib/billing/auth";
-import { PaymentError, isPaymentGatewaysPaused } from "@/lib/billing/provider";
+import { PaymentError, getBillingPauseMessage, isBillingRuntimePaused } from "@/lib/billing/provider";
 import { createRazorpayOrder } from "@/lib/billing/razorpay-provider";
 
 export const runtime = "nodejs";
@@ -31,12 +31,8 @@ export const POST = withErrorHandling(async (request: Request) => {
     });
   }
 
-  if (isPaymentGatewaysPaused()) {
-    return apiError(
-      "not_configured",
-      "Payment gateways are currently paused while the site runs in free ad-supported mode.",
-      { headers },
-    );
+  if (isBillingRuntimePaused()) {
+    return apiError("not_configured", getBillingPauseMessage(), { headers });
   }
 
   const user = await verifyRequestUser(request);

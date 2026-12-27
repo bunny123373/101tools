@@ -873,6 +873,7 @@ export const aiErrorResponseSchema = z.strictObject({
     used: z.number().int().nonnegative().optional(),
     limit: z.number().int().nonnegative().optional(),
     creditBalance: z.number().int().nonnegative().optional(),
+    creditCost: z.number().int().positive().optional(),
   }),
 });
 
@@ -898,6 +899,7 @@ export const imageResponseSchema = z.strictObject({
   model: z.string(),
   /** Providers may echo an expanded prompt; shown to the user when present. */
   revisedPrompt: z.string().max(2000).optional(),
+  creditsCharged: z.number().int().positive().optional(),
 });
 
 export const visionResponseSchema = z.strictObject({
@@ -940,6 +942,8 @@ export const statusResponseSchema = z.strictObject({
   editModel: z.string().nullable().optional(),
   videoModel: z.string().nullable().optional(),
   transcription: z.boolean().optional(),
+  openAiImageBilling: z.boolean().optional(),
+  allowMonthlyAllowanceForOpenAi: z.boolean().optional(),
   features: z.strictObject({
     chat: z.boolean(),
     image: z.boolean(),

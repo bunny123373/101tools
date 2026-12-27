@@ -24,8 +24,11 @@ import {
   isAiConfigured,
   providerFeatures,
   resolveProvider,
+  shouldAllowMonthlyAllowanceForOpenAiImages,
   shouldPreferCustomProvider,
+  shouldPreferOpenAiForImage,
 } from "@/lib/ai/provider";
+import { isOpenAiImageModel } from "@/lib/ai/image-pricing";
 import {
   GEMINI_FAST_CHAT_MODEL,
   GEMINI_IMAGE_MODEL,
@@ -50,7 +53,9 @@ export async function GET(request: Request): Promise<Response> {
     const hasGemini = isGeminiConfigured();
     const hasCustom = isAiConfigured();
     const hasPollinations = isPollinationsConfigured();
-    const preferPollinations = shouldPreferPollinationsForImage();
+    const preferOpenAi = shouldPreferOpenAiForImage();
+    const preferPollinations = !preferOpenAi && shouldPreferPollinationsForImage();
+    const allowMonthlyOpenAi = shouldAllowMonthlyAllowanceForOpenAiImages();
     const pollinationsModel = hasPollinations ? `pollinations/${getPollinationsImageModel()}` : null;
     const pollinationsVideoModel = hasPollinations ? `pollinations/${getPollinationsVideoModel()}` : null;
     const hasTranscription = Boolean(
@@ -91,17 +96,26 @@ export async function GET(request: Request): Promise<Response> {
 
     if (hasGemini && !shouldPreferCustomProvider()) {
       const customConfig = hasCustom ? getAiConfig() : null;
+      const resolvedImageModel = preferOpenAi
+        ? (customConfig?.imageModel ?? customConfig?.editModel ?? GEMINI_IMAGE_MODEL)
+        : preferPollinations
+          ? pollinationsModel
+          : (customConfig?.imageModel ?? GEMINI_IMAGE_MODEL);
+      const resolvedEditModel = preferOpenAi
+        ? (customConfig?.editModel ?? customConfig?.imageModel ?? GEMINI_IMAGE_MODEL)
+        : (customConfig?.editModel ?? GEMINI_IMAGE_MODEL);
       return Response.json(
         {
           configured: true,
           provider: "Gemini",
           model: GEMINI_FAST_CHAT_MODEL,
-          imageModel: preferPollinations
-            ? pollinationsModel
-            : (customConfig?.imageModel ?? GEMINI_IMAGE_MODEL),
-          editModel: customConfig?.editModel ?? GEMINI_IMAGE_MODEL,
+          imageModel: resolvedImageModel,
+          editModel: resolvedEditModel,
           videoModel: pollinationsVideoModel,
           transcription: true,
+          openAiImageBilling:
+            isOpenAiImageModel(resolvedImageModel) || isOpenAiImageModel(resolvedEditModel),
+          allowMonthlyAllowanceForOpenAi: allowMonthlyOpenAi,
           features: {
             chat: true,
             image: true,
@@ -116,6 +130,14 @@ export async function GET(request: Request): Promise<Response> {
 
     const config = getAiConfig();
     const features = providerFeatures(resolveProvider());
+    const resolvedImageModel = preferOpenAi
+      ? (config.imageModel ?? config.editModel)
+      : preferPollinations
+        ? pollinationsModel
+        : (config.imageModel ?? (hasGemini ? GEMINI_IMAGE_MODEL : pollinationsModel));
+    const resolvedEditModel = preferOpenAi
+      ? (config.editModel ?? config.imageModel)
+      : (config.editModel ?? (hasGemini ? GEMINI_IMAGE_MODEL : null));
 
     return Response.json(
       {
@@ -124,12 +146,13 @@ export async function GET(request: Request): Promise<Response> {
         // be running an internal gateway whose hostname is not public.
         provider: getProviderDisplayName(config),
         model: config.model,
-        imageModel: preferPollinations
-          ? pollinationsModel
-          : (config.imageModel ?? (hasGemini ? GEMINI_IMAGE_MODEL : pollinationsModel)),
-        editModel: config.editModel ?? (hasGemini ? GEMINI_IMAGE_MODEL : null),
+        imageModel: resolvedImageModel,
+        editModel: resolvedEditModel,
         videoModel: pollinationsVideoModel,
         transcription: hasTranscription,
+        openAiImageBilling:
+          isOpenAiImageModel(resolvedImageModel) || isOpenAiImageModel(resolvedEditModel),
+        allowMonthlyAllowanceForOpenAi: allowMonthlyOpenAi,
         features: {
           ...features,
           image: features.image || hasGemini || hasPollinations,

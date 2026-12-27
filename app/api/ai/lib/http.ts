@@ -10,6 +10,7 @@
  * not turn it into an endpoint.
  */
 
+import { randomUUID } from "node:crypto";
 import { type z, ZodError, type ZodType } from "zod";
 import {
   AI_ERROR_MESSAGES,
@@ -23,7 +24,7 @@ import { consumeAiRequest, type AiRateBucket } from "@/lib/ai/rate-limit";
 import { extractBearerToken, verifyRequestUser } from "@/lib/billing/auth";
 import type { PlanId } from "@/lib/billing/plans";
 import { recordPersistedAiUsage } from "@/lib/billing/firestore-usage";
-import { consumeOneAiCredit, getUserBillingSnapshot } from "@/lib/billing/stripe-provider";
+import { consumeAiCredits, getUserBillingSnapshot } from "@/lib/billing/stripe-provider";
 import { evaluateAiQuotaFromUsage } from "@/lib/billing/usage";
 
 /**
@@ -146,12 +147,19 @@ export function guardRateLimit(request: Request, bucket: AiRateBucket): Response
 /** Every AI response is uncacheable — results are per-visitor and per-request. */
 export const NO_STORE = { "Cache-Control": "no-store" } as const;
 
+export interface AiQuotaOptions {
+  creditCost?: number;
+  creditsOnly?: boolean;
+  actionLabel?: string;
+}
+
 export type AiQuotaGuard =
   | { allowed: false; response: Response }
   | {
       allowed: true;
       plan: PlanId;
       usedCredit: boolean;
+      creditCost: number;
       commit: (tokensUsed?: number | null) => Promise<void>;
     };
 
@@ -159,13 +167,24 @@ export type AiQuotaGuard =
  * Checks the caller's monthly AI allowance and non-expiring credit balance
  * before invoking an upstream AI provider.
  *
+ * When `options.creditsOnly` is true (e.g., paid OpenAI image generation), the
+ * caller must hold at least `creditCost` credits — flat monthly plans cannot
+ * bypass per-image API costs.
+ *
  * Call `await quota.commit()` ONLY after the upstream call succeeds so failed,
  * aborted, or unconfigured requests never consume quota or paid credits.
  */
 export async function guardAiQuota(
   request: Request,
   featureLabel = "AI tools",
+  options: AiQuotaOptions = {},
 ): Promise<AiQuotaGuard> {
+  const creditCost =
+    typeof options.creditCost === "number" && Number.isFinite(options.creditCost) && options.creditCost > 0
+      ? Math.max(1, Math.min(20, Math.floor(options.creditCost)))
+      : 1;
+  const creditsOnly = Boolean(options.creditsOnly);
+
   const idToken = extractBearerToken(request);
   const user = await verifyRequestUser(request);
   if (!user) {
@@ -174,11 +193,60 @@ export async function guardAiQuota(
       response: aiError("unauthorized", `Please sign in with Google to use ${featureLabel}.`),
     };
   }
+  const rawIdem = request.headers.get("x-idempotency-key")?.trim() ?? "";
+  const idempotencyKey =
+    /^[a-zA-Z0-9._\-:]{8,64}$/.test(rawIdem) ? rawIdem : randomUUID();
   const usageKey = `uid:${user.uid}`;
   const billing = await getUserBillingSnapshot(user, usageKey, idToken);
-  const quota = evaluateAiQuotaFromUsage(billing.usage, billing.creditBalance);
 
-  if (!quota.allowed) {
+  if (creditsOnly) {
+    if (billing.creditBalance < creditCost) {
+      const action = options.actionLabel ?? featureLabel;
+      return {
+        allowed: false,
+        response: Response.json(
+          {
+            ok: false as const,
+            error: {
+              code: "quota_exceeded" as const,
+              message: `${action} requires ${creditCost} AI credits (you have ${billing.creditBalance}). Add a credit pack or earn free credits to continue.`,
+              used: billing.usage.aiUsedThisMonth,
+              limit: billing.usage.aiLimit,
+              creditBalance: billing.creditBalance,
+              creditCost,
+            },
+          },
+          { status: 402, headers: NO_STORE },
+        ),
+      };
+    }
+
+    let committed = false;
+    const commit = async (): Promise<void> => {
+      if (committed) return;
+      committed = true;
+      await consumeAiCredits(user, creditCost, idToken, {
+        idempotencyKey,
+        description: options.actionLabel ?? featureLabel,
+      }).catch((err) => {
+        console.warn("[billing] failed to decrement AI credits:", (err as Error).message);
+      });
+    };
+
+    return {
+      allowed: true,
+      plan: billing.plan,
+      usedCredit: true,
+      creditCost,
+      commit,
+    };
+  }
+
+  const quota = evaluateAiQuotaFromUsage(billing.usage, billing.creditBalance);
+  const insufficientCredits =
+    quota.allowed && quota.usedCredit && billing.creditBalance < creditCost;
+
+  if (!quota.allowed || insufficientCredits) {
     const planLabel = billing.plan === "free" ? "free " : "";
     return {
       allowed: false,
@@ -187,10 +255,13 @@ export async function guardAiQuota(
           ok: false as const,
           error: {
             code: "quota_exceeded" as const,
-            message: `You have reached this month's ${planLabel}AI limit (${quota.usage.aiUsedThisMonth}/${quota.usage.aiLimit}) for ${featureLabel}. Watch a quick ad to unlock +10 free AI credits or upgrade your plan to keep generating.`,
+            message: insufficientCredits
+              ? `This request requires ${creditCost} AI credits (you have ${billing.creditBalance}). Add a credit pack or earn free credits to keep generating.`
+              : `You have reached this month's ${planLabel}AI limit (${quota.usage.aiUsedThisMonth}/${quota.usage.aiLimit}) for ${featureLabel}. Watch a quick ad to unlock +10 free AI credits or upgrade your plan to keep generating.`,
             used: quota.usage.aiUsedThisMonth,
             limit: quota.usage.aiLimit,
             creditBalance: billing.creditBalance,
+            creditCost,
           },
         },
         { status: 402, headers: NO_STORE },
@@ -203,8 +274,11 @@ export async function guardAiQuota(
     if (committed) return;
     committed = true;
     if (quota.usedCredit && user) {
-      await consumeOneAiCredit(user, idToken).catch((err) => {
-        console.warn("[billing] failed to decrement AI credit:", (err as Error).message);
+      await consumeAiCredits(user, creditCost, idToken, {
+        idempotencyKey,
+        description: options.actionLabel ?? featureLabel,
+      }).catch((err) => {
+        console.warn("[billing] failed to decrement AI credits:", (err as Error).message);
       });
       return;
     }
@@ -215,6 +289,7 @@ export async function guardAiQuota(
     allowed: true,
     plan: billing.plan,
     usedCredit: quota.usedCredit,
+    creditCost,
     commit,
   };
 }

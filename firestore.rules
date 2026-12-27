@@ -298,7 +298,7 @@ service cloud.firestore {
 
     function isValidUsageRecord(data, userId) {
       return data.keys().hasAll(['ownerId', 'dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'tokensMonthly', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'tokensMonthly', 'creditsSpent', 'updatedAt'])
         && isValidId(data.ownerId)
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
@@ -316,6 +316,7 @@ service cloud.firestore {
         && data.aiMonthly >= 0
         && data.aiMonthly <= 20000
         && (!('tokensMonthly' in data) || (data.tokensMonthly is int && data.tokensMonthly >= 0 && data.tokensMonthly <= 50000000))
+        && (!('creditsSpent' in data) || (data.creditsSpent is int && data.creditsSpent >= 0 && data.creditsSpent <= 1000000))
         && data.updatedAt is timestamp;
     }
 
@@ -1104,6 +1105,7 @@ service cloud.firestore {
           && incoming().dailyOps <= 1
           && incoming().aiMonthly <= 1
           && (!('tokensMonthly' in incoming()) || incoming().tokensMonthly <= 100000)
+          && (!('creditsSpent' in incoming()) || incoming().creditsSpent <= 20)
           && incoming().updatedAt == request.time
           && existsAfter(/databases/$(database)/documents/users/$(userId));
 
@@ -1117,7 +1119,7 @@ service cloud.firestore {
           && incoming().monthKey == utcMonthKey(request.time)
           && incoming().updatedAt == request.time
           && (
-            // Action: Same-period monotonic increment (+0 or +1 only; never decrease)
+            // Action: Same-period monotonic increment (+0 or +1 ops; +0..+20 creditsSpent; never decrease)
             (
               incoming().monthKey == existing().monthKey
               && incoming().dayKey == existing().dayKey
@@ -1128,9 +1130,13 @@ service cloud.firestore {
                 (!('tokensMonthly' in existing()) && incoming().tokensMonthly <= 100000) ||
                 ('tokensMonthly' in existing() && incoming().tokensMonthly >= existing().tokensMonthly && incoming().tokensMonthly <= existing().tokensMonthly + 100000)
               )
-              && incoming().diff(existing()).affectedKeys().hasOnly(['aiMonthly', 'dailyOps', 'tokensMonthly', 'updatedAt'])
+              && (
+                (!('creditsSpent' in existing()) && (!('creditsSpent' in incoming()) || incoming().creditsSpent <= 20)) ||
+                ('creditsSpent' in existing() && ('creditsSpent' in incoming()) && incoming().creditsSpent >= existing().creditsSpent && incoming().creditsSpent <= existing().creditsSpent + 20)
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['aiMonthly', 'dailyOps', 'tokensMonthly', 'creditsSpent', 'updatedAt'])
             ) ||
-            // Action: Period rollover strictly forward in UTC calendar
+            // Action: Period rollover strictly forward in UTC calendar (creditsSpent never resets)
             (
               incoming().dayKey >= existing().dayKey
               && incoming().monthKey >= existing().monthKey
@@ -1154,7 +1160,11 @@ service cloud.firestore {
                   )
                 )
               )
-              && incoming().diff(existing()).affectedKeys().hasOnly(['dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'tokensMonthly', 'updatedAt'])
+              && (
+                (!('creditsSpent' in existing()) && (!('creditsSpent' in incoming()) || incoming().creditsSpent <= 20)) ||
+                ('creditsSpent' in existing() && ('creditsSpent' in incoming()) && incoming().creditsSpent >= existing().creditsSpent && incoming().creditsSpent <= existing().creditsSpent + 20)
+              )
+              && incoming().diff(existing()).affectedKeys().hasOnly(['dayKey', 'monthKey', 'dailyOps', 'aiMonthly', 'tokensMonthly', 'creditsSpent', 'updatedAt'])
             )
           )
           // Relational checks (after static validation): parent gate + per-tier quota ceiling
@@ -1189,6 +1199,33 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/users/$(userId));
 
         allow delete: if false;
+      }
+
+      // Subcollection: Server-authoritative durable paid Credit Wallet (strictly read-only to clients)
+      match /wallet/{walletId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && walletId == 'current'
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list, create, update, delete: if false;
+      }
+
+      // Subcollection: Immutable append-only Credit Wallet Transaction Ledger (strictly read-only to clients)
+      match /walletTransactions/{transactionId} {
+        allow get: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && (request.auth.uid == userId || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isVerifiedSignedIn()
+          && isValidId(userId)
+          && (request.auth.uid == userId || isAdmin())
+          && resource.data.ownerId == userId;
+
+        allow create, update, delete: if false;
       }
 
       // Subcollection: Rewarded-ad AI credits (+10 per ad, max 5/day UTC, 30s server cooldown)
@@ -1254,11 +1291,13 @@ service cloud.firestore {
                 'credits', 'earnedToday', 'totalEarned', 'dayKey', 'lastClaimAt', 'updatedAt'
               ])
             ) ||
-            // Action 2: Spend 1 credit on an AI operation (strictly monotonic decrement)
+            // Action 2: Spend 1..20 credits on an AI operation (strictly monotonic decrement)
             (
               request.auth.uid == userId
               && existing().credits >= 1
-              && incoming().credits == existing().credits - 1
+              && incoming().credits >= 0
+              && incoming().credits < existing().credits
+              && incoming().credits >= existing().credits - 20
               && incoming().diff(existing()).affectedKeys().hasOnly(['credits', 'updatedAt'])
             )
           );
@@ -1333,11 +1372,13 @@ service cloud.firestore {
                 'credits', 'totalEarned', 'referralCount', 'updatedAt'
               ])
             ) ||
-            // Action 3: Owner spends 1 credit on an AI operation (strictly monotonic decrement)
+            // Action 3: Owner spends 1..20 credits on an AI operation (strictly monotonic decrement)
             (
               request.auth.uid == userId
               && existing().credits >= 1
-              && incoming().credits == existing().credits - 1
+              && incoming().credits >= 0
+              && incoming().credits < existing().credits
+              && incoming().credits >= existing().credits - 20
               && incoming().diff(existing()).affectedKeys().hasOnly(['credits', 'updatedAt'])
             )
           );
@@ -1610,6 +1651,22 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/referralState/current);
 
       allow update, delete: if false;
+    }
+
+    // Server-priced Billing Orders — written exclusively by Admin server transactions
+    match /billingOrders/{orderId} {
+      allow get: if isVerifiedSignedIn()
+        && isValidId(orderId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow list: if isAdmin() && resource.data.ownerId is string;
+
+      allow create, update, delete: if false;
+    }
+
+    // Global Payment Uniqueness Index — strictly server-only (prevents replay attacks)
+    match /billingPayments/{paymentKey} {
+      allow read, write: if false;
     }
   }
 }

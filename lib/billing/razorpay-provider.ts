@@ -5,48 +5,19 @@ import {
   CREDIT_PACK_MAP,
   PLAN_PRICING,
   isBillingCurrency,
-  isBillingInterval,
-  isCreditPackId,
-  isPaidPlanId,
   type BillingCurrency,
   type BillingInterval,
   type CreditPackId,
   type PaidPlanId,
 } from "./catalog";
+import { isWalletAdminConfigured } from "./firebase-admin-auth";
 import { PaymentError } from "./provider";
 import type { VerifiedFirebaseUser } from "./auth";
 import type { PlanId } from "./plans";
+import { getCreditWalletEngine } from "./wallet-firestore";
+import { WalletLedgerError } from "./wallet-ledger";
 
 const RAZORPAY_API_BASE = "https://api.razorpay.com/v1";
-
-export interface RazorpayEntitlementRecord {
-  plan: PlanId;
-  status: "none" | "active";
-  interval: BillingInterval | null;
-  currency: BillingCurrency | null;
-  currentPeriodEnd: string | null;
-  creditBalance: number;
-  lastPaymentId: string | null;
-}
-
-const globalForRazorpay = globalThis as typeof globalThis & {
-  __baluRazorpayEntitlements?: Map<string, RazorpayEntitlementRecord>;
-  __baluRazorpayProcessedPayments?: Set<string>;
-};
-
-function entitlementStore(): Map<string, RazorpayEntitlementRecord> {
-  if (!globalForRazorpay.__baluRazorpayEntitlements) {
-    globalForRazorpay.__baluRazorpayEntitlements = new Map();
-  }
-  return globalForRazorpay.__baluRazorpayEntitlements;
-}
-
-function processedPayments(): Set<string> {
-  if (!globalForRazorpay.__baluRazorpayProcessedPayments) {
-    globalForRazorpay.__baluRazorpayProcessedPayments = new Set();
-  }
-  return globalForRazorpay.__baluRazorpayProcessedPayments;
-}
 
 function readEnv(name: string): string {
   return process.env[name]?.trim() ?? "";
@@ -78,7 +49,17 @@ export function getRazorpayPublicKeyId(): string | null {
   return readEnv("RAZORPAY_KEY_ID");
 }
 
+function requireWalletReady(): void {
+  if (!isWalletAdminConfigured()) {
+    throw new PaymentError(
+      "not_configured",
+      "Payment processing is paused until Firebase service account environment variables are configured for the durable credit wallet.",
+    );
+  }
+}
+
 function requireRazorpayAuthHeader(): { keyId: string; authHeader: string } {
+  requireWalletReady();
   if (!isRazorpayConfigured()) {
     throw new PaymentError(
       "not_configured",
@@ -89,25 +70,6 @@ function requireRazorpayAuthHeader(): { keyId: string; authHeader: string } {
   const keySecret = readEnv("RAZORPAY_KEY_SECRET");
   const encoded = Buffer.from(`${keyId}:${keySecret}`, "utf8").toString("base64");
   return { keyId, authHeader: `Basic ${encoded}` };
-}
-
-export function getRazorpayEntitlement(uid: string): RazorpayEntitlementRecord | null {
-  const record = entitlementStore().get(uid);
-  if (!record) return null;
-  if (
-    record.status === "active" &&
-    record.currentPeriodEnd &&
-    Date.parse(record.currentPeriodEnd) <= Date.now()
-  ) {
-    return {
-      ...record,
-      plan: "free",
-      status: "none",
-      interval: null,
-      currentPeriodEnd: null,
-    };
-  }
-  return record;
 }
 
 export type RazorpayOrderRequest =
@@ -146,6 +108,16 @@ interface RazorpayPaymentResponse {
   currency?: string;
   status?: string;
   method?: string;
+  error_description?: string;
+  error_code?: string;
+}
+
+interface RazorpayRefundResponse {
+  id?: string;
+  payment_id?: string;
+  amount?: number;
+  currency?: string;
+  notes?: Record<string, string>;
 }
 
 export async function createRazorpayOrder(
@@ -214,6 +186,20 @@ export async function createRazorpayOrder(
     throw new PaymentError("upstream_error", "Razorpay returned an incomplete order response.");
   }
 
+  // Persist authoritative server-priced order before handing the orderId to the client.
+  const engine = getCreditWalletEngine();
+  await engine.createOrder({
+    orderId: data.id,
+    ownerId: user.uid,
+    provider: "razorpay",
+    currency: request.currency,
+    kind: request.kind,
+    ...(request.kind === "credits"
+      ? { packId: request.packId }
+      : { plan: request.plan, interval: request.interval }),
+    description,
+  });
+
   return {
     orderId: data.id,
     amount: data.amount,
@@ -252,85 +238,6 @@ export interface RecordedRazorpayOutcome {
   method?: string;
 }
 
-function applyVerifiedOrderNotes(params: {
-  uid: string;
-  paymentId: string;
-  notes: Record<string, string>;
-  method?: string;
-}): RecordedRazorpayOutcome {
-  const seen = processedPayments();
-  const kind: "plan" | "credits" = params.notes.kind === "credits" ? "credits" : "plan";
-
-  if (seen.has(params.paymentId)) {
-    return {
-      alreadyProcessed: true,
-      kind,
-      plan: kind === "plan" && isPaidPlanId(params.notes.plan) ? params.notes.plan : undefined,
-      method: params.method,
-    };
-  }
-
-  const store = entitlementStore();
-  const existing: RazorpayEntitlementRecord = store.get(params.uid) ?? {
-    plan: "free",
-    status: "none",
-    interval: null,
-    currency: null,
-    currentPeriodEnd: null,
-    creditBalance: 0,
-    lastPaymentId: null,
-  };
-
-  const currency: BillingCurrency = isBillingCurrency(params.notes.currency)
-    ? params.notes.currency
-    : "INR";
-
-  if (kind === "credits") {
-    const packId = isCreditPackId(params.notes.pack_id) ? params.notes.pack_id : null;
-    const creditsAdded = packId ? CREDIT_PACK_MAP[packId].credits : 0;
-    if (creditsAdded <= 0) {
-      throw new PaymentError("upstream_error", "Could not resolve credit pack for this payment.");
-    }
-    store.set(params.uid, {
-      ...existing,
-      creditBalance: existing.creditBalance + creditsAdded,
-      currency,
-      lastPaymentId: params.paymentId,
-    });
-    seen.add(params.paymentId);
-    return { alreadyProcessed: false, kind: "credits", creditsAdded, method: params.method };
-  }
-
-  const plan = isPaidPlanId(params.notes.plan) ? params.notes.plan : null;
-  const interval: BillingInterval = isBillingInterval(params.notes.interval)
-    ? params.notes.interval
-    : "monthly";
-  if (!plan) {
-    throw new PaymentError("upstream_error", "Could not resolve subscription plan for this payment.");
-  }
-
-  const durationDays = interval === "yearly" ? 365 : 30;
-  const baseMs =
-    existing.status === "active" &&
-    existing.currentPeriodEnd &&
-    Date.parse(existing.currentPeriodEnd) > Date.now()
-      ? Date.parse(existing.currentPeriodEnd)
-      : Date.now();
-  const currentPeriodEnd = new Date(baseMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
-
-  store.set(params.uid, {
-    ...existing,
-    plan,
-    status: "active",
-    interval,
-    currency,
-    currentPeriodEnd,
-    lastPaymentId: params.paymentId,
-  });
-  seen.add(params.paymentId);
-  return { alreadyProcessed: false, kind: "plan", plan, method: params.method };
-}
-
 async function fetchRazorpayJson<T>(path: string, authHeader: string): Promise<T> {
   const response = await fetch(`${RAZORPAY_API_BASE}${path}`, {
     method: "GET",
@@ -345,10 +252,23 @@ async function fetchRazorpayJson<T>(path: string, authHeader: string): Promise<T
   return (await response.json()) as T;
 }
 
+function mapWalletError(error: unknown): never {
+  if (error instanceof WalletLedgerError) {
+    if (error.code === "wallet_not_configured") {
+      throw new PaymentError("not_configured", error.message);
+    }
+    if (error.code === "owner_mismatch" || error.code === "payment_replay_mismatch") {
+      throw new PaymentError("unauthorized", error.message);
+    }
+    throw new PaymentError("upstream_error", error.message);
+  }
+  throw error;
+}
+
 /**
  * Verifies the client checkout signature, fetches both the Order and Payment
- * directly from Razorpay's API to confirm ownership, amount, and status, and
- * records the verified entitlement idempotently.
+ * directly from Razorpay's API to confirm ownership, amount, currency, and
+ * status, and commits the verified payment atomically into Firestore.
  */
 export async function verifyAndRecordRazorpayPayment(params: {
   user: VerifiedFirebaseUser;
@@ -396,47 +316,134 @@ export async function verifyAndRecordRazorpayPayment(params: {
     );
   }
 
-  return applyVerifiedOrderNotes({
-    uid: params.user.uid,
-    paymentId: params.paymentId,
-    notes,
-    method: payment.method,
-  });
+  const currencyRaw = (payment.currency ?? order.currency ?? "INR").toUpperCase();
+  if (!isBillingCurrency(currencyRaw) || typeof payment.amount !== "number") {
+    throw new PaymentError("upstream_error", "Unsupported payment currency or missing amount.");
+  }
+
+  try {
+    const result = await getCreditWalletEngine().postVerifiedPayment({
+      orderId: params.orderId,
+      provider: "razorpay",
+      paymentId: params.paymentId,
+      expectedOwnerId: params.user.uid,
+      amountMinor: payment.amount,
+      currency: currencyRaw,
+      method: payment.method,
+      metadata: { source: "razorpay_verify" },
+    });
+
+    return {
+      alreadyProcessed: result.alreadyProcessed,
+      kind: result.order.kind,
+      plan: result.order.kind === "plan" ? result.order.plan : undefined,
+      creditsAdded: result.creditsAdded > 0 ? result.creditsAdded : undefined,
+      method: payment.method,
+    };
+  } catch (error) {
+    mapWalletError(error);
+  }
 }
 
-/** Handles verified Razorpay webhook payloads (`payment.captured`, `order.paid`). */
-export function applyRazorpayWebhookEvent(payload: unknown): {
+export interface RazorpayWebhookOutcome {
   handled: boolean;
+  action?: "credited" | "plan_activated" | "duplicate" | "failed" | "refunded" | "ignored";
   paymentId?: string;
-} {
-  if (!payload || typeof payload !== "object") return { handled: false };
+  orderId?: string;
+}
+
+/**
+ * Handles verified Razorpay webhook payloads (`payment.captured`, `order.paid`,
+ * `payment.failed`, `refund.processed`, `payment.refunded`) atomically inside
+ * the durable Firestore wallet and ledger.
+ */
+export async function applyRazorpayWebhookEvent(payload: unknown): Promise<RazorpayWebhookOutcome> {
+  if (!payload || typeof payload !== "object") return { handled: false, action: "ignored" };
   const body = payload as {
     event?: string;
     payload?: {
       payment?: { entity?: RazorpayPaymentResponse & { notes?: Record<string, string> } };
       order?: { entity?: RazorpayOrderResponse };
+      refund?: { entity?: RazorpayRefundResponse };
     };
   };
 
-  if (body.event !== "payment.captured" && body.event !== "order.paid") {
-    return { handled: false };
-  }
-
+  const event = body.event;
   const payment = body.payload?.payment?.entity;
   const order = body.payload?.order?.entity;
-  const paymentId = payment?.id;
-  const notes = order?.notes ?? payment?.notes ?? {};
-  const uid = notes.firebase_uid;
+  const refund = body.payload?.refund?.entity;
+  const engine = getCreditWalletEngine();
 
-  if (!paymentId || !uid || typeof uid !== "string") {
-    return { handled: false };
+  if (event === "payment.captured" || event === "order.paid") {
+    const paymentId = payment?.id;
+    const orderId = payment?.order_id ?? order?.id;
+    const amountMinor = payment?.amount ?? order?.amount;
+    const currencyRaw = (payment?.currency ?? order?.currency ?? "").toUpperCase();
+
+    if (!paymentId || !orderId || typeof amountMinor !== "number" || !isBillingCurrency(currencyRaw)) {
+      return { handled: false, action: "ignored" };
+    }
+
+    const result = await engine.postVerifiedPayment({
+      orderId,
+      provider: "razorpay",
+      paymentId,
+      amountMinor,
+      currency: currencyRaw,
+      method: payment?.method,
+      metadata: { source: "razorpay_webhook", event },
+    });
+
+    return {
+      handled: true,
+      action: result.alreadyProcessed
+        ? "duplicate"
+        : result.order.kind === "credits"
+          ? "credited"
+          : "plan_activated",
+      paymentId,
+      orderId,
+    };
   }
 
-  applyVerifiedOrderNotes({
-    uid,
-    paymentId,
-    notes,
-    method: payment?.method,
-  });
-  return { handled: true, paymentId };
+  if (event === "payment.failed") {
+    const orderId = payment?.order_id ?? order?.id;
+    if (!orderId) return { handled: false, action: "ignored" };
+    await engine.markOrderFailed({
+      orderId,
+      provider: "razorpay",
+      reason: payment?.error_code ?? payment?.error_description ?? "payment_failed",
+    });
+    return { handled: true, action: "failed", paymentId: payment?.id, orderId };
+  }
+
+  if (event === "refund.processed" || event === "payment.refunded") {
+    const paymentId = refund?.payment_id ?? payment?.id;
+    const refundId = refund?.id ?? (paymentId ? `auto_${paymentId}` : "");
+    const orderId = payment?.order_id ?? order?.id;
+    const currencyRaw = (refund?.currency ?? payment?.currency ?? "INR").toUpperCase();
+    if (!refundId || (!orderId && !paymentId)) {
+      return { handled: false, action: "ignored" };
+    }
+
+    const result = await engine.postRefundOrReversal({
+      orderId,
+      provider: "razorpay",
+      paymentId,
+      refundId,
+      amountMinor: refund?.amount,
+      currency: isBillingCurrency(currencyRaw) ? currencyRaw : undefined,
+      reason: event,
+      metadata: { source: "razorpay_webhook", event },
+    });
+
+    return {
+      handled: true,
+      action: result.alreadyProcessed ? "duplicate" : "refunded",
+      paymentId,
+      orderId: result.order.orderId,
+    };
+  }
+
+  return { handled: false, action: "ignored" };
 }

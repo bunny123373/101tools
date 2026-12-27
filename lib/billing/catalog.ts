@@ -31,10 +31,10 @@ export const PLAN_PRICING: Readonly<Record<PaidPlanId, Readonly<Record<BillingCu
       yearlySavingsPercent: 22,
     },
     INR: {
-      monthlyMinor: 100,
-      yearlyMinor: 100,
-      yearlyMonthlyEquivalentMinor: 100,
-      yearlySavingsPercent: 0,
+      monthlyMinor: 69900,
+      yearlyMinor: 649900,
+      yearlyMonthlyEquivalentMinor: 54200,
+      yearlySavingsPercent: 22,
     },
   },
   business: {
@@ -45,10 +45,10 @@ export const PLAN_PRICING: Readonly<Record<PaidPlanId, Readonly<Record<BillingCu
       yearlySavingsPercent: 17,
     },
     INR: {
-      monthlyMinor: 100,
-      yearlyMinor: 100,
-      yearlyMonthlyEquivalentMinor: 100,
-      yearlySavingsPercent: 0,
+      monthlyMinor: 219900,
+      yearlyMinor: 2149900,
+      yearlyMonthlyEquivalentMinor: 179200,
+      yearlySavingsPercent: 19,
     },
   },
 } as const;
@@ -68,7 +68,7 @@ export const CREDIT_PACKS: readonly CreditPack[] = [
     name: "Starter pack",
     credits: 100,
     description: "Good for extra AI website builds, images, or short creative runs.",
-    priceMinor: { USD: 500, INR: 100 },
+    priceMinor: { USD: 500, INR: 39900 },
   },
   {
     id: "creator",
@@ -76,14 +76,14 @@ export const CREDIT_PACKS: readonly CreditPack[] = [
     credits: 500,
     description: "Best balance for regular AI music, image, and website generation.",
     popular: true,
-    priceMinor: { USD: 1900, INR: 100 },
+    priceMinor: { USD: 1900, INR: 149900 },
   },
   {
     id: "studio",
     name: "Studio pack",
     credits: 1500,
     description: "High-volume non-expiring credits for agencies and frequent projects.",
-    priceMinor: { USD: 4900, INR: 100 },
+    priceMinor: { USD: 4900, INR: 399900 },
   },
 ] as const;
 
@@ -178,6 +178,8 @@ export interface BillingSnapshot {
   stripeConfigured?: boolean;
   razorpayConfigured?: boolean;
   directUpiConfigured?: boolean;
+  walletConfigured?: boolean;
+  paymentsPaused?: boolean;
   authenticated: boolean;
   plan: PlanId;
   status: "none" | "active" | "trialing" | "past_due" | "canceled" | "incomplete";
@@ -186,6 +188,11 @@ export interface BillingSnapshot {
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
   creditBalance: number;
+  paidCredits?: number;
+  rewardCredits?: number;
+  referralCredits?: number;
+  upiCredits?: number;
+  totalAvailableCredits?: number;
   hasPortalAccess: boolean;
   usage: BillingUsageSnapshot;
 }

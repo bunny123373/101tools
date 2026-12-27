@@ -20,6 +20,7 @@ import "server-only";
 
 import type { PlanId } from "./plans";
 import { isPlanId } from "./plans";
+import { isWalletAdminConfigured } from "./firebase-admin-auth";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -171,8 +172,19 @@ export function isPaymentGatewaysPaused(): boolean {
   return true;
 }
 
+export function isBillingRuntimePaused(): boolean {
+  return isPaymentGatewaysPaused() || !isWalletAdminConfigured();
+}
+
+export function getBillingPauseMessage(): string {
+  if (isPaymentGatewaysPaused()) {
+    return "Payment gateways are currently paused while the site runs in free ad-supported mode.";
+  }
+  return "Payment processing is paused until the durable Firebase Admin credit wallet service account environment variables are configured and verified.";
+}
+
 export function isPaymentsConfigured(): boolean {
-  if (isPaymentGatewaysPaused()) return false;
+  if (isBillingRuntimePaused()) return false;
   const provider = process.env.PAYMENT_PROVIDER?.trim().toLowerCase();
   const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
   if (provider === "stripe" && (key.startsWith("sk_") || key.startsWith("rk_"))) {

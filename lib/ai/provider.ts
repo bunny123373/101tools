@@ -62,6 +62,11 @@ import {
   type AiAllowedImageMime,
   type AiErrorCode,
 } from "./schemas";
+import {
+  isOpenAiImageModel,
+  normalizeOpenAiSize,
+  type OpenAiImageQuality,
+} from "./image-pricing";
 
 /* ------------------------------------------------------------------ */
 /*  Errors                                                             */
@@ -247,6 +252,29 @@ export function shouldPreferCustomProvider(): boolean {
   );
 }
 
+/**
+ * True when image generation/editing should route directly to the configured
+ * OpenAI-compatible provider instead of Gemini or Pollinations.
+ */
+export function shouldPreferOpenAiForImage(): boolean {
+  if (!isAiConfigured()) return false;
+  const config = getAiConfig();
+  if (!config.imageModel && !config.editModel) return false;
+  const forced = env("AI_IMAGE_PROVIDER")?.toLowerCase();
+  if (forced === "openai" || forced === "openai-compatible") return true;
+  if (forced === "pollinations" || forced === "gemini") return false;
+  return isOpenAiImageModel(config.imageModel) || isOpenAiImageModel(config.editModel);
+}
+
+/**
+ * By default OpenAI-billed images require credit packs so flat monthly plans
+ * cannot generate negative-margin API bills. Operators may opt in explicitly
+ * via `OPENAI_IMAGE_ALLOW_MONTHLY_ALLOWANCE=true`.
+ */
+export function shouldAllowMonthlyAllowanceForOpenAiImages(): boolean {
+  return env("OPENAI_IMAGE_ALLOW_MONTHLY_ALLOWANCE")?.toLowerCase() === "true";
+}
+
 /** The provider id an operator asked for, defaulting to the OpenAI-compatible adapter. */
 export function getConfiguredProviderName(): string {
   return env("AI_PROVIDER") ?? "openai-compatible";
@@ -350,6 +378,8 @@ export interface AiImageRequest {
   model?: string;
   /** "WIDTHxHEIGHT". */
   size?: string;
+  /** Upstream quality tier (`low`/`medium`/`high` for gpt-image-*, `standard`/`hd` for dall-e-3). */
+  quality?: OpenAiImageQuality;
   signal?: AbortSignal;
   /** Reports real stages as they happen. Absent in a non-streaming call. */
   onStage?: (stage: AiImageStage) => void;
@@ -926,7 +956,9 @@ class OpenAiCompatibleProvider implements AiProvider {
       prompt: request.prompt,
       n: 1,
     };
-    if (request.size) payload.size = request.size;
+    const normalizedSize = normalizeOpenAiSize(model, request.size);
+    if (normalizedSize) payload.size = normalizedSize;
+    if (request.quality && isOpenAiImageModel(model)) payload.quality = request.quality;
     request.onStage?.({ phase: "submitting" });
 
     const response = await providerFetch(this.config, {
@@ -1036,7 +1068,9 @@ class OpenAiCompatibleProvider implements AiProvider {
     // xkiro's edit models validate `n` as a JSON integer:
     //   'Invalid value for "n": must be a positive integer.'
     // for the string "1". Omitting it yields the provider default of one image.
-    if (request.size) form.append("size", request.size);
+    const normalizedSize = normalizeOpenAiSize(model, request.size);
+    if (normalizedSize) form.append("size", normalizedSize);
+    if (request.quality && isOpenAiImageModel(model)) form.append("quality", request.quality);
     form.append(
       "image",
       new Blob([base64ToBytes(request.image.base64)], { type: request.image.mime }),

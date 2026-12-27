@@ -8,7 +8,7 @@ import {
   isDonationsConfigured,
   validateDonationAmount,
 } from "@/lib/billing/donations";
-import { isPaymentGatewaysPaused } from "@/lib/billing/provider";
+import { getBillingPauseMessage, isBillingRuntimePaused } from "@/lib/billing/provider";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -60,11 +60,11 @@ export const POST = withErrorHandling(async (request: Request) => {
    * an honest 501 instead of an upstream failure that reads like a Stripe
    * outage. This mirrors how the rest of the site reports missing configuration.
    */
-  if (isPaymentGatewaysPaused() || !isDonationsConfigured()) {
+  if (isBillingRuntimePaused() || !isDonationsConfigured()) {
     return apiError(
       "not_configured",
-      isPaymentGatewaysPaused()
-        ? "Payment gateways are currently paused while the site runs in free ad-supported mode. Every tool remains free."
+      isBillingRuntimePaused()
+        ? `${getBillingPauseMessage()} Every tool remains free.`
         : "Contributions are not switched on for this deployment yet. Every tool remains free regardless.",
     );
   }
@@ -107,8 +107,9 @@ export const POST = withErrorHandling(async (request: Request) => {
  */
 export const GET = withErrorHandling(async (request: Request) => {
   const limit = rateLimit(request, { bucket: "donate-status", ...LIMITS.read });
+  const paused = isBillingRuntimePaused();
   return apiOk(
-    { configured: !isPaymentGatewaysPaused() && isDonationsConfigured(), paused: isPaymentGatewaysPaused() },
+    { configured: !paused && isDonationsConfigured(), paused },
     { headers: { ...rateLimitHeaders(limit), "cache-control": "no-store" } },
   );
 });

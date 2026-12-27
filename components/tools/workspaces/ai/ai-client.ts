@@ -173,6 +173,9 @@ export type AiAvailability =
       provider: string;
       model: string;
       imageModel: string | null;
+      editModel?: string | null;
+      openAiImageBilling?: boolean;
+      allowMonthlyAllowanceForOpenAi?: boolean;
       features: AiStatusResponse["features"];
     }
   | { state: "unavailable"; reason: string };
@@ -226,6 +229,9 @@ export async function fetchAiStatus(signal?: AbortSignal): Promise<AiAvailabilit
     provider: status.provider ?? "AI provider",
     model: status.model ?? "the configured model",
     imageModel: status.imageModel,
+    editModel: status.editModel ?? null,
+    openAiImageBilling: Boolean(status.openAiImageBilling),
+    allowMonthlyAllowanceForOpenAi: Boolean(status.allowMonthlyAllowanceForOpenAi),
     features: status.features,
   };
 }

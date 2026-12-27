@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { isWalletAdminConfigured } from "@/lib/billing/firebase-admin-auth";
 import {
   applyRazorpayWebhookEvent,
   isRazorpayWebhookConfigured,
   verifyRazorpayWebhookSignature,
 } from "@/lib/billing/razorpay-provider";
+import { WalletLedgerError } from "@/lib/billing/wallet-ledger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +21,19 @@ export async function POST(request: Request) {
   if (!isRazorpayWebhookConfigured()) {
     return NextResponse.json(
       { ok: false, error: { code: "not_configured", message: "Razorpay webhook secret is not configured." } },
+      { status: 503, headers: NO_STORE },
+    );
+  }
+
+  if (!isWalletAdminConfigured()) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: "not_configured",
+          message: "Durable credit wallet is paused until Firebase service account environment variables are configured.",
+        },
+      },
       { status: 503, headers: NO_STORE },
     );
   }
@@ -56,6 +71,22 @@ export async function POST(request: Request) {
     );
   }
 
-  const result = applyRazorpayWebhookEvent(parsed);
-  return NextResponse.json({ ok: true, ...result }, { headers: NO_STORE });
+  try {
+    const result = await applyRazorpayWebhookEvent(parsed);
+    return NextResponse.json({ ok: true, ...result }, { headers: NO_STORE });
+  } catch (error) {
+    if (error instanceof WalletLedgerError) {
+      const status =
+        error.code === "wallet_not_configured"
+          ? 503
+          : error.code === "conflict" || error.code === "payment_replay_mismatch"
+            ? 409
+            : 400;
+      return NextResponse.json(
+        { ok: false, error: { code: error.code, message: error.message } },
+        { status, headers: NO_STORE },
+      );
+    }
+    throw error;
+  }
 }

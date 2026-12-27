@@ -220,9 +220,17 @@ variable** — those are inlined into the browser bundle.
 | `CONTACT_FORM_ENDPOINT` | Where contact messages are delivered |
 | `ADMIN_SECRET` | Unlocks `/admin` |
 | `AUTH_SECRET` | Session-signed admin access |
-| `TOOL_REQUESTS_ENDPOINT` | Forwards submissions to your own service instead of MongoDB |
-| `STRIPE_SECRET_KEY` | One-time donations on `/support` (unlocks nothing) |
-| `STRIPE_WEBHOOK_SECRET` | Verifies Stripe donation webhooks |
+| `PAYMENT_GATEWAYS_PAUSED` | Defaults to `true`; keeps hosted gateways paused until ready |
+| `PAYMENT_PROVIDER` | Set to `stripe` to enable Stripe checkout alongside durable wallet |
+| `FIREBASE_PROJECT_ID` | Server-only Firebase project ID for durable credit wallet transactions |
+| `FIREBASE_CLIENT_EMAIL` | Server-only Firebase service account email (never `NEXT_PUBLIC_*`) |
+| `FIREBASE_PRIVATE_KEY` | Server-only PEM RSA private key for Firestore Admin transactions |
+| `FIREBASE_DATABASE_ID` | Optional override for Firestore database ID |
+| `RAZORPAY_KEY_ID` | Razorpay public key id (`rzp_test_...` or `rzp_live_...`) |
+| `RAZORPAY_KEY_SECRET` | Server-only Razorpay API & checkout HMAC secret |
+| `RAZORPAY_WEBHOOK_SECRET` | Verifies Razorpay webhooks (`x-razorpay-signature`) |
+| `STRIPE_SECRET_KEY` | Server-only Stripe secret key for billing & donations |
+| `STRIPE_WEBHOOK_SECRET` | Verifies Stripe webhooks (raw body check) |
 | `NEXT_PUBLIC_ANALYTICS_ENDPOINT` | Anonymous aggregated usage counters |
 | `NEXT_PUBLIC_CROSS_ORIGIN_ISOLATED` | COOP/COEP headers, only for ffmpeg.wasm |
 
@@ -236,10 +244,11 @@ These are gaps **on purpose**, and the UI says so rather than hiding them:
 
 - **No accounts.** Favourites and history are browser-local. A half-built password system is
   worse than none, so sign-in waits until it can be done properly.
-- **No paid plans.** `lib/billing/provider.ts` defines the Pro/Business plans and the entitlement
-  checks, but checkout for them refuses with `not_configured`. There is no demo mode and no path
-  that can mark a plan as paid. `/support` does take **one-time donations**, which unlock nothing
-  and change no limit — the tools are identical either way.
+- **Hosted payments paused until durable wallet setup.** Balu Tools includes a server-authoritative
+  Firestore Credit Wallet, append-only ledger, and idempotent Stripe/Razorpay order engine
+  (see `docs/CREDIT_WALLET_IMPLEMENTATION.md`), but checkout and webhooks stay fail-closed/paused
+  until `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, and `FIREBASE_PRIVATE_KEY` are configured
+  and `PAYMENT_GATEWAYS_PAUSED=false` is explicitly set.
 - **No usage analytics without a database.** `/admin` reports that the data is unavailable
   rather than rendering a plausible-looking chart.
 - **The tool builder does not generate code.** It maps a description onto a closed catalogue
@@ -274,6 +283,7 @@ fixed elements clear the notch and the home indicator, and tap targets are at le
 | Registry | `npm run check:workspaces` | 107 tools, every one with a workspace, and vice versa |
 | Mobile | `npm run check:mobile` | safe-area insets, 16px inputs, sticky composer, tap targets |
 | Composer | `npm run check:focus` | the shared control's focus ring is provably cancelled |
+| Wallet | `npm run test:wallet` | concurrency, duplicate webhooks, replay guards, failures, refunds & margins |
 | README | `npm run check:readme` | every table-of-contents anchor resolves |
 
 Run them all at once with `npm run check:static`. Each guard corresponds to a bug

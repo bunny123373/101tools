@@ -14,13 +14,24 @@ import {
   type CreditPackId,
   type PaidPlanId,
 } from "./catalog";
-import { PaymentError, safeReturnUrl } from "./provider";
-import { getPersistedUsageSnapshot } from "./firestore-usage";
+import { isWalletAdminConfigured } from "./firebase-admin-auth";
+import { PaymentError, isBillingRuntimePaused, safeReturnUrl } from "./provider";
+import {
+  getPersistedCreditsSpent,
+  getPersistedUsageSnapshot,
+  recordPersistedCreditsSpent,
+} from "./firestore-usage";
 import type { VerifiedFirebaseUser } from "./auth";
-import { getRazorpayEntitlement, isRazorpayConfigured } from "./razorpay-provider";
+import { isRazorpayConfigured } from "./razorpay-provider";
 import { getPersistedUpiOverlay } from "./upi-server";
-import { consumeOneAdRewardCredit, getPersistedAdRewardCredits } from "./ad-rewards-server";
-import { consumeOneReferralCredit, getPersistedReferralCredits } from "./referrals-server";
+import { consumeAdRewardCredits, getPersistedAdRewardCredits } from "./ad-rewards-server";
+import { consumeReferralCredits, getPersistedReferralCredits } from "./referrals-server";
+import {
+  getCreditWalletEngine,
+  safeGetDurableEntitlement,
+  safeGetPaidWalletBalance,
+} from "./wallet-firestore";
+import { WalletLedgerError } from "./wallet-ledger";
 
 interface CachedCustomerBilling {
   customerId: string | null;
@@ -30,13 +41,11 @@ interface CachedCustomerBilling {
   currency: BillingCurrency | null;
   currentPeriodEnd: string | null;
   cancelAtPeriodEnd: boolean;
-  creditBalance: number;
   expiresAt: number;
 }
 
 const billingCache = new Map<string, CachedCustomerBilling>();
 const BILLING_CACHE_TTL_MS = 30_000;
-const MAX_PROCESSED_SESSIONS = 20;
 
 export function isStripeBillingConfigured(): boolean {
   const provider = process.env.PAYMENT_PROVIDER?.trim().toLowerCase();
@@ -67,6 +76,12 @@ export function isStripeAuthOrKeyError(error: unknown): boolean {
 }
 
 function requireStripe(): Stripe {
+  if (!isWalletAdminConfigured()) {
+    throw new PaymentError(
+      "not_configured",
+      "Payment processing is paused until Firebase service account environment variables are configured for the durable credit wallet.",
+    );
+  }
   if (!isStripeBillingConfigured()) {
     throw new PaymentError("not_configured", getStripeMisconfigMessage());
   }
@@ -79,20 +94,6 @@ function requireStripe(): Stripe {
 
 export function invalidateBillingCache(uid: string): void {
   billingCache.delete(uid);
-}
-
-function sanitizeMetadataInt(raw: string | undefined): number {
-  if (!raw) return 0;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-}
-
-function parseProcessedSessions(raw: string | undefined): string[] {
-  if (!raw) return [];
-  return raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0 && s.length <= 128);
 }
 
 function escapeSearchValue(value: string): string {
@@ -125,8 +126,6 @@ export async function findOrCreateStripeCustomer(
     name: user.displayName ?? undefined,
     metadata: {
       firebase_uid: user.uid,
-      credit_balance: "0",
-      processed_credit_sessions: "",
     },
   });
 }
@@ -190,13 +189,21 @@ export async function getUserBillingSnapshot(
 ): Promise<BillingSnapshot> {
   const stripeConfigured = isStripeBillingConfigured();
   const razorpayConfigured = isRazorpayConfigured();
-  const [upi, adCredits, referralCredits] = await Promise.all([
-    getPersistedUpiOverlay(user, idToken),
-    getPersistedAdRewardCredits(user, idToken),
-    getPersistedReferralCredits(user, idToken),
-  ]);
+  const walletConfigured = isWalletAdminConfigured();
+  const paymentsPaused = isBillingRuntimePaused();
+
+  const [upi, adCredits, referralCredits, upiCreditsSpent, paidCredits, durableEnt] =
+    await Promise.all([
+      getPersistedUpiOverlay(user, idToken),
+      getPersistedAdRewardCredits(user, idToken),
+      getPersistedReferralCredits(user, idToken),
+      getPersistedCreditsSpent(user, idToken),
+      user ? safeGetPaidWalletBalance(user.uid) : Promise.resolve(0),
+      user ? safeGetDurableEntitlement(user.uid) : Promise.resolve(null),
+    ]);
   const directUpiConfigured = upi.directUpiConfigured;
-  const configured = stripeConfigured || razorpayConfigured || directUpiConfigured;
+  const configured =
+    (!paymentsPaused && (stripeConfigured || razorpayConfigured)) || directUpiConfigured;
 
   if (!user) {
     return {
@@ -204,6 +211,8 @@ export async function getUserBillingSnapshot(
       stripeConfigured,
       razorpayConfigured,
       directUpiConfigured,
+      walletConfigured,
+      paymentsPaused,
       authenticated: false,
       plan: "free",
       status: "none",
@@ -212,37 +221,67 @@ export async function getUserBillingSnapshot(
       currentPeriodEnd: null,
       cancelAtPeriodEnd: false,
       creditBalance: 0,
+      paidCredits: 0,
+      rewardCredits: 0,
+      referralCredits: 0,
+      upiCredits: 0,
+      totalAvailableCredits: 0,
       hasPortalAccess: false,
       usage: await getPersistedUsageSnapshot(null, usageKey, "free", null),
     };
   }
 
-  const rzp = getRazorpayEntitlement(user.uid);
-  const rzpPlanActive = rzp?.status === "active" && rzp.plan !== "free";
-  const rzpCredits = rzp?.creditBalance ?? 0;
+  const durablePlanActive =
+    (durableEnt?.status === "active" || durableEnt?.status === "trialing") &&
+    durableEnt.plan !== "free";
   const upiPlanActive = upi.status === "active" && upi.plan !== "free";
-  const extraCredits = rzpCredits + upi.approvedCredits + adCredits + referralCredits;
+  const remainingUpiCredits = Math.max(0, upi.approvedCredits - upiCreditsSpent);
+  const totalAvailableCredits = paidCredits + remainingUpiCredits + adCredits + referralCredits;
 
-  if (!stripeConfigured) {
+  const creditBreakdown = {
+    creditBalance: totalAvailableCredits,
+    paidCredits,
+    rewardCredits: adCredits,
+    referralCredits,
+    upiCredits: remainingUpiCredits,
+    totalAvailableCredits,
+  };
+
+  if (!stripeConfigured || !walletConfigured) {
     const useUpiPlan = upiPlanActive;
-    const plan: PlanId = useUpiPlan ? upi.plan : rzpPlanActive && rzp ? rzp.plan : "free";
+    const plan: PlanId = useUpiPlan
+      ? upi.plan
+      : durablePlanActive && durableEnt
+        ? durableEnt.plan
+        : "free";
     return {
       configured,
       stripeConfigured,
       razorpayConfigured,
       directUpiConfigured,
+      walletConfigured,
+      paymentsPaused,
       authenticated: true,
       plan,
-      status: useUpiPlan ? upi.status : rzpPlanActive ? "active" : "none",
-      interval: useUpiPlan ? upi.interval : rzpPlanActive && rzp ? rzp.interval : null,
-      currency: useUpiPlan ? upi.currency : rzpPlanActive && rzp ? rzp.currency : rzp?.currency ?? null,
+      status: useUpiPlan ? upi.status : durablePlanActive && durableEnt ? durableEnt.status : "none",
+      interval: useUpiPlan
+        ? upi.interval
+        : durablePlanActive && durableEnt
+          ? durableEnt.interval ?? null
+          : null,
+      currency: useUpiPlan
+        ? upi.currency
+        : durablePlanActive && durableEnt
+          ? durableEnt.currency ?? null
+          : null,
       currentPeriodEnd: useUpiPlan
         ? upi.currentPeriodEnd
-        : rzpPlanActive && rzp
-          ? rzp.currentPeriodEnd
+        : durablePlanActive && durableEnt
+          ? durableEnt.currentPeriodEnd ?? null
           : null,
-      cancelAtPeriodEnd: false,
-      creditBalance: extraCredits,
+      cancelAtPeriodEnd:
+        useUpiPlan ? false : Boolean(durablePlanActive && durableEnt?.cancelAtPeriodEnd),
+      ...creditBreakdown,
       hasPortalAccess: false,
       usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, plan, idToken),
     };
@@ -252,25 +291,44 @@ export async function getUserBillingSnapshot(
   const cached = billingCache.get(user.uid);
   if (cached && cached.expiresAt > now) {
     const useUpiPlan = upiPlanActive && cached.plan === "free";
-    const useRzpPlan = !useUpiPlan && rzpPlanActive && cached.plan === "free" && rzp;
-    const mergedPlan: PlanId = useUpiPlan ? upi.plan : useRzpPlan ? rzp.plan : cached.plan;
+    const useDurablePlan = !useUpiPlan && durablePlanActive && cached.plan === "free" && durableEnt;
+    const mergedPlan: PlanId = useUpiPlan
+      ? upi.plan
+      : useDurablePlan
+        ? durableEnt.plan
+        : cached.plan;
     return {
       configured,
       stripeConfigured,
       razorpayConfigured,
       directUpiConfigured,
+      walletConfigured,
+      paymentsPaused,
       authenticated: true,
       plan: mergedPlan,
-      status: useUpiPlan ? upi.status : useRzpPlan ? "active" : cached.status,
-      interval: useUpiPlan ? upi.interval : useRzpPlan ? rzp.interval : cached.interval,
-      currency: useUpiPlan ? upi.currency : useRzpPlan ? rzp.currency : cached.currency,
+      status: useUpiPlan ? upi.status : useDurablePlan ? durableEnt.status : cached.status,
+      interval: useUpiPlan
+        ? upi.interval
+        : useDurablePlan
+          ? durableEnt.interval ?? null
+          : cached.interval,
+      currency: useUpiPlan
+        ? upi.currency
+        : useDurablePlan
+          ? durableEnt.currency ?? null
+          : cached.currency,
       currentPeriodEnd: useUpiPlan
         ? upi.currentPeriodEnd
-        : useRzpPlan
-          ? rzp.currentPeriodEnd
+        : useDurablePlan
+          ? durableEnt.currentPeriodEnd ?? null
           : cached.currentPeriodEnd,
-      cancelAtPeriodEnd: useUpiPlan || useRzpPlan ? false : cached.cancelAtPeriodEnd,
-      creditBalance: cached.creditBalance + extraCredits,
+      cancelAtPeriodEnd:
+        useUpiPlan
+          ? false
+          : useDurablePlan
+            ? Boolean(durableEnt.cancelAtPeriodEnd)
+            : cached.cancelAtPeriodEnd,
+      ...creditBreakdown,
       hasPortalAccess: Boolean(cached.customerId),
       usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, mergedPlan, idToken),
     };
@@ -284,65 +342,80 @@ export async function getUserBillingSnapshot(
     currency: null,
     currentPeriodEnd: null,
     cancelAtPeriodEnd: false,
-    creditBalance: 0,
     expiresAt: now + BILLING_CACHE_TTL_MS,
   };
 
   try {
-    const stripe = requireStripe();
-    const customer = await findStripeCustomerByUid(stripe, user.uid);
-    resolved.customerId = customer?.id ?? null;
-    resolved.creditBalance = sanitizeMetadataInt(customer?.metadata?.credit_balance);
+    const stripe = getStripe();
+    if (stripe) {
+      const customer = await findStripeCustomerByUid(stripe, user.uid);
+      resolved.customerId = customer?.id ?? null;
 
-    if (customer) {
-      const subs = await stripe.subscriptions.list({
-        customer: customer.id,
-        status: "all",
-        limit: 10,
-      });
-      const priorityOrder: Stripe.Subscription.Status[] = [
-        "active",
-        "trialing",
-        "past_due",
-        "incomplete",
-        "unpaid",
-        "paused",
-        "canceled",
-      ];
-      const bestSub = [...subs.data].sort(
-        (a, b) => priorityOrder.indexOf(a.status) - priorityOrder.indexOf(b.status),
-      )[0];
+      if (customer) {
+        const subs = await stripe.subscriptions.list({
+          customer: customer.id,
+          status: "all",
+          limit: 10,
+        });
+        const priorityOrder: Stripe.Subscription.Status[] = [
+          "active",
+          "trialing",
+          "past_due",
+          "incomplete",
+          "unpaid",
+          "paused",
+          "canceled",
+        ];
+        const bestSub = [...subs.data].sort(
+          (a, b) => priorityOrder.indexOf(a.status) - priorityOrder.indexOf(b.status),
+        )[0];
 
-      if (bestSub) {
-        const details = extractSubscriptionDetails(bestSub);
-        resolved = { ...resolved, ...details };
+        if (bestSub) {
+          const details = extractSubscriptionDetails(bestSub);
+          resolved = { ...resolved, ...details };
+        }
       }
     }
   } catch (error) {
     console.warn(
-      "[billing] could not load Stripe billing snapshot; falling back to free tier:",
+      "[billing] could not load Stripe billing snapshot; falling back to durable entitlement:",
       error instanceof Error ? error.message : String(error),
     );
     const useUpiPlan = upiPlanActive;
-    const fallbackPlan: PlanId = useUpiPlan ? upi.plan : rzpPlanActive && rzp ? rzp.plan : "free";
+    const fallbackPlan: PlanId = useUpiPlan
+      ? upi.plan
+      : durablePlanActive && durableEnt
+        ? durableEnt.plan
+        : "free";
     const stripeOk = !isStripeAuthOrKeyError(error);
     return {
-      configured: stripeOk || razorpayConfigured || directUpiConfigured,
+      configured:
+        (!paymentsPaused && (stripeOk || razorpayConfigured)) || directUpiConfigured,
       stripeConfigured: stripeOk,
       razorpayConfigured,
       directUpiConfigured,
+      walletConfigured,
+      paymentsPaused,
       authenticated: true,
       plan: fallbackPlan,
-      status: useUpiPlan ? upi.status : rzpPlanActive ? "active" : "none",
-      interval: useUpiPlan ? upi.interval : rzpPlanActive && rzp ? rzp.interval : null,
-      currency: useUpiPlan ? upi.currency : rzpPlanActive && rzp ? rzp.currency : rzp?.currency ?? null,
+      status: useUpiPlan ? upi.status : durablePlanActive && durableEnt ? durableEnt.status : "none",
+      interval: useUpiPlan
+        ? upi.interval
+        : durablePlanActive && durableEnt
+          ? durableEnt.interval ?? null
+          : null,
+      currency: useUpiPlan
+        ? upi.currency
+        : durablePlanActive && durableEnt
+          ? durableEnt.currency ?? null
+          : null,
       currentPeriodEnd: useUpiPlan
         ? upi.currentPeriodEnd
-        : rzpPlanActive && rzp
-          ? rzp.currentPeriodEnd
+        : durablePlanActive && durableEnt
+          ? durableEnt.currentPeriodEnd ?? null
           : null,
       cancelAtPeriodEnd: false,
-      creditBalance: extraCredits,
+      ...creditBreakdown,
       hasPortalAccess: false,
       usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, fallbackPlan, idToken),
     };
@@ -351,25 +424,44 @@ export async function getUserBillingSnapshot(
   billingCache.set(user.uid, resolved);
 
   const useUpiPlan = upiPlanActive && resolved.plan === "free";
-  const useRzpPlan = !useUpiPlan && rzpPlanActive && resolved.plan === "free" && rzp;
-  const mergedPlan: PlanId = useUpiPlan ? upi.plan : useRzpPlan ? rzp.plan : resolved.plan;
+  const useDurablePlan = !useUpiPlan && durablePlanActive && resolved.plan === "free" && durableEnt;
+  const mergedPlan: PlanId = useUpiPlan
+    ? upi.plan
+    : useDurablePlan
+      ? durableEnt.plan
+      : resolved.plan;
   return {
     configured,
     stripeConfigured,
     razorpayConfigured,
     directUpiConfigured,
+    walletConfigured,
+    paymentsPaused,
     authenticated: true,
     plan: mergedPlan,
-    status: useUpiPlan ? upi.status : useRzpPlan ? "active" : resolved.status,
-    interval: useUpiPlan ? upi.interval : useRzpPlan ? rzp.interval : resolved.interval,
-    currency: useUpiPlan ? upi.currency : useRzpPlan ? rzp.currency : resolved.currency,
+    status: useUpiPlan ? upi.status : useDurablePlan ? durableEnt.status : resolved.status,
+    interval: useUpiPlan
+      ? upi.interval
+      : useDurablePlan
+        ? durableEnt.interval ?? null
+        : resolved.interval,
+    currency: useUpiPlan
+      ? upi.currency
+      : useDurablePlan
+        ? durableEnt.currency ?? null
+        : resolved.currency,
     currentPeriodEnd: useUpiPlan
       ? upi.currentPeriodEnd
-      : useRzpPlan
-        ? rzp.currentPeriodEnd
+      : useDurablePlan
+        ? durableEnt.currentPeriodEnd ?? null
         : resolved.currentPeriodEnd,
-    cancelAtPeriodEnd: useUpiPlan || useRzpPlan ? false : resolved.cancelAtPeriodEnd,
-    creditBalance: resolved.creditBalance + extraCredits,
+    cancelAtPeriodEnd:
+      useUpiPlan
+        ? false
+        : useDurablePlan
+          ? Boolean(durableEnt.cancelAtPeriodEnd)
+          : resolved.cancelAtPeriodEnd,
+    ...creditBreakdown,
     hasPortalAccess: Boolean(resolved.customerId),
     usage: await getPersistedUsageSnapshot(user, `uid:${user.uid}`, mergedPlan, idToken),
   };
@@ -451,6 +543,18 @@ export async function createSubscriptionCheckout(params: {
   if (!session.url) {
     throw new PaymentError("upstream_error", "Stripe did not return a checkout URL.");
   }
+
+  await getCreditWalletEngine().createOrder({
+    orderId: session.id,
+    ownerId: params.user.uid,
+    provider: "stripe",
+    currency: params.currency,
+    kind: "plan",
+    plan: params.plan,
+    interval: params.interval,
+    description: `${planTitle} (${params.interval === "yearly" ? "Annual" : "Monthly"})`,
+  });
+
   return { url: session.url, id: session.id };
 }
 
@@ -508,6 +612,17 @@ export async function createCreditPackCheckout(params: {
   if (!session.url) {
     throw new PaymentError("upstream_error", "Stripe did not return a checkout URL.");
   }
+
+  await getCreditWalletEngine().createOrder({
+    orderId: session.id,
+    ownerId: params.user.uid,
+    provider: "stripe",
+    currency: params.currency,
+    kind: "credits",
+    packId: pack.id,
+    description: `${pack.name} (${pack.credits} AI credits)`,
+  });
+
   return { url: session.url, id: session.id };
 }
 
@@ -533,48 +648,107 @@ export async function createCustomerPortalSession(params: {
   return { url: session.url };
 }
 
+/**
+ * Deducts `amount` AI credits across pools in priority order:
+ *   1. Rewarded-ad credits (Firestore)
+ *   2. Referral credits (Firestore)
+ *   3. Durable Firestore paid wallet (Stripe & Razorpay credit packs, atomic ledger)
+ *   4. Approved Direct UPI credits (tracked via monotonic `usage.creditsSpent`)
+ */
+export async function consumeAiCredits(
+  user: VerifiedFirebaseUser,
+  amount: number,
+  idToken?: string | null,
+  options?: { idempotencyKey?: string; description?: string },
+): Promise<number> {
+  let remaining = Math.max(1, Math.min(20, Math.floor(amount)));
+  if (!Number.isFinite(remaining) || remaining <= 0) return 0;
+  let totalSpent = 0;
+
+  const spentAd = await consumeAdRewardCredits(user, remaining, idToken);
+  totalSpent += spentAd;
+  remaining -= spentAd;
+
+  if (remaining > 0) {
+    const spentReferral = await consumeReferralCredits(user, remaining, idToken);
+    totalSpent += spentReferral;
+    remaining -= spentReferral;
+  }
+
+  if (remaining > 0 && isWalletAdminConfigured()) {
+    try {
+      const result = await getCreditWalletEngine().spendPaidCredits({
+        uid: user.uid,
+        amount: remaining,
+        idempotencyKey: options?.idempotencyKey,
+        allowPartial: true,
+        description: options?.description ?? "AI credit usage",
+      });
+      totalSpent += result.spent;
+      remaining -= result.spent;
+    } catch (error) {
+      console.warn(
+        "[wallet] failed to deduct paid wallet credits:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  if (remaining > 0) {
+    const [upi, spentSoFar] = await Promise.all([
+      getPersistedUpiOverlay(user, idToken),
+      getPersistedCreditsSpent(user, idToken),
+    ]);
+    const availableUpi = Math.max(0, upi.approvedCredits - spentSoFar);
+    if (availableUpi > 0) {
+      const toSpend = Math.min(availableUpi, remaining);
+      const recorded = await recordPersistedCreditsSpent(user, toSpend, idToken);
+      totalSpent += recorded;
+      remaining -= recorded;
+    }
+  }
+
+  if (totalSpent > 0) {
+    invalidateBillingCache(user.uid);
+  }
+  return totalSpent;
+}
+
 export async function consumeOneAiCredit(
   user: VerifiedFirebaseUser,
   idToken?: string | null,
+  options?: { idempotencyKey?: string; description?: string },
 ): Promise<boolean> {
-  // Spend earned rewarded-ad credits first, then referral credits (both persisted in Firestore).
-  const spentAdCredit = await consumeOneAdRewardCredit(user, idToken);
-  if (spentAdCredit) {
-    invalidateBillingCache(user.uid);
-    return true;
-  }
-
-  const spentReferralCredit = await consumeOneReferralCredit(user, idToken);
-  if (spentReferralCredit) {
-    invalidateBillingCache(user.uid);
-    return true;
-  }
-
-  if (!isStripeBillingConfigured()) return false;
-  const stripe = getStripe();
-  if (!stripe) return false;
-
-  const customer = await findStripeCustomerByUid(stripe, user.uid);
-  if (!customer) return false;
-
-  const current = sanitizeMetadataInt(customer.metadata?.credit_balance);
-  if (current <= 0) return false;
-
-  await stripe.customers.update(customer.id, {
-    metadata: {
-      ...customer.metadata,
-      credit_balance: String(current - 1),
-    },
-  });
-  invalidateBillingCache(user.uid);
-  return true;
+  return (await consumeAiCredits(user, 1, idToken, options)) === 1;
 }
 
 export interface WebhookFulfillmentResult {
   verified: boolean;
+  retryable?: boolean;
   type?: string;
-  action?: "donation" | "credits_granted" | "credits_duplicate" | "subscription_synced" | "ignored";
+  action?:
+    | "donation"
+    | "credits_granted"
+    | "credits_duplicate"
+    | "payment_failed"
+    | "refunded"
+    | "subscription_synced"
+    | "ignored";
   detail?: string;
+}
+
+async function resolveStripeCustomerUid(
+  stripe: Stripe,
+  customerRef: string | Stripe.Customer | Stripe.DeletedCustomer | null | undefined,
+  metadataUid?: string,
+): Promise<string | null> {
+  if (metadataUid && metadataUid.trim()) return metadataUid.trim();
+  if (typeof customerRef !== "string") return null;
+  const customer = await stripe.customers.retrieve(customerRef);
+  if (!customer.deleted && customer.metadata?.firebase_uid) {
+    return customer.metadata.firebase_uid.trim();
+  }
+  return null;
 }
 
 export async function fulfillStripeWebhook(
@@ -595,6 +769,19 @@ export async function fulfillStripeWebhook(
     return { verified: false };
   }
 
+  // Fail closed with HTTP 503 (retryable) until the durable Firestore wallet is configured.
+  if (!isWalletAdminConfigured()) {
+    return {
+      verified: true,
+      retryable: true,
+      type: event.type,
+      action: "ignored",
+      detail: "wallet_not_configured",
+    };
+  }
+
+  const engine = getCreditWalletEngine();
+
   if (
     event.type === "checkout.session.completed" ||
     event.type === "checkout.session.async_payment_succeeded"
@@ -602,52 +789,111 @@ export async function fulfillStripeWebhook(
     const session = event.data.object as Stripe.Checkout.Session;
     const kind = session.metadata?.kind;
     const uid = session.metadata?.firebase_uid || session.client_reference_id || "";
+    const paymentId =
+      typeof session.payment_intent === "string" ? session.payment_intent : session.id;
+    const currencyRaw = (session.currency ?? session.metadata?.currency ?? "USD").toUpperCase();
 
-    if (kind === "credits" && session.id && session.customer && typeof session.customer === "string") {
-      const creditsToAdd = sanitizeMetadataInt(session.metadata?.credits);
-      if (creditsToAdd > 0 && creditsToAdd <= 100_000) {
-        const customer = await stripe.customers.retrieve(session.customer);
-        if (!customer.deleted) {
-          const processed = parseProcessedSessions(customer.metadata?.processed_credit_sessions);
-          if (processed.includes(session.id)) {
-            return { verified: true, type: event.type, action: "credits_duplicate" };
-          }
-          const currentBalance = sanitizeMetadataInt(customer.metadata?.credit_balance);
-          const nextProcessed = [...processed, session.id].slice(-MAX_PROCESSED_SESSIONS);
-          await stripe.customers.update(customer.id, {
-            metadata: {
-              ...customer.metadata,
-              credit_balance: String(currentBalance + creditsToAdd),
-              processed_credit_sessions: nextProcessed.join(","),
-            },
-          });
-          if (uid) invalidateBillingCache(uid);
-          console.warn(
-            `[billing] credits granted: +${creditsToAdd} uid=${uid || "unknown"} session=${session.id}`,
-          );
-          return {
-            verified: true,
-            type: event.type,
-            action: "credits_granted",
-            detail: `+${creditsToAdd} credits`,
-          };
+    if (kind === "credits" && session.id && typeof session.amount_total === "number") {
+      if (!isBillingCurrency(currencyRaw)) {
+        return { verified: true, type: event.type, action: "ignored", detail: "unsupported_currency" };
+      }
+      try {
+        const result = await engine.postVerifiedPayment({
+          orderId: session.id,
+          provider: "stripe",
+          paymentId,
+          expectedOwnerId: uid || undefined,
+          amountMinor: session.amount_total,
+          currency: currencyRaw,
+          metadata: { source: "stripe_webhook", event: event.type },
+        });
+        if (result.order.ownerId) invalidateBillingCache(result.order.ownerId);
+        return {
+          verified: true,
+          type: event.type,
+          action: result.alreadyProcessed ? "credits_duplicate" : "credits_granted",
+          detail: result.creditsAdded > 0 ? `+${result.creditsAdded} credits` : undefined,
+        };
+      } catch (error) {
+        if (error instanceof WalletLedgerError && error.code === "conflict") {
+          return { verified: true, retryable: true, type: event.type, action: "ignored" };
         }
+        throw error;
       }
     }
 
     if (kind === "subscription" || session.mode === "subscription") {
-      if (uid) invalidateBillingCache(uid);
-      console.warn(`[billing] subscription checkout synced: ${event.type} session=${session.id}`);
+      if (session.id && typeof session.amount_total === "number" && isBillingCurrency(currencyRaw)) {
+        try {
+          const result = await engine.postVerifiedPayment({
+            orderId: session.id,
+            provider: "stripe",
+            paymentId,
+            expectedOwnerId: uid || undefined,
+            amountMinor: session.amount_total,
+            currency: currencyRaw,
+            metadata: { source: "stripe_webhook", event: event.type },
+          });
+          invalidateBillingCache(result.order.ownerId);
+        } catch (error) {
+          if (error instanceof WalletLedgerError && error.code === "conflict") {
+            return { verified: true, retryable: true, type: event.type, action: "ignored" };
+          }
+          if (uid) invalidateBillingCache(uid);
+        }
+      } else if (uid) {
+        invalidateBillingCache(uid);
+      }
       return { verified: true, type: event.type, action: "subscription_synced" };
     }
 
     if (session.amount_total !== null && session.id) {
-      const amount = (session.amount_total / 100).toFixed(2);
-      console.warn(
-        `[billing] donation received: ${event.type} session=${session.id} ` +
-          `${amount} ${(session.currency ?? "usd").toUpperCase()}`,
-      );
       return { verified: true, type: event.type, action: "donation" };
+    }
+  }
+
+  if (event.type === "checkout.session.async_payment_failed") {
+    const session = event.data.object as Stripe.Checkout.Session;
+    if (session.id) {
+      await engine.markOrderFailed({
+        orderId: session.id,
+        provider: "stripe",
+        reason: "async_payment_failed",
+      });
+    }
+    return { verified: true, type: event.type, action: "payment_failed" };
+  }
+
+  if (event.type === "charge.refunded") {
+    const charge = event.data.object as Stripe.Charge;
+    const paymentId =
+      typeof charge.payment_intent === "string" ? charge.payment_intent : charge.id;
+    const currencyRaw = (charge.currency ?? "USD").toUpperCase();
+    const refundObj = charge.refunds?.data?.[0];
+    const refundId = refundObj?.id ?? `chref_${charge.id}_${charge.amount_refunded}`;
+
+    if (paymentId) {
+      try {
+        const result = await engine.postRefundOrReversal({
+          provider: "stripe",
+          paymentId,
+          refundId,
+          amountMinor: charge.amount_refunded > 0 ? charge.amount_refunded : undefined,
+          currency: isBillingCurrency(currencyRaw) ? currencyRaw : undefined,
+          reason: refundObj?.reason ?? "charge_refunded",
+          metadata: { source: "stripe_webhook", event: event.type },
+        });
+        invalidateBillingCache(result.order.ownerId);
+        return { verified: true, type: event.type, action: "refunded" };
+      } catch (error) {
+        if (error instanceof WalletLedgerError && error.code === "order_not_found") {
+          return { verified: true, type: event.type, action: "ignored" };
+        }
+        if (error instanceof WalletLedgerError && error.code === "conflict") {
+          return { verified: true, retryable: true, type: event.type, action: "ignored" };
+        }
+        throw error;
+      }
     }
   }
 
@@ -657,26 +903,31 @@ export async function fulfillStripeWebhook(
     event.type === "customer.subscription.deleted"
   ) {
     const subscription = event.data.object as Stripe.Subscription;
-    const uid = subscription.metadata?.firebase_uid;
+    const uid = await resolveStripeCustomerUid(
+      stripe,
+      subscription.customer,
+      subscription.metadata?.firebase_uid,
+    );
     if (uid) {
+      const details = extractSubscriptionDetails(subscription);
+      await engine.syncPlanEntitlement({
+        uid,
+        plan: details.plan,
+        status: details.status,
+        interval: details.interval,
+        currency: details.currency,
+        currentPeriodEnd: details.currentPeriodEnd,
+        cancelAtPeriodEnd: details.cancelAtPeriodEnd,
+      });
       invalidateBillingCache(uid);
-    } else if (typeof subscription.customer === "string") {
-      const customer = await stripe.customers.retrieve(subscription.customer);
-      if (!customer.deleted && customer.metadata?.firebase_uid) {
-        invalidateBillingCache(customer.metadata.firebase_uid);
-      }
     }
     return { verified: true, type: event.type, action: "subscription_synced" };
   }
 
   if (event.type === "invoice.payment_succeeded" || event.type === "invoice.payment_failed") {
     const invoice = event.data.object as Stripe.Invoice;
-    if (typeof invoice.customer === "string") {
-      const customer = await stripe.customers.retrieve(invoice.customer);
-      if (!customer.deleted && customer.metadata?.firebase_uid) {
-        invalidateBillingCache(customer.metadata.firebase_uid);
-      }
-    }
+    const uid = await resolveStripeCustomerUid(stripe, invoice.customer);
+    if (uid) invalidateBillingCache(uid);
     return { verified: true, type: event.type, action: "subscription_synced" };
   }
 

@@ -28,6 +28,7 @@ interface FirestoreDocResponse {
     dailyOps?: { integerValue?: string; doubleValue?: number };
     aiMonthly?: { integerValue?: string; doubleValue?: number };
     tokensMonthly?: { integerValue?: string; doubleValue?: number };
+    creditsSpent?: { integerValue?: string; doubleValue?: number };
   };
 }
 
@@ -35,6 +36,7 @@ interface ParsedUsageDoc {
   exists: boolean;
   updateTime: string | null;
   record: UsageRecord;
+  creditsSpent: number;
 }
 
 function getFirestoreTarget(): { projectId: string; databaseId: string } | null {
@@ -95,6 +97,7 @@ async function readUsageDoc(
           dailyOps: 0,
           aiMonthly: 0,
         },
+        creditsSpent: 0,
       };
     }
 
@@ -120,6 +123,7 @@ async function readUsageDoc(
       exists: true,
       updateTime: typeof doc.updateTime === "string" ? doc.updateTime : null,
       record,
+      creditsSpent: parseIntField(doc.fields?.creditsSpent),
     };
   } catch {
     return null;
@@ -318,4 +322,129 @@ export async function recordPersistedHeavyOpUsage(
     if (persisted) return;
   }
   recordHeavyOpUsage(usageKey);
+}
+
+/**
+ * Reads cumulative credits spent from the user's persisted usage document so
+ * Direct UPI approved credits can never be spent twice.
+ */
+export async function getPersistedCreditsSpent(
+  user: VerifiedFirebaseUser | null,
+  idToken?: string | null,
+): Promise<number> {
+  if (!user || !user.emailVerified || !idToken) return 0;
+  const existing = await readUsageDoc(user.uid, idToken);
+  return existing?.creditsSpent ?? 0;
+}
+
+/**
+ * Atomically increments monotonic `creditsSpent` (bounded +1..+20 per commit)
+ * on `users/{uid}/usage/current`, enforced by `firestore.rules`.
+ */
+export async function recordPersistedCreditsSpent(
+  user: VerifiedFirebaseUser,
+  amount: number,
+  idToken?: string | null,
+): Promise<number> {
+  const delta = Math.max(1, Math.min(20, Math.floor(amount)));
+  if (!Number.isFinite(delta) || delta <= 0) return 0;
+  if (!user.emailVerified || !idToken) return 0;
+
+  const target = getFirestoreTarget();
+  if (!target || !UID_RE.test(user.uid)) return 0;
+
+  const docName =
+    `projects/${target.projectId}/databases/${target.databaseId}` +
+    `/documents/users/${user.uid}/usage/current`;
+  const commitUrl =
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(target.projectId)}` +
+    `/databases/${encodeURIComponent(target.databaseId)}/documents:commit`;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const existing = await readUsageDoc(user.uid, idToken);
+    if (!existing) return 0;
+
+    const now = new Date();
+    const today = getUtcDayKey(now);
+    const thisMonth = getUtcMonthKey(now);
+    const dayChanged = existing.record.dayKey !== today;
+    const monthChanged = existing.record.monthKey !== thisMonth;
+
+    if (existing.exists && (existing.record.dayKey > today || existing.record.monthKey > thisMonth)) {
+      return 0;
+    }
+
+    const nextCreditsSpent = Math.min(1_000_000, existing.creditsSpent + delta);
+    if (nextCreditsSpent === existing.creditsSpent) return 0;
+
+    let writePayload: Record<string, unknown>;
+    if (!existing.exists) {
+      writePayload = {
+        update: {
+          name: docName,
+          fields: {
+            ownerId: { stringValue: user.uid },
+            dayKey: { stringValue: today },
+            monthKey: { stringValue: thisMonth },
+            dailyOps: { integerValue: "0" },
+            aiMonthly: { integerValue: "0" },
+            creditsSpent: { integerValue: String(nextCreditsSpent) },
+          },
+        },
+        currentDocument: { exists: false },
+        updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
+      };
+    } else if (dayChanged || monthChanged) {
+      const nextDailyOps = dayChanged ? 0 : existing.record.dailyOps;
+      const nextAiMonthly = monthChanged ? 0 : existing.record.aiMonthly;
+      const fields: Record<string, unknown> = {
+        dayKey: { stringValue: today },
+        monthKey: { stringValue: thisMonth },
+        dailyOps: { integerValue: String(nextDailyOps) },
+        aiMonthly: { integerValue: String(nextAiMonthly) },
+        creditsSpent: { integerValue: String(nextCreditsSpent) },
+      };
+      const fieldPaths = ["dayKey", "monthKey", "dailyOps", "aiMonthly", "creditsSpent"];
+      if (monthChanged) {
+        fields.tokensMonthly = { integerValue: "0" };
+        fieldPaths.push("tokensMonthly");
+      }
+      writePayload = {
+        update: { name: docName, fields },
+        updateMask: { fieldPaths },
+        currentDocument: existing.updateTime ? { updateTime: existing.updateTime } : { exists: true },
+        updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
+      };
+    } else {
+      writePayload = {
+        update: {
+          name: docName,
+          fields: {
+            creditsSpent: { integerValue: String(nextCreditsSpent) },
+          },
+        },
+        updateMask: { fieldPaths: ["creditsSpent"] },
+        currentDocument: existing.updateTime ? { updateTime: existing.updateTime } : { exists: true },
+        updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }],
+      };
+    }
+
+    try {
+      const res = await fetchWithTimeout(commitUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ writes: [writePayload] }),
+      });
+
+      if (res.ok) return nextCreditsSpent - existing.creditsSpent;
+      if ((res.status === 409 || res.status === 400) && attempt === 0) continue;
+      return 0;
+    } catch {
+      return 0;
+    }
+  }
+  return 0;
 }

@@ -24,9 +24,20 @@
  * something.
  */
 
-import { AiError, getAiConfig, isAiConfigured, resolveProvider, type AiImageResult, type AiImageStage } from "@/lib/ai/provider";
-import { isGeminiConfigured, runGeminiImage } from "@/lib/ai/gemini-stream";
 import {
+  AiError,
+  getAiConfig,
+  isAiConfigured,
+  resolveProvider,
+  shouldAllowMonthlyAllowanceForOpenAiImages,
+  shouldPreferOpenAiForImage,
+  type AiImageResult,
+  type AiImageStage,
+} from "@/lib/ai/provider";
+import { quoteImageGeneration } from "@/lib/ai/image-pricing";
+import { GEMINI_IMAGE_MODEL, isGeminiConfigured, runGeminiImage } from "@/lib/ai/gemini-stream";
+import {
+  getPollinationsImageModel,
   isPollinationsConfigured,
   runPollinationsImage,
   shouldPreferPollinationsForImage,
@@ -68,7 +79,38 @@ export async function POST(request: Request): Promise<Response> {
       throw new HttpError("bad_request", "This tool needs an uploaded image to work on.");
     }
 
-    const quota = await guardAiQuota(request, "AI image tools");
+    const customConfig = hasCustom ? getAiConfig() : null;
+    const customImageModel = customConfig?.imageModel ?? null;
+    const customEditModel = customConfig?.editModel ?? customConfig?.imageModel ?? null;
+    const preferOpenAi = shouldPreferOpenAiForImage();
+    const usePollinations =
+      !edit &&
+      !preferOpenAi &&
+      hasPollinations &&
+      (shouldPreferPollinationsForImage() || (!hasGemini && !customImageModel));
+    const useGemini = !usePollinations && !preferOpenAi && hasGemini;
+
+    const targetModel = usePollinations
+      ? `pollinations/${getPollinationsImageModel()}`
+      : useGemini
+        ? GEMINI_IMAGE_MODEL
+        : edit
+          ? customEditModel
+          : customImageModel;
+
+    const quote = quoteImageGeneration({
+      model: targetModel,
+      isEdit: edit,
+      detail: body.options.detail,
+      size: body.options.size,
+      allowMonthlyAllowance: shouldAllowMonthlyAllowanceForOpenAiImages(),
+    });
+
+    const quota = await guardAiQuota(request, "AI image tools", {
+      creditCost: quote.credits,
+      creditsOnly: quote.creditsOnly,
+      actionLabel: `${quote.tierLabel} ${edit ? "image edit" : "image generation"}`,
+    });
     if (!quota.allowed) return quota.response;
 
     const prompt = buildImageUserMessage(
@@ -76,13 +118,7 @@ export async function POST(request: Request): Promise<Response> {
       body.options,
       IMAGE_TASK_DIRECTIVES[task] ?? [],
     );
-    const size = body.options.size;
-
-    const customImageModel = hasCustom ? getAiConfig().imageModel : null;
-    const usePollinations =
-      !edit &&
-      hasPollinations &&
-      (shouldPreferPollinationsForImage() || (!hasGemini && !customImageModel));
+    const size = quote.size ?? body.options.size;
 
     const run = async (onStage?: (stage: AiImageStage) => void): Promise<AiImageResult> => {
       if (usePollinations) {
@@ -93,7 +129,7 @@ export async function POST(request: Request): Promise<Response> {
         });
       }
 
-      if (hasGemini) {
+      if (useGemini) {
         const fullPrompt = edit
           ? `${IMAGE_SYSTEM_PROMPTS.edit ?? ""}\n\n${prompt}`
           : `${IMAGE_SYSTEM_PROMPTS.generation ?? ""}\n\n${prompt}`;
@@ -157,11 +193,13 @@ export async function POST(request: Request): Promise<Response> {
             prompt: `${IMAGE_SYSTEM_PROMPTS.edit ?? ""}\n\n${prompt}`,
             image: image as NonNullable<typeof image>,
             ...(size ? { size } : {}),
+            ...(quote.quality ? { quality: quote.quality } : {}),
             onStage,
           })
         : await provider.generateImage?.({
             prompt,
             ...(size ? { size } : {}),
+            ...(quote.quality ? { quality: quote.quality } : {}),
             onStage,
           });
 
@@ -206,6 +244,7 @@ export async function POST(request: Request): Promise<Response> {
               image: { mime: result.mime, base64: result.base64 },
               model: result.model,
               ...(result.revisedPrompt ? { revisedPrompt: result.revisedPrompt } : {}),
+              creditsCharged: quote.credits,
             });
           } catch (caught) {
             // Once the stream is open the status can no longer change, so a
@@ -246,6 +285,7 @@ export async function POST(request: Request): Promise<Response> {
         image: { mime: result.mime, base64: result.base64 },
         model: result.model,
         ...(result.revisedPrompt ? { revisedPrompt: result.revisedPrompt } : {}),
+        creditsCharged: quote.credits,
       },
       { status: 200, headers: NO_STORE },
     );

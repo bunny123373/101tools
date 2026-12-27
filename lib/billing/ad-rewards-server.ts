@@ -97,16 +97,20 @@ export async function getPersistedAdRewardCredits(
 }
 
 /**
- * Atomically deducts 1 rewarded-ad AI credit using optimistic concurrency
- * (`currentDocument.updateTime`) enforced by `firestore.rules`.
+ * Atomically deducts up to `amount` (bounded 1..20) rewarded-ad AI credits
+ * using optimistic concurrency (`currentDocument.updateTime`) enforced by
+ * `firestore.rules`. Returns the exact number of credits deducted.
  */
-export async function consumeOneAdRewardCredit(
+export async function consumeAdRewardCredits(
   user: VerifiedFirebaseUser,
+  amount: number,
   idToken?: string | null,
-): Promise<boolean> {
-  if (!user.emailVerified || !idToken) return false;
+): Promise<number> {
+  const requested = Math.max(1, Math.min(20, Math.floor(amount)));
+  if (!Number.isFinite(requested) || requested <= 0) return 0;
+  if (!user.emailVerified || !idToken) return 0;
   const target = getFirestoreTarget();
-  if (!target || !UID_RE.test(user.uid)) return false;
+  if (!target || !UID_RE.test(user.uid)) return 0;
 
   const docName =
     `projects/${target.projectId}/databases/${target.databaseId}` +
@@ -117,13 +121,14 @@ export async function consumeOneAdRewardCredit(
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const current = await readAdRewardDoc(user.uid, idToken);
-    if (!current || current.credits <= 0) return false;
+    if (!current || current.credits <= 0) return 0;
 
+    const toSpend = Math.min(current.credits, requested);
     const writePayload = {
       update: {
         name: docName,
         fields: {
-          credits: { integerValue: String(current.credits - 1) },
+          credits: { integerValue: String(current.credits - toSpend) },
         },
       },
       updateMask: { fieldPaths: ["credits"] },
@@ -141,12 +146,23 @@ export async function consumeOneAdRewardCredit(
         body: JSON.stringify({ writes: [writePayload] }),
       });
 
-      if (res.ok) return true;
+      if (res.ok) return toSpend;
       if ((res.status === 409 || res.status === 400) && attempt === 0) continue;
-      return false;
+      return 0;
     } catch {
-      return false;
+      return 0;
     }
   }
-  return false;
+  return 0;
+}
+
+/**
+ * Atomically deducts 1 rewarded-ad AI credit using optimistic concurrency
+ * (`currentDocument.updateTime`) enforced by `firestore.rules`.
+ */
+export async function consumeOneAdRewardCredit(
+  user: VerifiedFirebaseUser,
+  idToken?: string | null,
+): Promise<boolean> {
+  return (await consumeAdRewardCredits(user, 1, idToken)) === 1;
 }

@@ -38,4 +38,10 @@
 21. Non-admin read or write to `/adminSettings/creditAlerts` -> Denied (`isAdmin()` required on `get`, `create`, `update`; `list, delete: false`).
 22. Invalid alert threshold values (negative tokens, `quotaUtilizationPct > 100`, malformed email, shadow fields) -> Denied by `isValidCreditAlertConfig(incoming())` (`hasAll` + `hasOnly`, email regex, bounded ints).
 23. Spoofing `updatedBy` or `updatedAt` on `/adminSettings/creditAlerts` -> Denied (`updatedBy == request.auth.uid`, `updatedAt == request.time`).
-
+24. Client tampering with paid wallet balance (`/users/{uid}/wallet/current`) -> Denied (`allow list, create, update, delete: if false`; owner/admin `get` only).
+25. Mutating or deleting append-only ledger rows (`/users/{uid}/walletTransactions/{txId}`) -> Denied (`allow create, update, delete: if false`; owner/admin `get`/`list` scoped to `ownerId == userId`).
+26. Forging or altering `/billingOrders/{orderId}` from a client -> Denied (`allow create, update, delete: if false`; owner/admin `get`, admin-only `list`).
+27. Probing or forging `/billingPayments/{paymentKey}` uniqueness locks -> Denied (`allow read, write: if false`).
+28. Double-crediting payments or replaying a payment ID across orders/users -> Prevented server-side by atomic Firestore REST transactions with `currentDocument: { exists: false }` preconditions on `billingPayments/{provider}_{paymentId}` and `walletTransactions/pay_{provider}_{paymentId}`, plus owner/provider/amount/currency validation.
+29. Enabling hosted payment gateways without verified Admin wallet credentials -> Blocked fail-closed by `isBillingRuntimePaused()` (`isPaymentGatewaysPaused() || !isWalletAdminConfigured()`); Stripe webhooks return HTTP `503` (`retryable: true`) and Razorpay webhooks return HTTP `503`.
+30. Leaking credentials, signatures, or emails inside ledger metadata -> Stripped by `sanitizeMetadata()` prior to persisting any transaction row.
