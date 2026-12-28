@@ -24,11 +24,16 @@ const nextConfig: NextConfig = {
     ...(appUrlHost ? [appUrlHost] : []),
   ],
   serverExternalPackages: ["@google/genai", "mongodb", "stripe"],
+  productionBrowserSourceMaps: false,
   experimental: {
     // Keep Next 16 build workers and bundler memory well below container limits.
-    staticGenerationMaxConcurrency: 2,
-    staticGenerationMinPagesPerWorker: 120,
-    optimizePackageImports: ["lucide-react"],
+    cpus: 1,
+    memoryBasedWorkersCount: true,
+    staticGenerationMaxConcurrency: 1,
+    staticGenerationMinPagesPerWorker: 1000,
+    optimizePackageImports: ["lucide-react", "recharts"],
+    turbopackMemoryEviction: "full",
+    turbopackPluginRuntimeStrategy: "workerThreads",
     webpackMemoryOptimizations: true,
   },
   images: {

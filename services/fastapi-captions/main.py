@@ -158,6 +158,15 @@ app.add_middleware(
 )
 
 
+@app.get("/")
+def root() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "service": "fastapi-whisper-captions",
+        "endpoints": ["/health", "/transcribe", "/docs"],
+    }
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {

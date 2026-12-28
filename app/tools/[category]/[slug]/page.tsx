@@ -18,15 +18,12 @@ import { FreeTierAdSlot } from "@/components/billing/FreeTierAdSlot";
 import { Button } from "@/components/ui/button";
 
 /**
- * Popular tool pages are pre-rendered at build time; remaining tool routes are
- * built on demand and revalidated hourly so full builds stay fast and light on
- * memory while every tool still returns static HTML and clean 404s.
+ * Tool pages are rendered on demand via ISR and revalidated hourly so builds
+ * stay fast and well under container memory limits while every tool still
+ * serves full SSR HTML, SEO metadata, and clean 404s.
  */
 export function generateStaticParams() {
-  return TOOLS.filter((tool) => tool.popular).map((tool) => ({
-    category: tool.category,
-    slug: tool.slug,
-  }));
+  return [];
 }
 
 /** Allow on-demand ISR for non-popular tools; unknown slugs still call notFound(). */
