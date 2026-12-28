@@ -749,4 +749,162 @@ export const VIDEO_TOOLS: readonly Tool[] = [
     ],
     related: ["speech-to-text", "ai-translator", "video-to-gif"],
   },
+  {
+    id: "video-editor",
+    name: "Single-Pass Video Editor",
+    slug: "single-pass-editor",
+    category: "video",
+    description:
+      "Combine trim, aspect crop, resize, rotate, speed, fades, color look, and -14 LUFS loudness normalization in one local FFmpeg encode pass.",
+    intro:
+      "Apply multiple edits without re-encoding repeatedly. Powered by FFmpeg.wasm inside your browser tab, with real progress logs and output verification.",
+    icon: "SlidersHorizontal",
+    keywords: [
+      "single pass video editor",
+      "ffmpeg video editor",
+      "combine trim crop speed",
+      "browser video editor",
+      "mp4 editor local",
+    ],
+    route: "/tools/video/single-pass-editor",
+    processing: "local",
+    status: "beta",
+    popular: true,
+    addedOn: "2026-12-27",
+    actionLabel: "Render video",
+    features: [
+      "Trim, crop aspect ratio, scale, rotate, flip, and speed (0.25x–4x) in a single H.264 encode",
+      "Chained audio tempo adjustment plus optional -14 LUFS EBU R128 loudness normalization",
+      "Fade in/out transitions and quick looks (grayscale, warm, cool, punch)",
+      "Displays the exact FFmpeg command, real-time log output, and post-encode summary",
+    ],
+    howItWorks: [
+      "Drop a video file (MP4, MOV, WebM, MKV, or AVI up to 300 MB).",
+      "Choose your trim window, geometry, speed, visual look, and audio handling.",
+      "Click Render video to download the verified MP4 created locally in your browser.",
+    ],
+    faq: [
+      {
+        question: "Why does single-pass editing matter?",
+        answer:
+          "Each re-encode degrades video quality slightly. Combining trim, crop, speed, fades, and audio normalization into one FFmpeg pass preserves quality and saves time.",
+      },
+      {
+        question: "Does it download anything on first use?",
+        answer:
+          "Yes. The single-threaded FFmpeg.wasm core (~31 MB) is downloaded once from the CDN and cached by your browser. Your video file itself is never uploaded.",
+      },
+      {
+        question: "Can I cancel a slow render?",
+        answer:
+          "Yes — clicking Cancel stops the FFmpeg worker immediately and lets you tweak settings before retrying.",
+      },
+    ],
+    related: ["video-shorts-converter", "video-caption-burner", "audio-loudness-normalizer"],
+  },
+  {
+    id: "video-shorts-converter",
+    name: "9:16 Shorts Converter",
+    slug: "shorts-converter",
+    category: "video",
+    description:
+      "Reframe landscape videos into 9:16 vertical MP4s for YouTube Shorts, Instagram Reels, and TikTok with blur fill, center crop, or solid padding.",
+    intro:
+      "Turn any horizontal clip into a vertical 1080×1920 or 720×1280 MP4 locally using FFmpeg.wasm, with optional -14 LUFS loudness normalization.",
+    icon: "Crop",
+    keywords: [
+      "shorts converter",
+      "9:16 video converter",
+      "landscape to vertical",
+      "reels maker",
+      "tiktok blur background",
+    ],
+    route: "/tools/video/shorts-converter",
+    processing: "local",
+    status: "beta",
+    popular: true,
+    addedOn: "2026-12-27",
+    actionLabel: "Convert to 9:16",
+    features: [
+      "Three vertical framing modes: blurred background fill, center crop, and solid color bars",
+      "1080×1920 Full HD or faster 720×1280 HD vertical MP4 output",
+      "Optional trim range to pull a highlight clip straight from a longer recording",
+      "Optional -14 LUFS loudness normalization tuned for mobile feeds",
+    ],
+    howItWorks: [
+      "Upload a horizontal video clip.",
+      "Pick blur fill, center crop, or solid pad, plus output resolution and optional trim.",
+      "Convert locally and preview the vertical MP4 before downloading.",
+    ],
+    faq: [
+      {
+        question: "Which framing mode works best for talking-head or screen videos?",
+        answer:
+          "Blur fill keeps the entire landscape frame readable without cutting off edges. Center crop works best when the main subject stays in the middle.",
+      },
+      {
+        question: "Why normalize audio to -14 LUFS?",
+        answer:
+          "YouTube Shorts, TikTok, and Reels target mobile loudness near -14 LUFS so clips do not sound quiet compared to surrounding videos.",
+      },
+      {
+        question: "Are my clips uploaded to a server?",
+        answer:
+          "No. Processing runs locally inside your browser using FFmpeg.wasm (~31 MB fetched once on first run).",
+      },
+    ],
+    related: ["video-editor", "video-caption-burner", "video-trimmer"],
+  },
+  {
+    id: "video-caption-burner",
+    name: "Video Caption Burner",
+    slug: "caption-burner",
+    category: "video",
+    description:
+      "Burn .SRT or .VTT subtitles directly into video frames in your browser with live preview, style presets, and vertical safe-area positioning.",
+    intro:
+      "Upload a video and paste or drop an SRT/VTT caption file. Customize font size, style, and position with live frame preview, then export a captioned WebM/MP4.",
+    icon: "MessageSquareText",
+    keywords: [
+      "burn subtitles into video",
+      "caption burner",
+      "hardcode srt",
+      "vtt to video",
+      "open captions browser",
+    ],
+    route: "/tools/video/caption-burner",
+    processing: "local",
+    status: "beta",
+    addedOn: "2026-12-27",
+    actionLabel: "Burn captions",
+    features: [
+      "Parses standard .SRT and .VTT subtitle files directly in your browser",
+      "Live preview overlay synced to video playback before rendering",
+      "Three crisp styles (shaded box, bold outline, or highlight pill) with vertical safe-area margin",
+      "Canvas + MediaRecorder burn-in works cleanly with zero missing font errors",
+    ],
+    howItWorks: [
+      "Upload a video clip and load an .SRT/.VTT file or edit captions directly.",
+      "Style the caption box, size, color, and position while checking the live preview.",
+      "Export in real time to download a video with permanently burned-in captions.",
+    ],
+    faq: [
+      {
+        question: "Why does exporting take about the length of the clip?",
+        answer:
+          "Your browser paints captions onto each video frame via Canvas and records in real time with MediaRecorder so typography stays sharp with no missing WASM fonts.",
+      },
+      {
+        question: "Does this support vertical 9:16 videos?",
+        answer:
+          "Yes. Use the vertical margin slider to lift captions above TikTok, Reels, or Shorts buttons at the bottom of the screen.",
+      },
+      {
+        question: "Need translated subtitles first?",
+        answer:
+          "Use the Video Subtitle Translator to translate your .SRT or .VTT file first, then drop the result here to burn it into the video.",
+      },
+    ],
+    related: ["video-subtitle-translator", "video-shorts-converter", "video-editor"],
+  },
 ];

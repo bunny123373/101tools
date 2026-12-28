@@ -64,9 +64,10 @@ export function FileRow({
       onDragEnd={() => onDragStart?.()}
       className={cn(
         "motion-fade-up flex items-center gap-2.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5",
-        "transition-[border-color,background-color,transform,opacity] duration-150 ease-[var(--ease-out-soft)] hover:border-[var(--surface-line-strong)] hover:bg-[var(--surface-card)]",
-        dragging && "opacity-40",
-        reorderable && "cursor-grab active:cursor-grabbing",
+        "transition-[border-color,background-color,transform,opacity,box-shadow] duration-200 ease-[var(--ease-spring)] hover:border-[var(--surface-line-strong)] hover:bg-[var(--surface-card)]",
+        dragging && "scale-[0.985] border-brand-500/40 opacity-50 shadow-sm",
+        reorderable && "cursor-grab active:cursor-grabbing active:scale-[0.99]",
+        "motion-reduce:transition-none motion-reduce:transform-none",
       )}
     >
       {reorderable ? (
@@ -178,9 +179,17 @@ export function FileDropzone({
 }: FileDropzoneProps) {
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = React.useState(false);
+  const [dropped, setDropped] = React.useState(false);
   const [driveOpen, setDriveOpen] = React.useState(false);
   const dragDepth = React.useRef(0);
+  const dropTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dragIndex, setDragIndex] = React.useState<number | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (dropTimerRef.current) clearTimeout(dropTimerRef.current);
+    };
+  }, []);
 
   const accept = buildAccept(category, mimeAllow, extAllow);
   const limitLabel = maxFiles ? ` up to ${maxFiles} at a time` : "";
@@ -217,6 +226,11 @@ export function FileDropzone({
     event.preventDefault();
     dragDepth.current = 0;
     setDragging(false);
+    if (!disabled && event.dataTransfer.files.length > 0) {
+      setDropped(true);
+      if (dropTimerRef.current) clearTimeout(dropTimerRef.current);
+      dropTimerRef.current = setTimeout(() => setDropped(false), 380);
+    }
     handleFiles(event.dataTransfer.files);
   };
 
@@ -348,28 +362,37 @@ export function FileDropzone({
         onDrop={onDrop}
         className={cn(
           "group relative flex cursor-pointer flex-col items-center justify-center gap-3",
-          "rounded-[14px] border-2 border-dashed px-6 py-12 text-center",
-          "transition-[border-color,background-color,box-shadow,transform] duration-200 ease-[var(--ease-out-soft)]",
+          "rounded-[14px] border-2 border-dashed px-6 py-12 text-center will-change-transform",
+          "transition-[border-color,background-color,box-shadow,transform] duration-300 ease-[var(--ease-spring)]",
+          "motion-reduce:transition-none motion-reduce:transform-none",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500",
           dragging
-            ? "scale-[1.005] border-brand-500 bg-brand-500/[0.07]"
-            : "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)] hover:border-brand-500/50 hover:bg-[var(--surface-card)] hover:shadow-[var(--shadow-panel-hover)]",
-          disabled && "cursor-not-allowed opacity-50",
+            ? "scale-[1.025] border-brand-500 bg-brand-500/[0.08] ring-4 ring-brand-500/15 shadow-[0_14px_34px_-16px_color-mix(in_srgb,var(--color-brand-500)_45%,transparent)]"
+            : "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)] hover:border-brand-500/50 hover:bg-[var(--surface-card)] hover:shadow-[var(--shadow-panel-hover)] active:scale-[0.985]",
+          dropped && !dragging && "animate-dropzone-settle motion-reduce:animate-none",
+          disabled && "cursor-not-allowed opacity-50 active:scale-100",
         )}
       >
         <span
           aria-hidden="true"
           className={cn(
-            "grid size-12 place-items-center rounded-xl border transition-[transform,border-color,background-color,color] duration-200 ease-[var(--ease-out-soft)]",
+            "grid size-12 place-items-center rounded-xl border will-change-transform",
+            "transition-[transform,border-color,background-color,color,box-shadow] duration-300 ease-[var(--ease-spring)]",
+            "motion-reduce:transition-none motion-reduce:transform-none motion-reduce:animate-none",
             dragging
-              ? "scale-105 border-brand-500/40 bg-brand-500/15 text-brand-500"
-              : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-muted)] group-hover:-translate-y-0.5 group-hover:scale-[1.04] group-hover:border-brand-500/35 group-hover:text-brand-500 motion-reduce:group-hover:translate-y-0 motion-reduce:group-hover:scale-100",
+              ? "animate-dropzone-icon border-brand-500/50 bg-brand-500/15 text-brand-500 shadow-sm"
+              : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-muted)] group-hover:-translate-y-1 group-hover:scale-105 group-hover:border-brand-500/35 group-hover:text-brand-500 group-active:scale-95",
           )}
         >
           <UploadCloud className="size-5" />
         </span>
 
-        <div className="space-y-1">
+        <div
+          className={cn(
+            "space-y-1 transition-transform duration-300 ease-[var(--ease-spring)] motion-reduce:transition-none motion-reduce:transform-none",
+            dragging && "-translate-y-0.5 scale-[1.02]",
+          )}
+        >
           <p className="text-[15px] font-medium text-[var(--text-ink)]">
             {dragging ? "Drop to upload" : (label ?? `Drop your ${multiple ? "files" : "file"} here`)}
           </p>

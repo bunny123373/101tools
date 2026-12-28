@@ -1736,9 +1736,11 @@ function ChatInterface({ tool }: { tool: Tool }) {
           onDrop={handleDrop}
         >
         {dragActive ? (
-          <div className="pointer-events-none absolute inset-2 z-40 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand-500 bg-[var(--surface-canvas)]/90 backdrop-blur-sm">
-            <div className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-6 py-4 text-center shadow-lg">
-              <ImageIcon className="size-6 text-brand-500" aria-hidden="true" />
+          <div className="animate-dropzone-pop pointer-events-none absolute inset-2 z-40 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand-500 bg-[var(--surface-canvas)]/90 backdrop-blur-sm ring-4 ring-brand-500/15 motion-reduce:animate-none">
+            <div className="animate-dropzone-pop flex flex-col items-center gap-2 rounded-2xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-6 py-4 text-center shadow-lg motion-reduce:animate-none">
+              <span className="animate-dropzone-icon grid size-11 place-items-center rounded-xl border border-brand-500/35 bg-brand-500/12 text-brand-500 motion-reduce:animate-none">
+                <ImageIcon className="size-5" aria-hidden="true" />
+              </span>
               <p className="text-[14px] font-semibold text-[var(--text-ink)]">
                 Drop image or file to read in AI Chat
               </p>

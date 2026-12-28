@@ -2,8 +2,16 @@
 
 import * as React from "react";
 import { flushSync } from "react-dom";
+import {
+  LIGHT_THEME_IDS,
+  THEME_IDS,
+  getThemeMode,
+  isValidTheme,
+  type Theme,
+  type ThemeMode,
+} from "@/lib/themes";
 
-export type Theme = "dark" | "light";
+export type { Theme, ThemeMode };
 
 export type ThemeOrigin =
   | { x: number; y: number }
@@ -12,7 +20,8 @@ export type ThemeOrigin =
 
 interface ThemeContextValue {
   theme: Theme;
-  resolvedTheme: Theme;
+  /** Effective base polarity (`"dark"` or `"light"`). */
+  resolvedTheme: ThemeMode;
   setTheme: (theme: Theme, origin?: ThemeOrigin) => void;
   toggle: (origin?: ThemeOrigin) => void;
   /** False until the client has read localStorage — use to avoid mismatches. */
@@ -20,6 +29,8 @@ interface ThemeContextValue {
 }
 
 const STORAGE_KEY = "balu:theme:v1";
+const LAST_DARK_KEY = "balu:theme:last-dark:v1";
+const LAST_LIGHT_KEY = "balu:theme:last-light:v1";
 const TRANSITION_MS = 460;
 const FALLBACK_FADE_MS = 320;
 const ThemeContext = React.createContext<ThemeContextValue | null>(null);
@@ -58,14 +69,13 @@ function resolveOrigin(origin?: ThemeOrigin): { x: number; y: number } {
 }
 
 /**
- * Dark is the product default. Light mode is opt-in and persisted.
+ * Obsidian dark is the product default. All 12 presets are persisted locally.
  *
- * The initial paint is handled by the inline script in the root layout, which
- * sets `data-theme` on <html> before React hydrates. That is what prevents a
- * white flash for dark-mode users.
+ * The initial paint is handled by `THEME_INIT_SCRIPT` in the root layout,
+ * which sets both `data-theme` and `data-theme-mode` on <html> before React
+ * hydrates to avoid flashing the wrong surface polarity.
  */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  // Server render always assumes dark, matching the inline script's default.
   const [theme, setThemeState] = React.useState<Theme>("dark");
   const [mounted, setMounted] = React.useState(false);
   const fadeTimerRef = React.useRef<number | null>(null);
@@ -73,13 +83,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    const initial: Theme =
-      stored === "light" || stored === "dark"
-        ? stored
-        : window.matchMedia?.("(prefers-color-scheme: light)").matches
-          ? "light"
-          : "dark";
+    const initial: Theme = isValidTheme(stored)
+      ? stored
+      : window.matchMedia?.("(prefers-color-scheme: light)").matches
+        ? "light"
+        : "dark";
     currentThemeRef.current = initial;
+    document.documentElement.dataset.theme = initial;
+    document.documentElement.dataset.themeMode = getThemeMode(initial);
     setThemeState(initial);
     setMounted(true);
 
@@ -91,10 +102,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const applyTheme = React.useCallback((next: Theme) => {
+    const mode = getThemeMode(next);
     currentThemeRef.current = next;
     document.documentElement.dataset.theme = next;
+    document.documentElement.dataset.themeMode = mode;
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
+      window.localStorage.setItem(mode === "dark" ? LAST_DARK_KEY : LAST_LIGHT_KEY, next);
     } catch {
       // Private mode: the theme still applies for this session.
     }
@@ -162,7 +176,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // Smooth cross-fade fallback when the View Transitions API is unavailable.
       root.dataset.themeTransitioning = "fade";
       void root.offsetWidth;
       applyTheme(next);
@@ -178,18 +191,46 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const toggle = React.useCallback(
     (origin?: ThemeOrigin) => {
-      setTheme(currentThemeRef.current === "dark" ? "light" : "dark", origin);
+      const currentMode = getThemeMode(currentThemeRef.current);
+      if (currentMode === "dark") {
+        const storedLight = (() => {
+          try {
+            return window.localStorage.getItem(LAST_LIGHT_KEY);
+          } catch {
+            return null;
+          }
+        })();
+        const nextLight: Theme =
+          isValidTheme(storedLight) && getThemeMode(storedLight) === "light"
+            ? storedLight
+            : "light";
+        setTheme(nextLight, origin);
+      } else {
+        const storedDark = (() => {
+          try {
+            return window.localStorage.getItem(LAST_DARK_KEY);
+          } catch {
+            return null;
+          }
+        })();
+        const nextDark: Theme =
+          isValidTheme(storedDark) && getThemeMode(storedDark) === "dark" ? storedDark : "dark";
+        setTheme(nextDark, origin);
+      }
     },
     [setTheme],
   );
 
   React.useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.themeMode = getThemeMode(theme);
   }, [theme]);
 
+  const resolvedTheme = React.useMemo<ThemeMode>(() => getThemeMode(theme), [theme]);
+
   const value = React.useMemo<ThemeContextValue>(
-    () => ({ theme, resolvedTheme: theme, setTheme, toggle, mounted }),
-    [theme, setTheme, toggle, mounted],
+    () => ({ theme, resolvedTheme, setTheme, toggle, mounted }),
+    [theme, resolvedTheme, setTheme, toggle, mounted],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
@@ -209,8 +250,11 @@ export function useTheme(): ThemeContextValue {
  */
 export const THEME_INIT_SCRIPT = `
 (function(){try{
+  var allowed=${JSON.stringify(THEME_IDS)};
+  var lights=${JSON.stringify(LIGHT_THEME_IDS)};
   var s=localStorage.getItem('${STORAGE_KEY}');
-  var t=(s==='light'||s==='dark')?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
+  var t=(s&&allowed.indexOf(s)!==-1)?s:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
   document.documentElement.dataset.theme=t;
-}catch(e){document.documentElement.dataset.theme='dark';}})();
+  document.documentElement.dataset.themeMode=lights.indexOf(t)!==-1?'light':'dark';
+}catch(e){document.documentElement.dataset.theme='dark';document.documentElement.dataset.themeMode='dark';}})();
 `;

@@ -38,24 +38,26 @@ import type { FFmpeg } from "@ffmpeg/ffmpeg";
  * already-cached page and change behaviour with no deploy on our side.
  */
 const CORE_VERSION = "0.12.10";
-const WRAPPER_VERSION = "0.12.15";
 
-const CORE_BASE = `https://unpkg.com/@ffmpeg/core@${CORE_VERSION}/dist/umd`;
-const WRAPPER_BASE = `https://unpkg.com/@ffmpeg/ffmpeg@${WRAPPER_VERSION}/dist/umd`;
+const CORE_BASES = [
+  `https://unpkg.com/@ffmpeg/core@${CORE_VERSION}/dist/esm`,
+  `https://cdn.jsdelivr.net/npm/@ffmpeg/core@${CORE_VERSION}/dist/esm`,
+] as const;
 
-export const FFMPEG_CORE_URL = `${CORE_BASE}/ffmpeg-core.js`;
-export const FFMPEG_WASM_URL = `${CORE_BASE}/ffmpeg-core.wasm`;
+export const FFMPEG_CORE_URL = `${CORE_BASES[0]}/ffmpeg-core.js`;
+export const FFMPEG_WASM_URL = `${CORE_BASES[0]}/ffmpeg-core.wasm`;
 
 /**
- * The essential worker lives in `@ffmpeg/ffmpeg`, not `@ffmpeg/util` — util
- * only ships the `toBlobURL`/`fetchFile` helpers.
+ * Same-origin ES module worker served from `public/ffmpeg/worker.js`.
  *
- * This must be passed explicitly. The bundled wrapper resolves its worker
- * against a hardcoded absolute path from the machine it was built on
- * (`file:///Users/focus/Projects/ffmpeg.wasm/...`), which cannot resolve in a
- * browser and fails with an opaque `Failed to construct 'Worker'`.
+ * `@ffmpeg/ffmpeg@0.12.15` spawns `classWorkerURL` with `{ type: "module" }`.
+ * Pointing at unpkg's `umd/814.ffmpeg.js` failed with:
+ *   `Error: Cannot find module 'blob:...'`
+ * because that pre-bundled worker replaces dynamic `import()` with a webpack
+ * stub that rejects arbitrary URLs. Our clean module worker imports the ESM
+ * core natively from its blob URL.
  */
-const CLASS_WORKER_URL = `${WRAPPER_BASE}/814.ffmpeg.js`;
+const CLASS_WORKER_URL = "/ffmpeg/worker.js";
 
 /**
  * Single-threaded core.
@@ -69,9 +71,33 @@ const CLASS_WORKER_URL = `${WRAPPER_BASE}/814.ffmpeg.js`;
 export const FFMPEG_MULTITHREADED = false;
 
 export const MAX_INPUT_BYTES = 300 * 1024 * 1024;
+/** Recommended ceiling on mobile devices where browser tabs have far less RAM. */
+export const MOBILE_MAX_INPUT_BYTES = 100 * 1024 * 1024;
 
 /** Kept short on purpose — a phone can lose several hundred MB of headroom. */
 export const MIN_HEADROOM_BYTES = 200 * 1024 * 1024;
+
+export function isMobileBrowser(): boolean {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  return Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+}
+
+export function isMemoryError(error: unknown): boolean {
+  const text = (
+    error instanceof Error
+      ? `${error.name} ${error.message} ${typeof error.cause === "string" ? error.cause : ""}`
+      : String(error ?? "")
+  ).toLowerCase();
+  return (
+    text.includes("out of memory") ||
+    text.includes("memory access out of bounds") ||
+    text.includes("cannot enlarge memory") ||
+    text.includes("rangeerror") ||
+    text.includes("array buffer allocation failed")
+  );
+}
 
 /**
  * Every container this build can demux, grouped so the list stays readable.
@@ -429,53 +455,78 @@ export function loadFFmpeg(onPhase?: (phase: ConversionPhase) => void): Promise<
 
   ffmpegPromise = (async () => {
     onPhase?.("loading");
+    let coreURL: string | null = null;
+    let wasmURL: string | null = null;
     try {
-      const [{ FFmpeg: FFmpegClass }, { toBlobURL }] = await Promise.all([
+      if (typeof WebAssembly === "undefined" || typeof Worker === "undefined") {
+        throw new ConversionError(
+          "This browser does not support WebAssembly or Web Workers required for local FFmpeg processing.",
+          { userFacing: true },
+        );
+      }
+
+      const [{ FFmpeg: FFmpegClass }] = await Promise.all([
         import("@ffmpeg/ffmpeg"),
-        import("@ffmpeg/util"),
       ]);
 
       const instance = new FFmpegClass();
 
       /**
-       * `toBlobURL` rewrites each asset as a blob URL. Without it the worker
-       * resolves `ffmpeg-core.js` relative to the page, receives HTML, and fails
-       * with an opaque "failed to fetch" that says nothing useful.
-       *
-       * The preflight exists because `toBlobURL` turns a 404 into a blob of the
-       * error page, and the real failure only surfaces later as a wasm parse
-       * error. Checking first lets us name the actual problem.
+       * Fetch each asset once with CDN fallback (unpkg -> jsDelivr) so mobile
+       * networks that throttle one CDN still load reliably.
        */
-      const fetchAsset = async (url: string, mimeType: string): Promise<string> => {
-        const response = await fetch(url);
-        if (!response.ok) {
-          throw new ConversionError(
-            `Could not download the FFmpeg core (HTTP ${response.status}). Check your connection and try again.`,
-            { userFacing: true },
-          );
+      const fetchAssetWithFallback = async (filename: string, mimeType: string): Promise<string> => {
+        let lastError: unknown = null;
+        for (const base of CORE_BASES) {
+          const url = `${base}/${filename}`;
+          try {
+            const response = await fetch(url);
+            if (!response.ok) {
+              lastError = new Error(`HTTP ${response.status} from ${url}`);
+              continue;
+            }
+            const buffer = await response.arrayBuffer();
+            return URL.createObjectURL(new Blob([buffer], { type: mimeType }));
+          } catch (err) {
+            lastError = err;
+          }
         }
-        return toBlobURL(url, mimeType);
+        throw new ConversionError(
+          "Could not download the FFmpeg core from the CDN. Check your mobile data/Wi-Fi connection and try again.",
+          { userFacing: true, cause: lastError },
+        );
       };
 
-      const [coreURL, wasmURL, classWorkerURL] = await Promise.all([
-        fetchAsset(FFMPEG_CORE_URL, "text/javascript"),
-        fetchAsset(FFMPEG_WASM_URL, "application/wasm"),
-        fetchAsset(CLASS_WORKER_URL, "text/javascript"),
+      [coreURL, wasmURL] = await Promise.all([
+        fetchAssetWithFallback("ffmpeg-core.js", "text/javascript"),
+        fetchAssetWithFallback("ffmpeg-core.wasm", "application/wasm"),
       ]);
 
-      // No `workerURL`: that key is for the *multithreaded* core's extra worker,
-      // and passing one for a single-threaded core only adds a failed fetch.
+      // Use our same-origin ES module worker directly; works cleanly with CSP.
+      const classWorkerURL = `${window.location.origin}${CLASS_WORKER_URL}`;
+
       await instance.load({ coreURL, wasmURL, classWorkerURL });
       return instance;
     } catch (error) {
       // Clear the cache so a retry re-downloads rather than replaying the failure.
       ffmpegPromise = null;
+      if (isMemoryError(error)) {
+        throw new ConversionError(
+          "Your browser ran out of memory loading FFmpeg. Close other open tabs and try again.",
+          { userFacing: true, cause: error },
+        );
+      }
       throw new ConversionError(
         error instanceof ConversionError
           ? error.message
           : "The FFmpeg core could not be loaded. Check your connection and try again.",
         { userFacing: true, cause: error },
       );
+    } finally {
+      // Free the ~31 MB blob backing buffers immediately after WASM instantiation
+      // — critical to avoid tab kills on iOS Safari and Android Chrome.
+      if (coreURL) URL.revokeObjectURL(coreURL);
+      if (wasmURL) URL.revokeObjectURL(wasmURL);
     }
   })();
 
@@ -836,6 +887,12 @@ export async function convertMedia(file: File, options: ConvertOptions = {}): Pr
     };
   } catch (error) {
     if (error instanceof ConversionError) throw error;
+    if (isMemoryError(error)) {
+      throw new ConversionError(
+        "Your browser ran out of memory converting this file. On mobile devices, try a smaller or shorter clip, or close other tabs.",
+        { userFacing: true, cause: error },
+      );
+    }
     throw new ConversionError("The conversion failed unexpectedly.", {
       userFacing: true,
       cause: error,

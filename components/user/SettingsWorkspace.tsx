@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import {
   Bell,
+  Check,
   CheckCircle2,
   Cloud,
   CornerDownLeft,
@@ -16,13 +17,11 @@ import {
   LogOut,
   MessageSquareText,
   Monitor,
-  Moon,
   Palette,
   RefreshCw,
   RotateCcw,
   Shield,
   Sparkles,
-  Sun,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -55,6 +54,7 @@ import {
 } from "@/lib/ai/chat-threads";
 import { clearLocalAiImages, loadLocalAiImages } from "@/lib/ai/image-gallery";
 import type { AiImageStyle, AiImageType, AiSize } from "@/lib/ai/schemas";
+import { THEMES, getThemeMeta } from "@/lib/themes";
 import { useTheme } from "@/components/layout/theme-provider";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useLanguage } from "@/components/providers/LanguageProvider";
@@ -123,47 +123,6 @@ function SettingsRow({
         onChange={(event) => onChange(event.target.checked)}
       />
     </div>
-  );
-}
-
-function ThemeOption({
-  active,
-  onClick,
-  icon,
-  label,
-  description,
-}: {
-  active: boolean;
-  onClick: React.MouseEventHandler<HTMLButtonElement>;
-  icon: React.ReactNode;
-  label: string;
-  description: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        "flex items-start gap-3 rounded-xl border p-4 text-left transition-colors",
-        active
-          ? "border-brand-500/50 bg-brand-500/[0.07]"
-          : "border-[var(--surface-line)] bg-[var(--surface-card)] hover:border-[var(--surface-line-strong)]",
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn("mt-0.5 shrink-0", active ? "text-brand-500" : "text-[var(--text-muted)]")}
-      >
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-[13px] font-medium text-[var(--text-ink)]">{label}</span>
-        <span className="mt-0.5 block text-[12px] leading-relaxed text-[var(--text-muted)]">
-          {description}
-        </span>
-      </span>
-    </button>
   );
 }
 
@@ -350,21 +309,69 @@ export function SettingsWorkspace({ embedded = false }: { embedded?: boolean }) 
           Customize theme, accent color, density, and text size. Stored locally in this browser.
         </p>
 
-        <div className="mt-4 grid gap-2 sm:grid-cols-2">
-          <ThemeOption
-            active={theme === "dark"}
-            onClick={(event) => setTheme("dark", event)}
-            icon={<Moon className="size-4" />}
-            label="Dark"
-            description="Pure black, the intended look"
-          />
-          <ThemeOption
-            active={theme === "light"}
-            onClick={(event) => setTheme("light", event)}
-            icon={<Sun className="size-4" />}
-            label="Light"
-            description="For bright rooms and high-glare screens"
-          />
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-3">
+          {THEMES.map((item) => {
+            const active = theme === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={active}
+                onClick={(event) => setTheme(item.id, event)}
+                className={cn(
+                  "group flex min-w-0 flex-col gap-2 rounded-[14px] border p-2.5 text-start transition-colors sm:gap-2.5 sm:p-3",
+                  active
+                    ? "border-brand-500 bg-brand-500/[0.08]"
+                    : "border-[var(--surface-line)] bg-[var(--surface-card)] hover:border-[var(--surface-line-strong)] hover:bg-[var(--surface-card-2)]",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-9 w-full overflow-hidden rounded-lg border border-black/15 p-1 sm:h-12 sm:p-1.5"
+                  style={{ backgroundColor: item.swatches[0] }}
+                >
+                  <span
+                    className="flex h-full w-full items-center justify-between rounded-[5px] px-2 sm:rounded-[6px] sm:px-2.5"
+                    style={{ backgroundColor: item.swatches[1] }}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span
+                        className="size-2 rounded-full sm:size-2.5"
+                        style={{ backgroundColor: item.swatches[2] }}
+                      />
+                      <span
+                        className="h-1.5 w-7 rounded-full opacity-45 sm:w-10"
+                        style={{ backgroundColor: item.mode === "dark" ? "#f1f5f9" : "#1e293b" }}
+                      />
+                    </span>
+                    <span
+                      className="h-3.5 w-5 rounded-[3px] sm:h-4 sm:w-7 sm:rounded-[4px]"
+                      style={{ backgroundColor: item.swatches[2] }}
+                    />
+                  </span>
+                </span>
+                <span className="flex items-start justify-between gap-1.5 sm:gap-2">
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-1 text-[12.5px] font-medium text-[var(--text-ink)] sm:gap-1.5 sm:text-[13px]">
+                      <span className="truncate">{item.label}</span>
+                      <span className="hidden text-[11px] font-normal text-[var(--text-muted)] sm:inline">
+                        · {item.mode === "dark" ? "Dark" : "Light"}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 hidden truncate text-[12px] text-[var(--text-muted)] sm:block">
+                      {item.description}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-[var(--text-muted)] sm:hidden">
+                      {item.mode === "dark" ? "Dark" : "Light"}
+                    </span>
+                  </span>
+                  {active ? (
+                    <Check className="mt-0.5 size-3.5 shrink-0 text-brand-500 sm:size-4" aria-hidden="true" />
+                  ) : null}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="mt-3 flex flex-col gap-4 rounded-[14px] border border-[var(--surface-line)] bg-[var(--surface-card)] p-4">
@@ -372,7 +379,9 @@ export function SettingsWorkspace({ embedded = false }: { embedded?: boolean }) 
             <div>
               <p className="text-[13px] font-medium text-[var(--text-ink)]">Accent color</p>
               <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-                Updates buttons, active tabs, and highlights across the app.
+                {theme === "dark" || theme === "light"
+                  ? "Updates buttons, active tabs, and highlights across Obsidian & Daylight."
+                  : `${getThemeMeta(theme).label} uses its own curated accent. Switch to Obsidian or Daylight to customize.`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Accent color">
@@ -416,6 +425,7 @@ export function SettingsWorkspace({ embedded = false }: { embedded?: boolean }) 
               <Segmented
                 label="Layout density"
                 size="sm"
+                className="sm:w-auto sm:shrink-0"
                 value={settings.density}
                 onChange={(value) => update({ density: value as UiDensity })}
                 options={[
@@ -435,6 +445,7 @@ export function SettingsWorkspace({ embedded = false }: { embedded?: boolean }) 
               <Segmented
                 label="Text size"
                 size="sm"
+                className="sm:w-auto sm:shrink-0"
                 value={settings.fontScale}
                 onChange={(value) => update({ fontScale: value as FontScale })}
                 options={[

@@ -33,7 +33,6 @@ export const WORKSPACES: Record<string, WorkspaceComponent> = {
   "ai-image-upscaler": dynamic(() => import("./ai/AiImageUpscalerWorkspace")),
   "ai-logo-maker": dynamic(() => import("./ai/AiLogoMakerWorkspace")),
   "ai-music-generator": dynamic(() => import("./ai/AiMusicGeneratorWorkspace")),
-  "ai-video-generator": dynamic(() => import("./ai/AiVideoGeneratorWorkspace")),
   "ai-pdf-chat": dynamic(() => import("./ai/AiPdfChatWorkspace")),
   "ai-presentation-maker": dynamic(() => import("./ai/AiPresentationMakerWorkspace")),
   "ai-prompt-generator": dynamic(() => import("./ai/AiPromptGeneratorWorkspace")),
@@ -41,9 +40,12 @@ export const WORKSPACES: Record<string, WorkspaceComponent> = {
   "ai-summarizer": dynamic(() => import("./ai/AiSummarizerWorkspace")),
   "ai-text-generator": dynamic(() => import("./ai/AiTextGeneratorWorkspace")),
   "ai-translator": dynamic(() => import("./ai/AiTranslatorWorkspace")),
+  "ai-video-generator": dynamic(() => import("./ai/AiVideoGeneratorWorkspace")),
 
   // audio
   "ai-vocal-remover": dynamic(() => import("./audio/AiVocalRemoverWorkspace")),
+  "audio-caption-generator": dynamic(() => import("./audio/AudioCaptionGeneratorWorkspace")),
+  "audio-loudness-normalizer": dynamic(() => import("./audio/AudioLoudnessNormalizerWorkspace")),
   "audio-merger": dynamic(() => import("./audio/AudioMerger")),
   "audio-noise-reduction": dynamic(() => import("./audio/AudioNoiseReductionWorkspace")),
   "audio-normalizer": dynamic(() => import("./audio/AudioNormalizer")),
@@ -151,12 +153,15 @@ export const WORKSPACES: Record<string, WorkspaceComponent> = {
 
   // video
   "ai-video-upscaler": dynamic(() => import("./video/AiVideoUpscalerWorkspace")),
+  "video-caption-burner": dynamic(() => import("./video/VideoCaptionBurnerWorkspace")),
   "video-compressor": dynamic(() => import("./video/VideoCompressor")),
   "video-converter": dynamic(() => import("./video/VideoConverter")),
   "video-cropper": dynamic(() => import("./video/VideoCropper")),
+  "video-editor": dynamic(() => import("./video/VideoEditorWorkspace")),
   "video-frames": dynamic(() => import("./video/VideoFrames")),
   "video-metadata-remover": dynamic(() => import("./video/VideoMetadataRemoverWorkspace")),
   "video-resizer": dynamic(() => import("./video/VideoResizer")),
+  "video-shorts-converter": dynamic(() => import("./video/VideoShortsConverterWorkspace")),
   "video-speed": dynamic(() => import("./video/VideoSpeed")),
   "video-stabilizer": dynamic(() => import("./video/VideoStabilizerWorkspace")),
   "video-subtitle-translator": dynamic(() => import("./video/VideoSubtitleTranslatorWorkspace")),
@@ -196,9 +201,5 @@ export function ToolWorkspace({ tool }: { tool: Tool }) {
     );
   }
 
-  return (
-    <React.Suspense fallback={null}>
-      <Workspace />
-    </React.Suspense>
-  );
+  return <Workspace />;
 }

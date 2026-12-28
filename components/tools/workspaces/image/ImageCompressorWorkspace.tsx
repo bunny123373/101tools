@@ -912,9 +912,9 @@ export default function ImageCompressorWorkspace() {
         {isDraggingOver ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-2 z-30 flex flex-col items-center justify-center gap-3 rounded-[14px] border-2 border-dashed border-brand-500 bg-[var(--surface-card)]/92 px-6 text-center"
+            className="animate-dropzone-pop pointer-events-none absolute -inset-2 z-30 flex flex-col items-center justify-center gap-3 rounded-[14px] border-2 border-dashed border-brand-500 bg-[var(--surface-card)]/92 px-6 text-center backdrop-blur-[2px] ring-4 ring-brand-500/15 motion-reduce:animate-none"
           >
-            <span className="grid size-14 place-items-center rounded-2xl bg-brand-500/15 text-brand-500">
+            <span className="animate-dropzone-icon grid size-14 place-items-center rounded-2xl border border-brand-500/40 bg-brand-500/15 text-brand-500 shadow-sm motion-reduce:animate-none">
               <UploadCloud className="size-7" />
             </span>
             <p className="text-base font-semibold text-[var(--text-ink)]">
@@ -1072,16 +1072,25 @@ export default function ImageCompressorWorkspace() {
                     }
                   }}
                   className={cn(
-                    "group flex cursor-pointer flex-col items-center justify-center gap-3 rounded-[14px] border-2 border-dashed px-6 py-12 text-center",
-                    "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)]",
-                    "transition-[border-color,background-color] duration-150 ease-[var(--ease-out-soft)]",
-                    "hover:border-brand-500/55 hover:bg-[var(--surface-card)]",
+                    "group flex cursor-pointer flex-col items-center justify-center gap-3 rounded-[14px] border-2 border-dashed px-6 py-12 text-center will-change-transform",
+                    "transition-[border-color,background-color,box-shadow,transform] duration-300 ease-[var(--ease-spring)]",
+                    "motion-reduce:transition-none motion-reduce:transform-none",
+                    isDraggingOver
+                      ? "scale-[1.02] border-brand-500 bg-brand-500/[0.08] ring-4 ring-brand-500/15"
+                      : "border-[var(--surface-line-strong)] bg-[var(--surface-card-2)] hover:border-brand-500/55 hover:bg-[var(--surface-card)] hover:shadow-[var(--shadow-panel-hover)] active:scale-[0.985]",
                     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500",
                   )}
                 >
                   <span
                     aria-hidden="true"
-                    className="grid size-12 place-items-center rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-muted)] transition-[transform,border-color,color] duration-150 group-hover:-translate-y-0.5 group-hover:border-brand-500/40 group-hover:text-brand-500"
+                    className={cn(
+                      "grid size-12 place-items-center rounded-xl border will-change-transform",
+                      "transition-[transform,border-color,background-color,color,box-shadow] duration-300 ease-[var(--ease-spring)]",
+                      "motion-reduce:transition-none motion-reduce:transform-none",
+                      isDraggingOver
+                        ? "-translate-y-1.5 scale-110 border-brand-500/50 bg-brand-500/15 text-brand-500"
+                        : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-muted)] group-hover:-translate-y-1 group-hover:scale-105 group-hover:border-brand-500/40 group-hover:text-brand-500 group-active:scale-95",
+                    )}
                   >
                     <UploadCloud className="size-5" />
                   </span>

@@ -773,4 +773,121 @@ export const AUDIO_TOOLS: readonly Tool[] = [
     ],
     related: ["ai-vocal-remover", "remove-silence", "audio-normalizer"],
   },
+  {
+    id: "audio-loudness-normalizer",
+    name: "EBU R128 Loudness Normalizer",
+    slug: "loudness-normalizer",
+    category: "audio",
+    description:
+      "True two-pass EBU R128 loudness normalization in your browser using FFmpeg loudnorm. Target -14 LUFS streaming, -16 LUFS podcast, or -23 LUFS broadcast.",
+    intro:
+      "Measure integrated loudness, true peak, and loudness range in pass one, then normalize cleanly in pass two with exact before/after LUFS readouts.",
+    icon: "AudioLines",
+    keywords: [
+      "lufs normalizer",
+      "ebu r128 normalizer",
+      "ffmpeg loudnorm",
+      "podcast loudness",
+      "streaming loudness -14 lufs",
+    ],
+    route: "/tools/audio/loudness-normalizer",
+    processing: "local",
+    status: "beta",
+    popular: true,
+    addedOn: "2026-12-27",
+    actionLabel: "Normalize loudness",
+    features: [
+      "True two-pass FFmpeg loudnorm measurement and linear normalization",
+      "One-click targets for Streaming (-14 LUFS), Podcast (-16 LUFS), Broadcast (-23 LUFS), or custom LUFS",
+      "Displays real measured before/after LUFS, true peak (dBTP), and loudness range (LRA)",
+      "Exports clean 16-bit WAV, lossless FLAC, or MP3 locally with zero uploads",
+    ],
+    howItWorks: [
+      "Upload any audio or video file containing an audio track.",
+      "Choose a loudness preset (Streaming, Podcast, Broadcast) or set custom LUFS and true peak limits.",
+      "Run the two-pass analysis and download the normalized file after reviewing the measurements.",
+    ],
+    faq: [
+      {
+        question: "How is this different from the standard Audio Normalizer?",
+        answer:
+          "The standard Audio Normalizer uses fast Web Audio peak/RMS scaling. This tool runs FFmpeg's real two-pass EBU R128 loudnorm filter with perceptual LUFS and true-peak limiting.",
+      },
+      {
+        question: "Why does it run two passes?",
+        answer:
+          "Pass 1 measures the file's true integrated loudness and peak without altering audio. Pass 2 applies those exact measurements for transparent linear normalization.",
+      },
+      {
+        question: "Does my audio get uploaded?",
+        answer:
+          "No. Both passes execute inside your browser tab via FFmpeg.wasm (~31 MB fetched once on first use).",
+      },
+    ],
+    related: ["audio-normalizer", "audio-noise-reduction", "video-editor"],
+  },
+  {
+    id: "audio-caption-generator",
+    name: "MP3 Caption Generator",
+    slug: "caption-generator",
+    category: "audio",
+    description:
+      "Prepare MP3 audio locally with FFmpeg, generate timestamped SRT, VTT, LRC, and TXT captions, edit cues synced to playback, and optionally export a caption video.",
+    intro:
+      "Shrink and trim any MP3, WAV, M4A, or video audio track to speech-ready 16 kHz mono MP3 in your browser with FFmpeg.wasm, generate accurate timestamped captions via any configured transcription API (Gemini, OpenAI Whisper, Groq Whisper, Deepgram, ElevenLabs Scribe, custom OpenAI-compatible APIs, or self-hosted FastAPI Whisper), fine-tune lines while listening, and download SRT, VTT, LRC, TXT, or a WebM caption video.",
+    icon: "MessageSquareText",
+    keywords: [
+      "mp3 caption generator",
+      "ffmpeg captions mp3",
+      "audio to srt",
+      "mp3 to vtt",
+      "mp3 to lrc",
+      "podcast captions",
+      "synced lyrics generator",
+      "subtitle generator",
+    ],
+    route: "/tools/audio/caption-generator",
+    processing: "ai",
+    status: "beta",
+    popular: true,
+    addedOn: "2026-12-28",
+    actionLabel: "Generate captions",
+    features: [
+      "Local FFmpeg.wasm speech optimization (trim, strip metadata, mono 16 kHz MP3 at 32–64 kbps)",
+      "Multi-provider timestamped captions: Gemini, OpenAI Whisper, Groq Whisper, Deepgram, ElevenLabs Scribe, custom APIs, or FastAPI Whisper",
+      "Offline import/edit support for existing .SRT, .VTT, and .LRC files with zero upload",
+      "Synced audio player, inline cue editing, timing shift (± seconds), and long-line auto-split",
+      "Exports clean .SRT, .VTT, .LRC (synced lyrics), .TXT, or a rendered 16:9 / 9:16 / 1:1 caption video",
+      "Shows copyable FFmpeg and ffmpeg-skill CLI commands matching your trim and bitrate settings",
+    ],
+    howItWorks: [
+      "Drop an MP3 (or any audio/video file) and optionally set a trim range or speech bitrate.",
+      "Click Prepare with FFmpeg (optional for small MP3s) to create a lightweight 16 kHz mono clip locally.",
+      "Pick Auto or any configured transcription API (Gemini, OpenAI, Groq, Deepgram, ElevenLabs, Custom, or FastAPI Whisper) — or import/paste .SRT, .VTT, or .LRC offline.",
+      "Click any timestamp to jump playback, edit text or timing, shift/split cues, and export SRT, VTT, LRC, TXT, or video.",
+    ],
+    faq: [
+      {
+        question: "Why prepare the MP3 with FFmpeg first?",
+        answer:
+          "Speech transcription only needs mono 16 kHz audio. Converting a large music or podcast file locally with FFmpeg.wasm shrinks it dramatically so it uploads faster and fits neatly under the 18–25 MB API limits.",
+      },
+      {
+        question: "Does my audio get uploaded?",
+        answer:
+          "FFmpeg trimming, compression, cue editing, SRT/VTT/LRC export, and caption video rendering all run locally in your browser. Only clicking Generate Captions sends the prepared audio clip to your selected server-side transcription provider.",
+      },
+      {
+        question: "Can I use this for synced song lyrics (.LRC)?",
+        answer:
+          "Yes — export directly as .LRC with centisecond timestamps, or import an existing .LRC file to edit timings and render a synced lyric video.",
+      },
+      {
+        question: "How does the caption video export work?",
+        answer:
+          "It paints your live captions and audio waveform bars directly onto a Canvas with MediaRecorder in 16:9, 9:16, or 1:1 format, avoiding missing WASM fonts on both desktop and mobile browsers.",
+      },
+    ],
+    related: ["video-caption-burner", "speech-to-text", "audio-loudness-normalizer"],
+  },
 ];

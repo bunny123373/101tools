@@ -44,6 +44,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { useTheme } from "./theme-provider";
+import { ThemeMenu } from "./ThemeMenu";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 import { SearchDialog } from "./SearchDialog";
 import { SiteAnnouncementBanner } from "./SiteAnnouncementBanner";
@@ -81,7 +82,7 @@ const LAUNCHER_ROUTES = [
 
 export function Navbar() {
   const pathname = usePathname();
-  const { theme, toggle, mounted } = useTheme();
+  const { resolvedTheme, toggle, mounted } = useTheme();
   const { messages, fmt } = useLanguage();
   const {
     user,
@@ -418,8 +419,14 @@ export function Navbar() {
               </Button>
             </Tooltip>
 
+            <ThemeMenu />
+
             <Tooltip
-              content={mounted && theme === "dark" ? messages.nav.switchToLight : messages.nav.switchToDark}
+              content={
+                mounted && resolvedTheme === "dark"
+                  ? messages.nav.switchToLight
+                  : messages.nav.switchToDark
+              }
               side="bottom"
             >
               <Button
@@ -427,7 +434,9 @@ export function Navbar() {
                 size="icon"
                 onClick={(event) => toggle(event)}
                 aria-label={
-                  mounted && theme === "dark" ? messages.nav.switchToLight : messages.nav.switchToDark
+                  mounted && resolvedTheme === "dark"
+                    ? messages.nav.switchToLight
+                    : messages.nav.switchToDark
                 }
               >
                 <Sun className="dark-only theme-icon-swap size-4" aria-hidden="true" />
@@ -899,7 +908,9 @@ export function Navbar() {
                       type="button"
                       onClick={(event) => toggle(event)}
                       aria-label={
-                        mounted && theme === "dark" ? messages.nav.switchToLight : messages.nav.switchToDark
+                        mounted && resolvedTheme === "dark"
+                          ? messages.nav.switchToLight
+                          : messages.nav.switchToDark
                       }
                       className="flex min-h-11 items-center gap-2.5 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card)] px-3 py-2 text-start text-sm font-medium text-[var(--text-ink)] transition-colors hover:bg-[var(--surface-card-2)]"
                     >
@@ -912,10 +923,14 @@ export function Navbar() {
                         aria-hidden="true"
                       />
                       <span className="truncate">
-                        {mounted && theme === "dark" ? messages.nav.darkMode : messages.nav.lightMode}
+                        {mounted && resolvedTheme === "dark"
+                          ? messages.nav.darkMode
+                          : messages.nav.lightMode}
                       </span>
                     </button>
                   </div>
+
+                  <ThemeMenu variant="mobile" onSelect={() => setMobileOpen(false)} />
 
                   <LanguageSwitcher variant="mobile" />
                 </div>

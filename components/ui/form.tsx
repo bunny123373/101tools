@@ -49,7 +49,7 @@ export function Field({ label, hint, children, error, className, action }: Field
 }
 
 const controlBase = cn(
-  "w-full rounded-[10px] border bg-[var(--surface-card-2)] px-3 text-sm text-[var(--text-ink)]",
+  "w-full rounded-[10px] border bg-[var(--surface-card-2)] px-3 text-base text-[var(--text-ink)] sm:text-sm",
   "placeholder:text-[var(--text-ink-dim,color-mix(in_srgb,var(--text-muted)_70%,transparent))]",
   "transition-colors duration-150",
   "hover:border-[var(--surface-line-strong)]",
@@ -434,8 +434,10 @@ export function Segmented<T extends string>({
             disabled={disabled}
             onClick={() => onChange(option.value)}
             className={cn(
-              "inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg font-medium transition-colors duration-150",
-              size === "sm" ? "h-7 px-2 text-xs" : "h-8 px-3 text-[13px]",
+              "inline-flex min-w-fit flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors duration-150",
+              size === "sm"
+                ? "min-h-8 px-2.5 py-1 text-xs sm:h-7 sm:min-h-0 sm:py-0"
+                : "min-h-9 px-2.5 py-1.5 text-xs sm:h-8 sm:min-h-0 sm:px-3 sm:py-0 sm:text-[13px]",
               active
                 ? "bg-brand-500 text-white"
                 : "text-[var(--text-muted)] hover:bg-[var(--surface-line)] hover:text-[var(--text-ink)]",

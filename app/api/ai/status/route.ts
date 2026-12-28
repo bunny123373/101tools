@@ -40,6 +40,7 @@ import {
   isPollinationsConfigured,
   shouldPreferPollinationsForImage,
 } from "@/lib/ai/pollinations";
+import { hasAnyExternalCaptionProvider } from "@/lib/ai/transcribe-providers";
 import { NO_STORE, guardRateLimit } from "../lib/http";
 
 export const dynamic = "force-dynamic";
@@ -58,9 +59,7 @@ export async function GET(request: Request): Promise<Response> {
     const allowMonthlyOpenAi = shouldAllowMonthlyAllowanceForOpenAiImages();
     const pollinationsModel = hasPollinations ? `pollinations/${getPollinationsImageModel()}` : null;
     const pollinationsVideoModel = hasPollinations ? `pollinations/${getPollinationsVideoModel()}` : null;
-    const hasTranscription = Boolean(
-      hasGemini || (process.env.TRANSCRIPTION_API_URL && process.env.TRANSCRIPTION_API_KEY),
-    );
+    const hasTranscription = hasGemini || hasAnyExternalCaptionProvider();
 
     if (!hasGemini && !hasCustom && !hasPollinations) {
       return Response.json(
