@@ -261,6 +261,10 @@ async def transcribe(
                 language=lang_hint,
                 vad_filter=bool(vad_filter),
                 beam_size=5,
+                best_of=5,
+                temperature=0.0,
+                condition_on_previous_text=False,
+                no_speech_threshold=0.6,
             )
 
             segments: list[dict[str, Any]] = []

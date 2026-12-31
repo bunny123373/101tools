@@ -39,6 +39,19 @@ export interface CaptionProviderInfo {
   requiresAuth: boolean;
 }
 
+export interface GroqQuotaSnapshot {
+  dateKey: string;
+  requestsLimit: number | null;
+  requestsRemaining: number | null;
+  requestsReset: string | null;
+  audioSecondsUsedEstimate: number;
+  audioSecondsDailyLimit: number;
+  lastRetryAfterSec: number | null;
+  rateLimited: boolean;
+  updatedAt: string | null;
+  source: "headers" | "estimate";
+}
+
 export interface CaptionTranscribeResult {
   provider: ExternalCaptionProviderId;
   model: string;
@@ -46,18 +59,112 @@ export interface CaptionTranscribeResult {
   language: string;
   duration: number;
   segments: CaptionProviderSegment[];
+  groqQuota?: GroqQuotaSnapshot;
 }
 
 export class CaptionProviderError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly groqQuota?: GroqQuotaSnapshot;
 
-  constructor(message: string, status = 502, code = "upstream_error") {
+  constructor(
+    message: string,
+    status = 502,
+    code = "upstream_error",
+    groqQuota?: GroqQuotaSnapshot,
+  ) {
     super(message);
     this.name = "CaptionProviderError";
     this.status = status;
     this.code = code;
+    this.groqQuota = groqQuota;
   }
+}
+
+const GROQ_FREE_DAILY_AUDIO_SECONDS = 7200; // 2 hours/day baseline on Groq free tier
+
+let groqDailyState: {
+  dateKey: string;
+  requestsLimit: number | null;
+  requestsRemaining: number | null;
+  requestsReset: string | null;
+  audioSecondsUsedEstimate: number;
+  lastRetryAfterSec: number | null;
+  rateLimited: boolean;
+  updatedAt: string | null;
+  source: "headers" | "estimate";
+} | null = null;
+
+function todayUtcKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function ensureGroqDailyState() {
+  const key = todayUtcKey();
+  if (!groqDailyState || groqDailyState.dateKey !== key) {
+    groqDailyState = {
+      dateKey: key,
+      requestsLimit: null,
+      requestsRemaining: null,
+      requestsReset: null,
+      audioSecondsUsedEstimate: 0,
+      lastRetryAfterSec: null,
+      rateLimited: false,
+      updatedAt: null,
+      source: "estimate",
+    };
+  }
+  return groqDailyState;
+}
+
+function parseHeaderInt(headers: Headers, name: string): number | null {
+  const raw = headers.get(name)?.trim();
+  if (!raw) return null;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function captureGroqRateHeaders(response: Response, audioDurationSec: number): GroqQuotaSnapshot {
+  const state = ensureGroqDailyState();
+  const limitReq = parseHeaderInt(response.headers, "x-ratelimit-limit-requests");
+  const remReq = parseHeaderInt(response.headers, "x-ratelimit-remaining-requests");
+  const resetReq = response.headers.get("x-ratelimit-reset-requests")?.trim() || null;
+  const retryAfter = parseHeaderInt(response.headers, "retry-after");
+
+  if (limitReq !== null) state.requestsLimit = limitReq;
+  if (remReq !== null) state.requestsRemaining = remReq;
+  if (resetReq) state.requestsReset = resetReq;
+  if (limitReq !== null || remReq !== null) {
+    state.source = "headers";
+  }
+
+  if (response.status === 429) {
+    state.rateLimited = true;
+    state.lastRetryAfterSec = retryAfter;
+  } else if (response.ok) {
+    state.rateLimited = false;
+    state.lastRetryAfterSec = null;
+    if (Number.isFinite(audioDurationSec) && audioDurationSec > 0) {
+      state.audioSecondsUsedEstimate = Math.round(
+        state.audioSecondsUsedEstimate + audioDurationSec,
+      );
+    }
+  }
+
+  state.updatedAt = new Date().toISOString();
+  return {
+    ...state,
+    audioSecondsDailyLimit: GROQ_FREE_DAILY_AUDIO_SECONDS,
+  };
+}
+
+export function getGroqQuotaSnapshot(): GroqQuotaSnapshot | null {
+  if (!isExternalCaptionProviderConfigured("groq")) return null;
+  const state = ensureGroqDailyState();
+  return {
+    ...state,
+    audioSecondsDailyLimit: GROQ_FREE_DAILY_AUDIO_SECONDS,
+  };
 }
 
 export const MAX_GEMINI_CAPTION_BYTES = 18 * 1024 * 1024;
@@ -110,9 +217,13 @@ function appendPath(base: URL, suffix: string): URL {
   return next;
 }
 
+const SECRET_PREFIX_RE = /^(?:gsk_|sk[-_]|AIza|ghp_|gho_|xai-|hf_|pk_|rk_|dg_|el_)/i;
+
 function sanitizeModel(raw: string | undefined, fallback: string): string {
   const trimmed = raw?.trim() ?? "";
-  if (trimmed && SAFE_MODEL_RE.test(trimmed)) return trimmed;
+  if (trimmed && SAFE_MODEL_RE.test(trimmed) && !SECRET_PREFIX_RE.test(trimmed)) {
+    return trimmed;
+  }
   return fallback;
 }
 
@@ -401,6 +512,25 @@ export function getFileExtension(name: string): string {
   return dot >= 0 ? name.slice(dot).toLowerCase() : "";
 }
 
+function normalizeIsoBaseLanguage(language: string): string {
+  const trimmed = language.trim().toLowerCase();
+  if (!trimmed || trimmed === "auto") return "";
+  return trimmed.split("-")[0] ?? "";
+}
+
+function buildWhisperLyricsPrompt(officialLyrics: string | undefined): string {
+  if (!officialLyrics) return "";
+  const cleaned = officialLyrics
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/g, "").trim())
+    .filter((line) => line && !/^\[[^\]]{1,40}\]$/.test(line) && !/^\([^)]{1,40}\)$/.test(line))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  // Keep prompt compact so it fits within Whisper's ~224-token context window.
+  return cleaned.slice(0, 600);
+}
+
 async function callOpenAiCompatible(params: {
   provider: "openai" | "groq" | "custom";
   label: string;
@@ -411,11 +541,17 @@ async function callOpenAiCompatible(params: {
   filename: string;
   mimeType: string;
   language: string;
+  officialLyrics?: string;
 }): Promise<CaptionTranscribeResult> {
   const form = new FormData();
+  const whisperLang = normalizeIsoBaseLanguage(params.language);
+  const lyricsPrompt = buildWhisperLyricsPrompt(params.officialLyrics);
   form.append("file", new File([params.buffer], params.filename, { type: params.mimeType }));
   form.append("model", params.model);
-  if (params.language) form.append("language", params.language);
+  if (whisperLang) form.append("language", whisperLang);
+  if (lyricsPrompt) form.append("prompt", lyricsPrompt);
+  // Deterministic decoding significantly reduces wrong words and hallucinations across languages.
+  form.append("temperature", "0");
 
   const supportsVerbose = !params.model.toLowerCase().includes("gpt-4o-transcribe");
   form.append("response_format", supportsVerbose ? "verbose_json" : "json");
@@ -441,20 +577,38 @@ async function callOpenAiCompatible(params: {
     segments?: unknown;
   } | null;
 
+  const duration =
+    typeof data?.duration === "number" && Number.isFinite(data.duration) ? data.duration : 0;
+
   if (!response.ok || !data) {
+    const groqQuota =
+      params.provider === "groq" ? captureGroqRateHeaders(response, 0) : undefined;
+    const retrySec = groqQuota?.lastRetryAfterSec;
+    const fallbackMsg =
+      response.status === 429 && params.provider === "groq"
+        ? retrySec
+          ? `Groq free daily quota reached. Retry in about ${retrySec}s, or switch to Gemini Audio or FastAPI Whisper.`
+          : "Groq free daily quota reached. Wait for reset or switch to Gemini Audio or FastAPI Whisper."
+        : `${params.label} returned HTTP ${response.status}.`;
     throw new CaptionProviderError(
-      extractSafeErrorMessage(data, `${params.label} returned HTTP ${response.status}.`),
+      extractSafeErrorMessage(data, fallbackMsg),
       response.status >= 400 && response.status < 600 ? response.status : 502,
+      response.status === 429 ? "rate_limited" : "upstream_error",
+      groqQuota,
     );
   }
+
+  const groqQuota =
+    params.provider === "groq" ? captureGroqRateHeaders(response, duration) : undefined;
 
   return {
     provider: params.provider,
     model: params.model,
     text: typeof data.text === "string" ? data.text.trim() : "",
     language: typeof data.language === "string" ? data.language : params.language,
-    duration: typeof data.duration === "number" && Number.isFinite(data.duration) ? data.duration : 0,
+    duration,
     segments: normalizeSegments(data.segments),
+    groqQuota,
   };
 }
 
@@ -472,8 +626,10 @@ async function callDeepgram(params: {
   if (!endpoint.searchParams.has("punctuate")) endpoint.searchParams.set("punctuate", "true");
   if (!endpoint.searchParams.has("utterances")) endpoint.searchParams.set("utterances", "true");
   if (params.model && !endpoint.searchParams.has("model")) endpoint.searchParams.set("model", params.model);
-  if (params.language) {
-    endpoint.searchParams.set("language", params.language);
+  const rawLang = params.language.trim();
+  const deepgramLang = rawLang && rawLang.toLowerCase() !== "auto" ? rawLang : "";
+  if (deepgramLang) {
+    endpoint.searchParams.set("language", deepgramLang);
   } else if (!endpoint.searchParams.has("detect_language")) {
     endpoint.searchParams.set("detect_language", "true");
   }
@@ -552,7 +708,8 @@ async function callElevenLabs(params: {
   form.append("file", new File([params.buffer], params.filename, { type: params.mimeType }));
   form.append("model_id", params.model);
   form.append("timestamps_granularity", "word");
-  if (params.language) form.append("language_code", params.language);
+  const scribeLang = normalizeIsoBaseLanguage(params.language);
+  if (scribeLang) form.append("language_code", scribeLang);
 
   const response = await fetch(params.url.toString(), {
     method: "POST",
@@ -600,7 +757,8 @@ async function callWhisperService(params: {
 }): Promise<CaptionTranscribeResult> {
   const form = new FormData();
   form.append("file", new File([params.buffer], params.filename, { type: params.mimeType }));
-  if (params.language) form.append("language", params.language);
+  const whisperLang = normalizeIsoBaseLanguage(params.language);
+  if (whisperLang) form.append("language", whisperLang);
   form.append("vad_filter", params.vadFilter ? "true" : "false");
 
   const headers = new Headers();
@@ -647,6 +805,7 @@ export async function transcribeWithExternalProvider(params: {
   mimeType: string;
   language: string;
   vadFilter: boolean;
+  officialLyrics?: string;
 }): Promise<CaptionTranscribeResult> {
   switch (params.provider) {
     case "openai": {
@@ -668,6 +827,7 @@ export async function transcribeWithExternalProvider(params: {
         filename: params.filename,
         mimeType: params.mimeType,
         language: params.language,
+        officialLyrics: params.officialLyrics,
       });
     }
     case "groq": {
@@ -689,6 +849,7 @@ export async function transcribeWithExternalProvider(params: {
         filename: params.filename,
         mimeType: params.mimeType,
         language: params.language,
+        officialLyrics: params.officialLyrics,
       });
     }
     case "deepgram": {
@@ -771,6 +932,7 @@ export async function transcribeWithExternalProvider(params: {
         filename: params.filename,
         mimeType: params.mimeType,
         language: params.language,
+        officialLyrics: params.officialLyrics,
       });
     }
     case "whisper": {

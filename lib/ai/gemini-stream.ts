@@ -983,21 +983,44 @@ export async function runGeminiAudioTranscribe(params: {
   base64: string;
   language?: string;
   qualityModel?: string;
+  officialLyrics?: string;
 }): Promise<GeminiTranscriptResult> {
   const audioAi = getGeminiV1BetaClient();
-  const lang = params.language && params.language !== "auto" ? params.language : "auto-detect";
+  const lang = params.language && params.language !== "auto" ? params.language.trim() : "auto-detect";
+  const officialLyrics = (params.officialLyrics ?? "").trim().slice(0, 12_000);
+  const languageDirective =
+    lang === "auto-detect"
+      ? "Language: auto-detect every spoken language accurately."
+      : `Primary language hint: ${lang}. Prioritize this language and its exact native script, while keeping genuinely spoken foreign loanwords or code-switched phrases accurate.`;
   const enhancedNote =
     params.qualityModel === "enhanced"
-      ? "Pay extra attention to overlapping speakers, accents, technical terms, and punctuation."
-      : "Produce a clean, faithful verbatim transcript.";
+      ? "High-accuracy mode: carefully resolve fast speech, regional accents, overlapping speakers, sung lyrics, numbers, technical terms, and proper nouns."
+      : "Produce a clean, faithful verbatim transcript with accurate punctuation.";
 
-  const prompt = [
-    "Transcribe the provided audio accurately.",
-    `Language hint: ${lang}.`,
+  const promptParts = [
+    "Transcribe every spoken or sung word in the provided audio verbatim with maximum accuracy.",
+    languageDirective,
+    "Keep the exact spoken language(s) in their standard native script (for example: Tamil in தமிழ், Hindi in देवनागरी, Malayalam in മലയാളം, Telugu in తెలుగు, Kannada in ಕನ್ನಡ, Bengali in বাংলা, Marathi in मराठी, Gujarati in गुजराती, Punjabi in ਪੰਜਾਬੀ, Urdu in اردو, Arabic in العربية, Japanese in Japanese script, Korean in Hangul, Chinese in Han characters). Do NOT translate and do NOT romanize/transliterate words into Latin letters unless the speaker explicitly spells them that way.",
+    "Preserve genuine mixed-language / code-switched speech naturally (for example Tanglish, Hinglish, Spanglish) with accurate spelling in both languages.",
+    "Apply natural punctuation, spacing, and capitalization (for cased scripts) appropriate to the language, and verify spelling of names, numbers, dates, and idioms from audio context.",
+    "Never invent, guess, or hallucinate words during silence, applause, instrumental music, or background noise, and never repeat a phrase in a loop.",
     enhancedNote,
-    'Return valid JSON matching this shape: {"language": "<iso code or language name>", "text": "<full transcript>", "segments": [{"start": <seconds number>, "end": <seconds number>, "text": "<segment text>"}]}.',
-    "Do not invent words not spoken in the audio.",
-  ].join("\n");
+  ];
+
+  if (officialLyrics) {
+    promptParts.push(
+      "OFFICIAL LYRICS REFERENCE (use this to align sung words, spelling, and script accurately to the actual audio timestamps):",
+      officialLyrics,
+      "Strict alignment rules: match each sung phrase to the EXACT moment it is actually sung in the audio (keep accurate start/end timestamps). Use the official lyrics spelling and punctuation whenever the singer sings those words, repeat chorus lines ONLY when actually repeated in the audio, skip any lyric lines not sung in this clip, and do NOT emit captions during instrumental intros/breaks.",
+    );
+  }
+
+  promptParts.push(
+    "Split segments chronologically at natural pauses with accurate, non-overlapping timestamps sized for concise 1-2 line subtitle cues.",
+    'Return ONLY valid JSON (no markdown fences) matching this exact shape: {"language": "<detected ISO code>", "text": "<full verbatim transcript>", "segments": [{"start": <seconds number>, "end": <seconds number>, "text": "<segment text>"}]}.',
+  );
+
+  const prompt = promptParts.join("\n");
 
   try {
     const interaction = await audioAi.interactions.create({
@@ -1050,9 +1073,11 @@ export async function runGeminiAudioTranscribe(params: {
             if (!segText) continue;
             const start = Number(rec["start"] ?? 0);
             const end = Number(rec["end"] ?? start);
+            const safeStart = Number.isFinite(start) ? Math.max(0, start) : 0;
+            const safeEnd = Number.isFinite(end) ? Math.max(safeStart, end) : safeStart;
             segments.push({
-              start: Number.isFinite(start) ? Math.max(0, start) : 0,
-              end: Number.isFinite(end) ? Math.max(0, end) : Math.max(0, start),
+              start: safeStart,
+              end: safeEnd,
               text: segText,
             });
           }

@@ -7,6 +7,7 @@ import {
   MAX_EXTERNAL_CAPTION_BYTES,
   MAX_GEMINI_CAPTION_BYTES,
   getFileExtension,
+  getGroqQuotaSnapshot,
   isExternalCaptionProviderConfigured,
   listCaptionProviders,
   pickAutoCaptionProvider,
@@ -63,6 +64,7 @@ export async function GET(request: Request): Promise<Response> {
       anyConfigured: autoProvider !== null,
       autoProvider,
       providers,
+      groqQuota: getGroqQuotaSnapshot(),
     },
     { status: 200, headers: NO_STORE },
   );
@@ -86,6 +88,7 @@ export async function POST(request: Request): Promise<Response> {
     const rawLanguage = String(formData.get("language") ?? "").trim();
     const vadRaw = String(formData.get("vad_filter") ?? "true").trim().toLowerCase();
     const rawQuality = String(formData.get("quality") ?? "standard").trim().toLowerCase();
+    const officialLyrics = String(formData.get("official_lyrics") ?? "").trim().slice(0, 12_000);
 
     if (!VALID_PROVIDER_IDS.has(rawProvider)) {
       return NextResponse.json(
@@ -194,6 +197,7 @@ export async function POST(request: Request): Promise<Response> {
           base64: Buffer.from(buffer).toString("base64"),
           language: safeLanguage || "auto",
           qualityModel,
+          officialLyrics: officialLyrics || undefined,
         });
         await quota?.commit();
         return {
@@ -215,6 +219,7 @@ export async function POST(request: Request): Promise<Response> {
         mimeType: file.type || "audio/mpeg",
         language: safeLanguage,
         vadFilter,
+        officialLyrics: officialLyrics || undefined,
       });
       await quota?.commit();
       return {
@@ -226,6 +231,7 @@ export async function POST(request: Request): Promise<Response> {
         duration: result.duration,
         segments: result.segments,
         elapsedMs: Date.now() - startedAt,
+        ...(result.groqQuota ? { groqQuota: result.groqQuota } : {}),
       };
     };
 
@@ -325,6 +331,7 @@ export async function POST(request: Request): Promise<Response> {
                 status: error.status,
                 code: error.code,
                 error: error.message,
+                ...(error.groqQuota ? { groqQuota: error.groqQuota } : {}),
               });
             } else {
               const timedOut =
@@ -363,7 +370,12 @@ export async function POST(request: Request): Promise<Response> {
   } catch (error) {
     if (error instanceof CaptionProviderError) {
       return NextResponse.json(
-        { ok: false, code: error.code, error: error.message },
+        {
+          ok: false,
+          code: error.code,
+          error: error.message,
+          ...(error.groqQuota ? { groqQuota: error.groqQuota } : {}),
+        },
         { status: error.status, headers: NO_STORE },
       );
     }

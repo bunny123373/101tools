@@ -346,6 +346,127 @@ export function parseAnyCaptions(raw: string): SubtitleCue[] {
   return [];
 }
 
+/**
+ * Extracts clean sung lyric lines, ignoring blank lines, section headers
+ * such as `[Chorus]` / `(Intro)`, and optional LRC time prefixes.
+ */
+export function parseOfficialLyricsLines(rawLyrics: string): string[] {
+  return rawLyrics
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/g, "").trim())
+    .filter((line) => {
+      if (!line) return false;
+      if (/^\[[^\]]{1,40}\]$/.test(line)) return false;
+      if (/^\([^)]{1,40}\)$/.test(line)) return false;
+      return true;
+    });
+}
+
+/**
+ * Aligns official lyric text onto existing caption cues while strictly
+ * preserving every cue's `startSec` and `endSec` timestamps.
+ *
+ * - Exact line-count match: 1-to-1 replacement preserving original timing.
+ * - More lyric lines than cues: groups consecutive full lines by cue weight.
+ * - Fewer lyric lines than cues: distributes words sequentially by cue weight.
+ */
+export function alignLyricsToCues(
+  cues: readonly SubtitleCue[],
+  rawLyrics: string,
+): SubtitleCue[] {
+  const cleanCues = sanitizeCueSequence(cues);
+  const lines = parseOfficialLyricsLines(rawLyrics);
+  if (cleanCues.length === 0 || lines.length === 0) return cleanCues;
+
+  if (lines.length === cleanCues.length) {
+    return cleanCues.map((cue, idx) => ({
+      ...cue,
+      text: lines[idx] ?? cue.text,
+    }));
+  }
+
+  const cueWeights = cleanCues.map((cue) => Math.max(1, cue.text.replace(/\s+/g, " ").trim().length));
+  const totalCueWeight = cueWeights.reduce((sum, w) => sum + w, 0);
+
+  if (lines.length > cleanCues.length) {
+    const lineWeights = lines.map((line) => Math.max(1, line.length));
+    const totalLineWeight = lineWeights.reduce((sum, w) => sum + w, 0);
+    const aligned: SubtitleCue[] = [];
+    let lineIdx = 0;
+    let cumCue = 0;
+    let cumLine = 0;
+
+    for (let i = 0; i < cleanCues.length; i += 1) {
+      cumCue += cueWeights[i] ?? 1;
+      const targetShare = cumCue / totalCueWeight;
+      const bucket: string[] = [];
+
+      if (i === cleanCues.length - 1) {
+        while (lineIdx < lines.length) {
+          bucket.push(lines[lineIdx]!);
+          lineIdx += 1;
+        }
+      } else {
+        const remainingCuesAfter = cleanCues.length - 1 - i;
+        while (lineIdx < lines.length - remainingCuesAfter) {
+          const lineW = lineWeights[lineIdx] ?? 1;
+          const nextShare = (cumLine + lineW) / totalLineWeight;
+          if (bucket.length > 0 && Math.abs(nextShare - targetShare) > Math.abs(cumLine / totalLineWeight - targetShare)) {
+            break;
+          }
+          bucket.push(lines[lineIdx]!);
+          cumLine += lineW;
+          lineIdx += 1;
+          if (cumLine / totalLineWeight >= targetShare) break;
+        }
+      }
+
+      aligned.push({
+        ...cleanCues[i]!,
+        text: bucket.length > 0 ? bucket.join("\n") : cleanCues[i]!.text,
+      });
+    }
+
+    return sanitizeCueSequence(aligned);
+  }
+
+  // Fewer lyric lines than cues: distribute words proportionally while keeping original timestamps.
+  const words = lines.join(" ").split(/\s+/).filter(Boolean);
+  if (words.length < cleanCues.length) {
+    // Not enough words for every cue — assign lines directly to the first cues.
+    return sanitizeCueSequence(
+      cleanCues.map((cue, idx) => ({
+        ...cue,
+        text: lines[idx] ?? cue.text,
+      })),
+    );
+  }
+
+  const aligned: SubtitleCue[] = [];
+  let wordIdx = 0;
+  let cumCue = 0;
+  for (let i = 0; i < cleanCues.length; i += 1) {
+    cumCue += cueWeights[i] ?? 1;
+    const remainingCuesAfter = cleanCues.length - 1 - i;
+    const targetWords =
+      i === cleanCues.length - 1
+        ? words.length
+        : Math.min(
+            words.length - remainingCuesAfter,
+            Math.max(wordIdx + 1, Math.round((cumCue / totalCueWeight) * words.length)),
+          );
+    const slice = words.slice(wordIdx, targetWords);
+    wordIdx = targetWords;
+    aligned.push({
+      ...cleanCues[i]!,
+      text: slice.length > 0 ? slice.join(" ") : cleanCues[i]!.text,
+    });
+  }
+
+  return sanitizeCueSequence(aligned);
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Exporters                                                                 */
 /* -------------------------------------------------------------------------- */

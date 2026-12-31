@@ -63,7 +63,7 @@ export function FileRow({
       }}
       onDragEnd={() => onDragStart?.()}
       className={cn(
-        "motion-fade-up flex items-center gap-2.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5",
+        "motion-fade-up flex w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-3 py-2.5",
         "transition-[border-color,background-color,transform,opacity,box-shadow] duration-200 ease-[var(--ease-spring)] hover:border-[var(--surface-line-strong)] hover:bg-[var(--surface-card)]",
         dragging && "scale-[0.985] border-brand-500/40 opacity-50 shadow-sm",
         reorderable && "cursor-grab active:cursor-grabbing active:scale-[0.99]",
@@ -80,16 +80,16 @@ export function FileRow({
       )}
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-medium text-[var(--text-ink)]" title={file.name}>
+        <p className="truncate text-[13px] font-medium leading-snug text-[var(--text-ink)]" title={file.name}>
           {file.name}
         </p>
-        <p className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-          <span className="font-mono tabular-nums">{formatBytes(file.size)}</span>
-          {meta ? <span className="truncate">{meta}</span> : null}
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
+          <span className="shrink-0 font-mono tabular-nums">{formatBytes(file.size)}</span>
+          {meta ? <span className="min-w-0 truncate">{meta}</span> : null}
         </p>
       </div>
 
-      {trailing}
+      {trailing ? <div className="shrink-0">{trailing}</div> : null}
 
       {onRemove ? (
         <Tooltip content={`Remove ${file.name}`}>
@@ -99,8 +99,9 @@ export function FileRow({
             onClick={onRemove}
             disabled={disabled}
             aria-label={`Remove ${file.name}`}
+            className="min-h-9 min-w-9 shrink-0 sm:min-h-0 sm:min-w-0"
           >
-            <X className="size-3.5" aria-hidden="true" />
+            <X className="size-4 sm:size-3.5" aria-hidden="true" />
           </Button>
         </Tooltip>
       ) : null}
@@ -273,7 +274,7 @@ export function FileDropzone({
               Clear all
             </Button>
           ) : null}
-          <span className="self-center text-[11px] text-[var(--text-muted)]">
+          <span className="w-full self-center break-words text-[11px] text-[var(--text-muted)] sm:w-auto">
             {categoryLabel(category, mimeAllow, extAllow)} · max {sizeLabel}
           </span>
         </div>
@@ -429,12 +430,18 @@ export function FileDropzone({
 
       {hasFiles ? (
         <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[13px] font-medium text-[var(--text-ink)]" role="status">
               {files.length} {files.length === 1 ? "file" : "files"} selected
             </p>
             {onClear ? (
-              <Button size="sm" variant="ghost" onClick={onClear} disabled={disabled}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={onClear}
+                disabled={disabled}
+                className="min-h-9 shrink-0 sm:min-h-0"
+              >
                 Clear all
               </Button>
             ) : null}

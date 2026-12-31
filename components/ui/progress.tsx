@@ -64,7 +64,7 @@ export function Progress({
         <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[13px]">
           <span
             className={cn(
-              "truncate font-medium",
+              "min-w-0 break-words font-medium",
               tone === "success" ? "text-emerald-500" : "text-[var(--text-ink)]",
             )}
           >
@@ -159,7 +159,9 @@ export function StagedProgress({
         }
         meta={detail}
       />
-      {caption ? <p className="mt-2 truncate text-xs text-[var(--text-muted)]">{caption}</p> : null}
+      {caption ? (
+        <p className="mt-2 break-words text-xs leading-relaxed text-[var(--text-muted)]">{caption}</p>
+      ) : null}
     </div>
   );
 }

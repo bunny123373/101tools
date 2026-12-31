@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import {
+  AlignLeft,
+  Bell,
   Clapperboard,
   Info,
   MessageSquareText,
@@ -38,12 +40,14 @@ import { recordJob } from "@/components/user/recordJob";
 import { ACCEPTED_EXTENSIONS } from "@/lib/tools/engines/ffmpeg-mp3";
 import {
   MAX_INPUT_BYTES,
+  alignLyricsToCues,
   buildFfmpegCaptionCommandPreview,
   buildOutputCaptionName,
   formatCaptions,
   formatLrcTimestamp,
   formatSrtTimestamp,
   parseAnyCaptions,
+  parseOfficialLyricsLines,
   prepareAudioForCaptions,
   sanitizeCueSequence,
   segmentsToCues,
@@ -86,6 +90,39 @@ interface ProviderStatusItem {
   requiresAuth: boolean;
 }
 
+interface GroqQuotaSnapshot {
+  dateKey: string;
+  requestsLimit: number | null;
+  requestsRemaining: number | null;
+  requestsReset: string | null;
+  audioSecondsUsedEstimate: number;
+  audioSecondsDailyLimit: number;
+  lastRetryAfterSec: number | null;
+  rateLimited: boolean;
+  updatedAt: string | null;
+  source: "headers" | "estimate";
+}
+
+type GroqReminderThreshold = "20" | "10" | "off";
+
+const GROQ_LOCAL_QUOTA_KEY = "balutools.groq_caption_quota_v1";
+const GROQ_REMINDER_PREF_KEY = "balutools.groq_caption_reminder_v1";
+const GROQ_DEFAULT_AUDIO_DAILY_SEC = 7200;
+
+function todayUtcDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function formatCompactDuration(totalSec: number): string {
+  const safe = Math.max(0, Math.round(totalSec));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
+  if (mins > 0) return secs > 0 && mins < 5 ? `${mins}m ${secs}s` : `${mins}m`;
+  return `${secs}s`;
+}
+
 const DEFAULT_PROVIDER_LIST: ReadonlyArray<{ id: Exclude<CaptionEngine, "auto">; label: string; envHint: string; maxBytes: number }> = [
   { id: "gemini", label: "Gemini Audio", envHint: "GEMINI_API_KEY", maxBytes: MAX_GEMINI_BYTES },
   { id: "openai", label: "OpenAI Whisper", envHint: "OPENAI_API_KEY", maxBytes: MAX_WHISPER_BYTES },
@@ -94,6 +131,38 @@ const DEFAULT_PROVIDER_LIST: ReadonlyArray<{ id: Exclude<CaptionEngine, "auto">;
   { id: "elevenlabs", label: "ElevenLabs Scribe", envHint: "ELEVENLABS_API_KEY", maxBytes: MAX_WHISPER_BYTES },
   { id: "custom", label: "Custom API", envHint: "TRANSCRIPTION_API_URL (+ optional TRANSCRIPTION_API_KEY, TRANSCRIPTION_MODEL)", maxBytes: MAX_WHISPER_BYTES },
   { id: "whisper", label: "FastAPI Whisper", envHint: "WHISPER_API_URL", maxBytes: MAX_WHISPER_BYTES },
+];
+
+const CAPTION_LANGUAGE_OPTIONS: ReadonlyArray<{ code: string; label: string }> = [
+  { code: "", label: "Auto-detect language" },
+  { code: "en", label: "English (en)" },
+  { code: "ta", label: "Tamil — தமிழ் (ta)" },
+  { code: "hi", label: "Hindi — हिन्दी (hi)" },
+  { code: "te", label: "Telugu — తెలుగు (te)" },
+  { code: "ml", label: "Malayalam — മലയാളം (ml)" },
+  { code: "kn", label: "Kannada — ಕನ್ನಡ (kn)" },
+  { code: "bn", label: "Bengali — বাংলা (bn)" },
+  { code: "mr", label: "Marathi — मराठी (mr)" },
+  { code: "gu", label: "Gujarati — ગુજરાતી (gu)" },
+  { code: "pa", label: "Punjabi — ਪੰਜਾਬੀ (pa)" },
+  { code: "ur", label: "Urdu — اردو (ur)" },
+  { code: "es", label: "Spanish — Español (es)" },
+  { code: "fr", label: "French — Français (fr)" },
+  { code: "de", label: "German — Deutsch (de)" },
+  { code: "it", label: "Italian — Italiano (it)" },
+  { code: "pt", label: "Portuguese — Português (pt)" },
+  { code: "ru", label: "Russian — Русский (ru)" },
+  { code: "ja", label: "Japanese — 日本語 (ja)" },
+  { code: "ko", label: "Korean — 한국어 (ko)" },
+  { code: "zh", label: "Chinese — 中文 (zh)" },
+  { code: "ar", label: "Arabic — العربية (ar)" },
+  { code: "tr", label: "Turkish — Türkçe (tr)" },
+  { code: "id", label: "Indonesian — Bahasa Indonesia (id)" },
+  { code: "vi", label: "Vietnamese — Tiếng Việt (vi)" },
+  { code: "th", label: "Thai — ไทย (th)" },
+  { code: "nl", label: "Dutch — Nederlands (nl)" },
+  { code: "pl", label: "Polish — Polski (pl)" },
+  { code: "sv", label: "Swedish — Svenska (sv)" },
 ];
 
 const BITRATE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
@@ -191,6 +260,8 @@ export default function AudioCaptionGeneratorWorkspace() {
   const [usedModelLabel, setUsedModelLabel] = React.useState("");
   const [vadFilter, setVadFilter] = React.useState(true);
   const [language, setLanguage] = React.useState("");
+  const [customLanguageMode, setCustomLanguageMode] = React.useState(false);
+  const [officialLyrics, setOfficialLyrics] = React.useState("");
   const [enhanced, setEnhanced] = React.useState(true);
   const [transcribing, setTranscribing] = React.useState(false);
   const [transcribeStage, setTranscribeStage] = React.useState<
@@ -200,8 +271,29 @@ export default function AudioCaptionGeneratorWorkspace() {
   const [transcribeElapsedMs, setTranscribeElapsedMs] = React.useState(0);
   const transcribeAbortRef = React.useRef<AbortController | null>(null);
   const [quotaError, setQuotaError] = React.useState<({ message: string } & QuotaExceededMeta) | null>(null);
+  const [groqQuota, setGroqQuota] = React.useState<GroqQuotaSnapshot | null>(null);
+  const [groqLocalAudioUsed, setGroqLocalAudioUsed] = React.useState(0);
+  const [groqReminderThreshold, setGroqReminderThreshold] = React.useState<GroqReminderThreshold>("20");
   const [error, setError] = React.useState<string | null>(null);
   const [errorDetail, setErrorDetail] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    try {
+      const savedPref = window.localStorage.getItem(GROQ_REMINDER_PREF_KEY);
+      if (savedPref === "20" || savedPref === "10" || savedPref === "off") {
+        setGroqReminderThreshold(savedPref);
+      }
+      const rawLocal = window.localStorage.getItem(GROQ_LOCAL_QUOTA_KEY);
+      if (rawLocal) {
+        const parsed = JSON.parse(rawLocal) as { dateKey?: string; audioSeconds?: number };
+        if (parsed.dateKey === todayUtcDateKey() && typeof parsed.audioSeconds === "number") {
+          setGroqLocalAudioUsed(Math.max(0, Math.round(parsed.audioSeconds)));
+        }
+      }
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, []);
 
   React.useEffect(() => {
     let alive = true;
@@ -212,11 +304,13 @@ export default function AudioCaptionGeneratorWorkspace() {
           data: {
             providers?: ProviderStatusItem[];
             autoProvider?: Exclude<CaptionEngine, "auto"> | null;
+            groqQuota?: GroqQuotaSnapshot | null;
           } | null,
         ) => {
           if (!alive || !data) return;
           if (Array.isArray(data.providers)) setProviders(data.providers);
           setAutoProviderId(data.autoProvider ?? null);
+          if (data.groqQuota) setGroqQuota(data.groqQuota);
           setProvidersLoaded(true);
         },
       )
@@ -226,6 +320,28 @@ export default function AudioCaptionGeneratorWorkspace() {
     return () => {
       alive = false;
     };
+  }, []);
+
+  const persistGroqLocalAudio = React.useCallback((nextUsedSec: number) => {
+    const safe = Math.max(0, Math.round(nextUsedSec));
+    setGroqLocalAudioUsed(safe);
+    try {
+      window.localStorage.setItem(
+        GROQ_LOCAL_QUOTA_KEY,
+        JSON.stringify({ dateKey: todayUtcDateKey(), audioSeconds: safe }),
+      );
+    } catch {
+      // Ignore storage access errors.
+    }
+  }, []);
+
+  const handleReminderChange = React.useCallback((next: GroqReminderThreshold) => {
+    setGroqReminderThreshold(next);
+    try {
+      window.localStorage.setItem(GROQ_REMINDER_PREF_KEY, next);
+    } catch {
+      // Ignore storage access errors.
+    }
   }, []);
 
   const effectiveProviderId: Exclude<CaptionEngine, "auto"> | null =
@@ -426,7 +542,9 @@ export default function AudioCaptionGeneratorWorkspace() {
       text?: string;
       transcript?: string;
       language?: string;
+      duration?: number;
       elapsedMs?: number;
+      groqQuota?: GroqQuotaSnapshot;
       segments?: RawTranscriptSegment[];
       error?:
         | string
@@ -439,6 +557,30 @@ export default function AudioCaptionGeneratorWorkspace() {
         data.transcript ?? data.text ?? "",
         durationSec > 0 ? durationSec : undefined,
       );
+      if (data.groqQuota) {
+        setGroqQuota(data.groqQuota);
+      }
+      if (data.provider === "groq") {
+        const clipSec =
+          typeof data.duration === "number" && data.duration > 0
+            ? data.duration
+            : durationSec > 0
+              ? durationSec
+              : 0;
+        const baseUsed = Math.max(
+          groqLocalAudioUsed,
+          data.groqQuota?.audioSecondsUsedEstimate ?? 0,
+        );
+        if (clipSec > 0) {
+          persistGroqLocalAudio(
+            data.groqQuota && data.groqQuota.audioSecondsUsedEstimate > groqLocalAudioUsed
+              ? data.groqQuota.audioSecondsUsedEstimate
+              : baseUsed + clipSec,
+          );
+        } else if (data.groqQuota?.audioSecondsUsedEstimate) {
+          persistGroqLocalAudio(Math.max(groqLocalAudioUsed, data.groqQuota.audioSecondsUsedEstimate));
+        }
+      }
       if (nextCues.length === 0) {
         setTranscribeStage("idle");
         setError("No speech was detected in this audio clip.");
@@ -472,6 +614,9 @@ export default function AudioCaptionGeneratorWorkspace() {
 
     const applyFailure = (status: number, data: TranscribePayload) => {
       setTranscribeStage("idle");
+      if (data.groqQuota) {
+        setGroqQuota(data.groqQuota);
+      }
       const errObj = typeof data.error === "object" && data.error ? data.error : null;
       const msg =
         typeof data.error === "string"
@@ -494,6 +639,9 @@ export default function AudioCaptionGeneratorWorkspace() {
       formData.append("file", activeUploadFile);
       formData.append("provider", engine);
       if (language.trim()) formData.append("language", language.trim());
+      if (officialLyrics.trim()) {
+        formData.append("official_lyrics", officialLyrics.trim().slice(0, 12_000));
+      }
       if (isWhisperLike) {
         formData.append("vad_filter", vadFilter ? "true" : "false");
       } else if (enhanced) {
@@ -599,12 +747,30 @@ export default function AudioCaptionGeneratorWorkspace() {
     effectiveProviderId,
     isWhisperLike,
     language,
+    officialLyrics,
     vadFilter,
     enhanced,
     durationSec,
     baseFilename,
     exportFormat,
+    groqLocalAudioUsed,
+    persistGroqLocalAudio,
   ]);
+
+  const officialLyricsLineCount = React.useMemo(
+    () => (officialLyrics.trim() ? parseOfficialLyricsLines(officialLyrics).length : 0),
+    [officialLyrics],
+  );
+
+  const handleAlignOfficialLyrics = React.useCallback(() => {
+    if (cues.length === 0 || officialLyricsLineCount === 0) return;
+    const aligned = alignLyricsToCues(cues, officialLyrics);
+    setCues(aligned);
+    setTranscribeMessage(
+      `Aligned ${officialLyricsLineCount} official lyric ${officialLyricsLineCount === 1 ? "line" : "lines"} while keeping all timestamps`,
+    );
+    setError(null);
+  }, [cues, officialLyrics, officialLyricsLineCount]);
 
   const handleImportSubtitle = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -872,10 +1038,10 @@ export default function AudioCaptionGeneratorWorkspace() {
             />
 
             {/* Step 1: FFmpeg speech prep */}
-            <section className="grid gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-              <div className="flex items-center justify-between gap-2">
+            <section className="grid min-w-0 gap-3 overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3.5 sm:p-4">
+              <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                 <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-ink)]">
-                  <Scissors className="size-4 text-brand-500" aria-hidden="true" />
+                  <Scissors className="size-4 shrink-0 text-brand-500" aria-hidden="true" />
                   1. Prepare audio with FFmpeg
                 </h2>
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">
@@ -883,7 +1049,7 @@ export default function AudioCaptionGeneratorWorkspace() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 <Field label="Start (sec)" hint="Blank = 0">
                   {(ids) => (
                     <Input
@@ -950,6 +1116,7 @@ export default function AudioCaptionGeneratorWorkspace() {
                     type="button"
                     variant="ghost"
                     onClick={() => prepAbortRef.current?.abort()}
+                    className="w-full sm:w-auto"
                   >
                     <Square className="size-3.5" aria-hidden="true" />
                     Cancel
@@ -996,9 +1163,9 @@ export default function AudioCaptionGeneratorWorkspace() {
             </section>
 
             {/* Step 2: Generate captions */}
-            <section className="grid gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
+            <section className="grid min-w-0 gap-3 overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3.5 sm:p-4">
               <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-ink)]">
-                <Sparkles className="size-4 text-brand-500" aria-hidden="true" />
+                <Sparkles className="size-4 shrink-0 text-brand-500" aria-hidden="true" />
                 2. Generate timestamped captions
               </h2>
 
@@ -1041,39 +1208,228 @@ export default function AudioCaptionGeneratorWorkspace() {
               {providersLoaded && !selectedConfigured ? (
                 <Notice tone="info" icon={<Info className="size-3.5" />}>
                   {engine === "auto" ? (
-                    <>
+                    <span className="break-words">
                       No transcription API is configured yet. Add any one server key or URL in environment
-                      settings: <span className="font-mono text-[11px]">GEMINI_API_KEY</span>,{" "}
-                      <span className="font-mono text-[11px]">OPENAI_API_KEY</span>,{" "}
-                      <span className="font-mono text-[11px]">GROQ_API_KEY</span>,{" "}
-                      <span className="font-mono text-[11px]">DEEPGRAM_API_KEY</span>,{" "}
-                      <span className="font-mono text-[11px]">ELEVENLABS_API_KEY</span>,{" "}
-                      <span className="font-mono text-[11px]">TRANSCRIPTION_API_URL</span>, or{" "}
-                      <span className="font-mono text-[11px]">WHISPER_API_URL</span>. Or import{" "}
+                      settings: <span className="break-all font-mono text-[11px]">GEMINI_API_KEY</span>,{" "}
+                      <span className="break-all font-mono text-[11px]">OPENAI_API_KEY</span>,{" "}
+                      <span className="break-all font-mono text-[11px]">GROQ_API_KEY</span>,{" "}
+                      <span className="break-all font-mono text-[11px]">DEEPGRAM_API_KEY</span>,{" "}
+                      <span className="break-all font-mono text-[11px]">ELEVENLABS_API_KEY</span>,{" "}
+                      <span className="break-all font-mono text-[11px]">TRANSCRIPTION_API_URL</span>, or{" "}
+                      <span className="break-all font-mono text-[11px]">WHISPER_API_URL</span>. Or import{" "}
                       .SRT/.VTT/.LRC offline below.
-                    </>
+                    </span>
                   ) : (
-                    <>
+                    <span className="break-words">
                       {selectedProviderInfo?.label ?? engine} is not configured yet. Set{" "}
-                      <span className="font-mono text-[11px]">
+                      <span className="break-all font-mono text-[11px]">
                         {selectedProviderInfo?.envHint ??
                           DEFAULT_PROVIDER_LIST.find((p) => p.id === engine)?.envHint}
                       </span>{" "}
                       on the server, or pick a ready provider above.
-                    </>
+                    </span>
                   )}
                 </Notice>
               ) : null}
 
-              <Field label="Language hint (optional)" hint="e.g. en, es, fr, ta, hi, ja">
+              {effectiveProviderId === "groq" && selectedConfigured ? (() => {
+                const audioLimitSec = groqQuota?.audioSecondsDailyLimit ?? GROQ_DEFAULT_AUDIO_DAILY_SEC;
+                const audioUsedSec = Math.max(
+                  groqLocalAudioUsed,
+                  groqQuota?.audioSecondsUsedEstimate ?? 0,
+                );
+                const audioRemainingSec = Math.max(0, audioLimitSec - audioUsedSec);
+                const audioRemainingPct = Math.round((audioRemainingSec / audioLimitSec) * 100);
+                const reqLimit = groqQuota?.requestsLimit ?? null;
+                const reqRemaining = groqQuota?.requestsRemaining ?? null;
+                const reqRemainingPct =
+                  reqLimit && reqLimit > 0 && reqRemaining !== null
+                    ? Math.round((reqRemaining / reqLimit) * 100)
+                    : null;
+                const thresholdNum = groqReminderThreshold === "off" ? -1 : Number(groqReminderThreshold);
+                const isLowReq = reqRemainingPct !== null && thresholdNum >= 0 && reqRemainingPct <= thresholdNum;
+                const isLowAudio = thresholdNum >= 0 && audioRemainingPct <= thresholdNum;
+                const showReminder = Boolean(groqQuota?.rateLimited) || isLowReq || isLowAudio;
+
+                return (
+                  <div className="grid gap-2.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 font-semibold text-[var(--text-ink)]">
+                        <Bell className="size-3.5 text-brand-500" aria-hidden="true" />
+                        Groq free daily quota remainder
+                      </span>
+                      <select
+                        aria-label="Groq low quota reminder threshold"
+                        value={groqReminderThreshold}
+                        onChange={(e) => handleReminderChange(e.target.value as GroqReminderThreshold)}
+                        className="rounded-md border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-2 py-1 text-[11px] text-[var(--text-ink)] outline-none focus:border-brand-500"
+                      >
+                        <option value="20">Remind at ≤ 20%</option>
+                        <option value="10">Remind at ≤ 10%</option>
+                        <option value="off">Reminder off</option>
+                      </select>
+                    </div>
+
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="grid gap-1 rounded-md border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-2.5 py-2">
+                        <span className="text-[11px] text-[var(--text-muted)]">Requests left today</span>
+                        <span className="font-semibold tabular-nums text-[var(--text-ink)]">
+                          {reqRemaining !== null && reqLimit !== null
+                            ? `${reqRemaining} / ${reqLimit}`
+                            : "Live count after 1st run"}
+                        </span>
+                        {groqQuota?.requestsReset ? (
+                          <span className="text-[10px] text-[var(--text-muted)]">
+                            Resets in {groqQuota.requestsReset}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-[var(--text-muted)]">
+                            Baseline free tier: ~100/day
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid gap-1 rounded-md border border-[var(--surface-line)] bg-[var(--surface-card-2)] px-2.5 py-2">
+                        <span className="text-[11px] text-[var(--text-muted)]">Audio time left (est.)</span>
+                        <span className="font-semibold tabular-nums text-[var(--text-ink)]">
+                          {formatCompactDuration(audioRemainingSec)} / {formatCompactDuration(audioLimitSec)}
+                        </span>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-line)]">
+                          <div
+                            className={cn(
+                              "h-full rounded-full transition-all",
+                              audioRemainingPct <= 10
+                                ? "bg-rose-500"
+                                : audioRemainingPct <= 20
+                                  ? "bg-amber-500"
+                                  : "bg-brand-500",
+                            )}
+                            style={{ width: `${Math.min(100, Math.max(0, audioRemainingPct))}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {showReminder ? (
+                      <Notice tone="warning" icon={<Bell className="size-3.5" />}>
+                        <span className="break-words">
+                          {groqQuota?.rateLimited
+                            ? groqQuota.lastRetryAfterSec
+                              ? `Groq free daily limit reached. Resets in about ${formatCompactDuration(groqQuota.lastRetryAfterSec)}. Switch to Gemini Audio or FastAPI Whisper to keep going.`
+                              : "Groq free daily limit reached. Switch to Gemini Audio or FastAPI Whisper until your daily quota resets."
+                            : `Reminder: Groq free daily quota is running low (${
+                                isLowReq && reqRemaining !== null
+                                  ? `${reqRemaining} requests left`
+                                  : `${formatCompactDuration(audioRemainingSec)} audio left`
+                              }). You can switch to Gemini Audio or FastAPI Whisper anytime.`}
+                        </span>
+                      </Notice>
+                    ) : null}
+                  </div>
+                );
+              })() : null}
+
+              <Field
+                label="Audio language"
+                hint={
+                  customLanguageMode
+                    ? "Enter an ISO code such as es-MX, zh-TW, fil, or sw"
+                    : "Selecting the exact language (with Groq Whisper or Gemini) gives the highest accuracy"
+                }
+              >
                 {(ids) => (
-                  <Input
-                    id={ids.id}
-                    value={language}
-                    onChange={(e) => setLanguage(e.target.value)}
-                    placeholder="Auto-detect"
-                    disabled={busy}
-                  />
+                  <div className="grid gap-2">
+                    <Select
+                      id={ids.id}
+                      value={
+                        customLanguageMode
+                          ? "__custom__"
+                          : CAPTION_LANGUAGE_OPTIONS.some((opt) => opt.code === language)
+                            ? language
+                            : "__custom__"
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === "__custom__") {
+                          setCustomLanguageMode(true);
+                          if (CAPTION_LANGUAGE_OPTIONS.some((opt) => opt.code === language)) {
+                            setLanguage("");
+                          }
+                        } else {
+                          setCustomLanguageMode(false);
+                          setLanguage(val);
+                        }
+                      }}
+                      disabled={busy}
+                    >
+                      {CAPTION_LANGUAGE_OPTIONS.map((opt) => (
+                        <option key={opt.code || "auto"} value={opt.code}>
+                          {opt.label}
+                        </option>
+                      ))}
+                      <option value="__custom__">Other (custom ISO code)…</option>
+                    </Select>
+                    {customLanguageMode ? (
+                      <Input
+                        value={language}
+                        onChange={(e) => setLanguage(e.target.value)}
+                        placeholder="e.g. es-MX, zh-TW, fil, sw"
+                        aria-label="Custom language ISO code"
+                        disabled={busy}
+                      />
+                    ) : null}
+                  </div>
+                )}
+              </Field>
+
+              <Field
+                label="Official lyrics (optional)"
+                hint={
+                  officialLyricsLineCount > 0
+                    ? `${officialLyricsLineCount} lyric ${officialLyricsLineCount === 1 ? "line" : "lines"} ready — aligns singing accuracy while keeping timestamps`
+                    : "Paste official lyrics in any language to align singing spelling & accuracy while keeping timestamps (ignores [Verse]/[Chorus] tags)"
+                }
+              >
+                {(ids) => (
+                  <div className="grid gap-2">
+                    <Textarea
+                      id={ids.id}
+                      value={officialLyrics}
+                      onChange={(e) => setOfficialLyrics(e.target.value)}
+                      placeholder={"Paste official lyrics here (one line per sung phrase)…\n[Chorus]\nYour exact sung words here"}
+                      rows={4}
+                      maxLength={12000}
+                      disabled={busy}
+                      className="min-h-[96px] text-xs leading-relaxed"
+                    />
+                    {officialLyrics.trim() ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {cues.length > 0 ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={handleAlignOfficialLyrics}
+                            disabled={busy || officialLyricsLineCount === 0}
+                            className="w-full sm:w-auto"
+                          >
+                            <AlignLeft className="size-3.5" aria-hidden="true" />
+                            Align to existing timestamps
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setOfficialLyrics("")}
+                          disabled={busy}
+                          className="w-full sm:w-auto"
+                        >
+                          Clear lyrics
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
                 )}
               </Field>
 
@@ -1138,16 +1494,17 @@ export default function AudioCaptionGeneratorWorkspace() {
               </div>
 
               {transcribing || transcribeStage === "complete" ? (
-                <div className="grid gap-2 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-3">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-[var(--text-ink)]">
+                <div className="grid min-w-0 gap-2.5 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-3">
+                  <div className="flex items-start justify-between gap-2 text-xs">
+                    <span className="min-w-0 break-words font-medium leading-snug text-[var(--text-ink)]">
                       {transcribeMessage || "Processing captions…"}
                     </span>
-                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                    <span className="shrink-0 pt-0.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
                       {(transcribeElapsedMs / 1000).toFixed(1)}s
                     </span>
                   </div>
                   <ProgressBar
+                    showSteps={false}
                     stage={
                       transcribeStage === "complete"
                         ? "complete"
@@ -1174,7 +1531,7 @@ export default function AudioCaptionGeneratorWorkspace() {
                           : "Streaming live status from server"
                     }
                   />
-                  <div className="grid grid-cols-4 gap-1 text-[10px] font-medium">
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] font-medium sm:grid-cols-4 sm:gap-1 sm:text-[10px]">
                     {(
                       [
                         ["uploading", "Upload"],
@@ -1191,7 +1548,7 @@ export default function AudioCaptionGeneratorWorkspace() {
                         <span
                           key={id}
                           className={cn(
-                            "truncate rounded px-1.5 py-1 text-center transition-colors",
+                            "rounded-md px-2 py-1.5 text-center leading-tight transition-colors sm:rounded sm:px-1.5 sm:py-1",
                             done
                               ? "bg-emerald-500/15 text-emerald-500"
                               : active
@@ -1216,16 +1573,16 @@ export default function AudioCaptionGeneratorWorkspace() {
             </section>
 
             {/* Step 3: Optional caption video */}
-            <section className="grid gap-3 rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-4">
-              <div className="flex items-center justify-between gap-2">
+            <section className="grid min-w-0 gap-3 overflow-hidden rounded-xl border border-[var(--surface-line)] bg-[var(--surface-card-2)] p-3.5 sm:p-4">
+              <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
                 <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-ink)]">
-                  <Clapperboard className="size-4 text-brand-500" aria-hidden="true" />
+                  <Clapperboard className="size-4 shrink-0 text-brand-500" aria-hidden="true" />
                   3. Export caption video (optional)
                 </h2>
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">Real-time Canvas</span>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid min-w-0 gap-3 sm:grid-cols-2">
                 <Field label="Aspect ratio">
                   {() => (
                     <Segmented
@@ -1259,7 +1616,7 @@ export default function AudioCaptionGeneratorWorkspace() {
                     disabled={busy}
                     aria-pressed={backdropTheme === t.value}
                     className={cn(
-                      "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors",
+                      "inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors sm:min-h-0",
                       backdropTheme === t.value
                         ? "border-brand-500/60 bg-brand-500/10 text-[var(--text-ink)]"
                         : "border-[var(--surface-line)] bg-[var(--surface-card)] text-[var(--text-muted)]",
@@ -1292,6 +1649,7 @@ export default function AudioCaptionGeneratorWorkspace() {
                     type="button"
                     variant="ghost"
                     onClick={() => renderCancelRef.current?.()}
+                    className="w-full sm:w-auto"
                   >
                     <Square className="size-3.5" aria-hidden="true" />
                     Cancel
