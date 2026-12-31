@@ -193,6 +193,12 @@ export default function AudioCaptionGeneratorWorkspace() {
   const [language, setLanguage] = React.useState("");
   const [enhanced, setEnhanced] = React.useState(true);
   const [transcribing, setTranscribing] = React.useState(false);
+  const [transcribeStage, setTranscribeStage] = React.useState<
+    "idle" | "uploading" | "connecting" | "transcribing" | "normalizing" | "complete"
+  >("idle");
+  const [transcribeMessage, setTranscribeMessage] = React.useState("");
+  const [transcribeElapsedMs, setTranscribeElapsedMs] = React.useState(0);
+  const transcribeAbortRef = React.useRef<AbortController | null>(null);
   const [quotaError, setQuotaError] = React.useState<({ message: string } & QuotaExceededMeta) | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [errorDetail, setErrorDetail] = React.useState<string | null>(null);
@@ -284,14 +290,27 @@ export default function AudioCaptionGeneratorWorkspace() {
     setDurationSec(0);
     setDetectedLang("");
     setUsedModelLabel("");
+    setTranscribeStage("idle");
+    setTranscribeMessage("");
+    setTranscribeElapsedMs(0);
   }, [sourceUrl]);
 
   React.useEffect(() => {
     return () => {
       prepAbortRef.current?.abort();
+      transcribeAbortRef.current?.abort();
       renderCancelRef.current?.();
     };
   }, []);
+
+  React.useEffect(() => {
+    if (!transcribing) return;
+    const start = Date.now();
+    const id = window.setInterval(() => {
+      setTranscribeElapsedMs(Date.now() - start);
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [transcribing]);
 
   const commandPreview = React.useMemo(() => {
     const startSec = parseOptionalSeconds(startInput);
@@ -392,64 +411,36 @@ export default function AudioCaptionGeneratorWorkspace() {
     setErrorDetail(null);
     setQuotaError(null);
     setTranscribing(true);
+    setTranscribeStage("uploading");
+    setTranscribeMessage("Uploading audio to server…");
+    setTranscribeElapsedMs(0);
 
-    try {
-      const formData = new FormData();
-      formData.append("file", activeUploadFile);
-      formData.append("provider", engine);
-      if (language.trim()) formData.append("language", language.trim());
-      if (isWhisperLike) {
-        formData.append("vad_filter", vadFilter ? "true" : "false");
-      } else if (enhanced) {
-        formData.append("quality", "enhanced");
-      }
+    const controller = new AbortController();
+    transcribeAbortRef.current = controller;
 
-      const skipAuth = effectiveProviderId === "whisper";
-      const headers = skipAuth ? undefined : await getOptionalAuthHeaders();
-      const response = await fetch("/api/ai/transcribe-provider", {
-        method: "POST",
-        headers,
-        body: formData,
-      });
+    type TranscribePayload = {
+      ok?: boolean;
+      status?: number;
+      provider?: string;
+      model?: string;
+      text?: string;
+      transcript?: string;
+      language?: string;
+      elapsedMs?: number;
+      segments?: RawTranscriptSegment[];
+      error?:
+        | string
+        | { code?: string; message?: string; used?: number; limit?: number; creditBalance?: number };
+    };
 
-      const data = (await response.json()) as {
-        ok?: boolean;
-        provider?: string;
-        model?: string;
-        text?: string;
-        transcript?: string;
-        language?: string;
-        segments?: RawTranscriptSegment[];
-        error?:
-          | string
-          | { code?: string; message?: string; used?: number; limit?: number; creditBalance?: number };
-      };
-
-      if (!response.ok || data.ok === false) {
-        const errObj = typeof data.error === "object" && data.error ? data.error : null;
-        const msg =
-          typeof data.error === "string"
-            ? data.error
-            : errObj?.message || "Could not generate captions for this audio file.";
-        if (response.status === 402 || errObj?.code === "quota_exceeded") {
-          setQuotaError({
-            message: msg,
-            used: errObj?.used,
-            limit: errObj?.limit,
-            creditBalance: errObj?.creditBalance,
-          });
-        } else {
-          setError(msg);
-        }
-        return;
-      }
-
+    const applyResult = (data: TranscribePayload, skipAuth: boolean) => {
       const nextCues = segmentsToCues(
         Array.isArray(data.segments) ? data.segments : [],
         data.transcript ?? data.text ?? "",
         durationSec > 0 ? durationSec : undefined,
       );
       if (nextCues.length === 0) {
+        setTranscribeStage("idle");
         setError("No speech was detected in this audio clip.");
         return;
       }
@@ -457,6 +448,11 @@ export default function AudioCaptionGeneratorWorkspace() {
       setDetectedLang(data.language ?? "");
       const labelParts = [data.provider, data.model].filter(Boolean);
       setUsedModelLabel(labelParts.join(" · "));
+      setTranscribeStage("complete");
+      if (typeof data.elapsedMs === "number") setTranscribeElapsedMs(data.elapsedMs);
+      setTranscribeMessage(
+        `Generated ${nextCues.length} caption ${nextCues.length === 1 ? "cue" : "cues"}`,
+      );
       if (!skipAuth) emitBillingRefresh();
       recordJob(
         {
@@ -472,9 +468,126 @@ export default function AudioCaptionGeneratorWorkspace() {
           outputBytes: formatCaptions(nextCues, exportFormat).length,
         },
       );
-    } catch {
+    };
+
+    const applyFailure = (status: number, data: TranscribePayload) => {
+      setTranscribeStage("idle");
+      const errObj = typeof data.error === "object" && data.error ? data.error : null;
+      const msg =
+        typeof data.error === "string"
+          ? data.error
+          : errObj?.message || "Could not generate captions for this audio file.";
+      if (status === 402 || errObj?.code === "quota_exceeded") {
+        setQuotaError({
+          message: msg,
+          used: errObj?.used,
+          limit: errObj?.limit,
+          creditBalance: errObj?.creditBalance,
+        });
+      } else {
+        setError(msg);
+      }
+    };
+
+    try {
+      const formData = new FormData();
+      formData.append("file", activeUploadFile);
+      formData.append("provider", engine);
+      if (language.trim()) formData.append("language", language.trim());
+      if (isWhisperLike) {
+        formData.append("vad_filter", vadFilter ? "true" : "false");
+      } else if (enhanced) {
+        formData.append("quality", "enhanced");
+      }
+
+      const skipAuth = effectiveProviderId === "whisper";
+      const headers = await getOptionalAuthHeaders();
+      const response = await fetch("/api/ai/transcribe-provider?stream=1", {
+        method: "POST",
+        headers: skipAuth ? { Accept: "text/event-stream" } : { ...headers, Accept: "text/event-stream" },
+        body: formData,
+        signal: controller.signal,
+      });
+
+      const contentType = response.headers.get("content-type") ?? "";
+      if (!response.ok || !contentType.includes("text/event-stream") || !response.body) {
+        const data = (await response.json().catch(() => ({}))) as TranscribePayload;
+        if (!response.ok || data.ok === false) {
+          applyFailure(response.status, data);
+          return;
+        }
+        applyResult(data, skipAuth);
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let finished = false;
+
+      const handleEvent = (eventName: string, rawJson: string) => {
+        let parsed: TranscribePayload & { stage?: string; message?: string };
+        try {
+          parsed = JSON.parse(rawJson) as TranscribePayload & { stage?: string; message?: string };
+        } catch {
+          return;
+        }
+        if (eventName === "stage" || eventName === "progress") {
+          if (
+            parsed.stage === "connecting" ||
+            parsed.stage === "transcribing" ||
+            parsed.stage === "normalizing"
+          ) {
+            setTranscribeStage(parsed.stage);
+          }
+          if (typeof parsed.message === "string" && parsed.message) {
+            setTranscribeMessage(parsed.message);
+          }
+          if (typeof parsed.elapsedMs === "number") {
+            setTranscribeElapsedMs(parsed.elapsedMs);
+          }
+        } else if (eventName === "result") {
+          finished = true;
+          applyResult(parsed, skipAuth);
+        } else if (eventName === "error") {
+          finished = true;
+          applyFailure(parsed.status ?? 502, parsed);
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary !== -1) {
+          const chunk = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          let eventName = "message";
+          const dataLines: string[] = [];
+          for (const line of chunk.split("\n")) {
+            if (line.startsWith("event:")) eventName = line.slice(6).trim();
+            else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+          }
+          if (dataLines.length > 0) handleEvent(eventName, dataLines.join("\n"));
+          boundary = buffer.indexOf("\n\n");
+        }
+      }
+
+      if (!finished && !controller.signal.aborted) {
+        setTranscribeStage("idle");
+        setError("Connection closed before captions finished. Please retry.");
+      }
+    } catch (caught) {
+      if (caught instanceof DOMException && caught.name === "AbortError") {
+        setTranscribeStage("idle");
+        setTranscribeMessage("");
+        return;
+      }
+      setTranscribeStage("idle");
       setError("Network error while generating captions. Check your connection and retry.");
     } finally {
+      transcribeAbortRef.current = null;
       setTranscribing(false);
     }
   }, [
@@ -993,6 +1106,18 @@ export default function AudioCaptionGeneratorWorkspace() {
                   Generate captions
                 </Button>
 
+                {transcribing ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => transcribeAbortRef.current?.abort()}
+                    className="w-full sm:w-auto"
+                  >
+                    <Square className="size-3.5" aria-hidden="true" />
+                    Cancel
+                  </Button>
+                ) : null}
+
                 <input
                   ref={importInputRef}
                   type="file"
@@ -1011,6 +1136,77 @@ export default function AudioCaptionGeneratorWorkspace() {
                   Import .SRT / .VTT / .LRC
                 </Button>
               </div>
+
+              {transcribing || transcribeStage === "complete" ? (
+                <div className="grid gap-2 rounded-lg border border-[var(--surface-line)] bg-[var(--surface-card)] p-3">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-[var(--text-ink)]">
+                      {transcribeMessage || "Processing captions…"}
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                      {(transcribeElapsedMs / 1000).toFixed(1)}s
+                    </span>
+                  </div>
+                  <ProgressBar
+                    stage={
+                      transcribeStage === "complete"
+                        ? "complete"
+                        : transcribeStage === "transcribing" || transcribeStage === "normalizing"
+                          ? "processing"
+                          : "preparing"
+                    }
+                    percent={
+                      transcribeStage === "complete"
+                        ? 100
+                        : transcribeStage === "normalizing"
+                          ? 90
+                          : transcribeStage === "transcribing"
+                            ? Math.min(84, 30 + Math.floor(transcribeElapsedMs / 900))
+                            : transcribeStage === "connecting"
+                              ? 20
+                              : 10
+                    }
+                    caption={
+                      transcribeStage === "complete"
+                        ? "Ready to edit & export below"
+                        : effectiveProviderId === "whisper" && transcribeElapsedMs >= 5000
+                          ? "First run on Render CPU can take 30–50s to load the Whisper model"
+                          : "Streaming live status from server"
+                    }
+                  />
+                  <div className="grid grid-cols-4 gap-1 text-[10px] font-medium">
+                    {(
+                      [
+                        ["uploading", "Upload"],
+                        ["connecting", "Connect"],
+                        ["transcribing", "Transcribe"],
+                        ["normalizing", "Sync cues"],
+                      ] as const
+                    ).map(([id, label], idx) => {
+                      const order = ["uploading", "connecting", "transcribing", "normalizing", "complete"];
+                      const currentIdx = order.indexOf(transcribeStage);
+                      const active = transcribeStage === id;
+                      const done = currentIdx > idx || transcribeStage === "complete";
+                      return (
+                        <span
+                          key={id}
+                          className={cn(
+                            "truncate rounded px-1.5 py-1 text-center transition-colors",
+                            done
+                              ? "bg-emerald-500/15 text-emerald-500"
+                              : active
+                                ? "bg-brand-500/15 text-brand-500"
+                                : "bg-[var(--surface-card-2)] text-[var(--text-muted)]",
+                          )}
+                        >
+                          {idx + 1}. {label}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
               {activeUploadFile && activeUploadFile.size > activeMaxBytes ? (
                 <p className="text-xs text-amber-500">
                   Current file is {formatBytes(activeUploadFile.size)} (over {activeLimitLabel} limit).

@@ -16,7 +16,7 @@
   },
   "scripts": {
     "dev": "next dev -p 3000 -H 0.0.0.0",
-    "build": "node -e \"const fs=require('fs');for(const d of ['.next/dev','.next/cache'])fs.rmSync(d,{recursive:true,force:true});\" && NODE_ENV=production next build --webpack && node -e \"const fs=require('fs');if(fs.existsSync('.next/standalone')){if(fs.existsSync('.next/static'))fs.cpSync('.next/static','.next/standalone/.next/static',{recursive:true});if(fs.existsSync('public'))fs.cpSync('public','.next/standalone/public',{recursive:true});}\"",
+    "build": "tsc --noEmit && SKIP_NEXT_TYPECHECK=1 NODE_ENV=production next build --webpack && node -e \"const fs=require('fs');if(fs.existsSync('.next/standalone')){if(fs.existsSync('.next/static'))fs.cpSync('.next/static','.next/standalone/.next/static',{recursive:true});if(fs.existsSync('public'))fs.cpSync('public','.next/standalone/public',{recursive:true});}\"",
     "start": "node .next/standalone/server.js",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

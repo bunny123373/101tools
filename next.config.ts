@@ -24,17 +24,31 @@ const nextConfig: NextConfig = {
     ...(appUrlHost ? [appUrlHost] : []),
   ],
   serverExternalPackages: ["@google/genai", "mongodb", "stripe"],
+  typescript: {
+    ignoreBuildErrors: process.env.SKIP_NEXT_TYPECHECK === "1",
+  },
   productionBrowserSourceMaps: false,
   experimental: {
     // Keep Next 16 build workers and bundler memory well below container limits.
     cpus: 1,
     memoryBasedWorkersCount: true,
+    preloadEntriesOnStart: false,
     staticGenerationMaxConcurrency: 1,
     staticGenerationMinPagesPerWorker: 1000,
     optimizePackageImports: ["lucide-react", "recharts"],
     turbopackMemoryEviction: "full",
     turbopackPluginRuntimeStrategy: "workerThreads",
+    webpackBuildWorker: true,
     webpackMemoryOptimizations: true,
+    parallelServerCompiles: false,
+    parallelServerBuildTraces: false,
+  },
+  webpack(config, { dev }) {
+    if (!dev) {
+      config.cache = false;
+      config.parallelism = 1;
+    }
+    return config;
   },
   images: {
     formats: ["image/avif", "image/webp"],

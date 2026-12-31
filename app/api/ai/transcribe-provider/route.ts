@@ -45,6 +45,10 @@ function normalizeGeminiAudioMime(mime: string, ext: string): string {
   return "audio/webm";
 }
 
+function encodeSse(event: string, data: Record<string, unknown>): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
 export async function GET(request: Request): Promise<Response> {
   const limited = guardRateLimit(request, "status");
   if (limited) return limited;
@@ -67,6 +71,13 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   const limited = guardRateLimit(request, "vision");
   if (limited) return limited;
+
+  const url = new URL(request.url);
+  const wantsStream =
+    url.searchParams.get("stream") === "1" ||
+    (request.headers.get("accept") ?? "").includes("text/event-stream");
+
+  const startedAt = Date.now();
 
   try {
     const formData = await request.formData();
@@ -101,18 +112,20 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
+    const providerList = listCaptionProviders(geminiConfigured);
+    const providerInfo = providerList.find((p) => p.id === resolvedProvider);
+    const providerLabel = providerInfo?.label ?? resolvedProvider;
     const isConfigured =
       resolvedProvider === "gemini"
         ? geminiConfigured
         : isExternalCaptionProviderConfigured(resolvedProvider);
 
     if (!isConfigured) {
-      const info = listCaptionProviders(geminiConfigured).find((p) => p.id === resolvedProvider);
       return NextResponse.json(
         {
           ok: false,
           code: "provider_unconfigured",
-          error: `${info?.label ?? resolvedProvider} is not configured on the server. Set ${info?.envHint ?? "its server API key"}.`,
+          error: `${providerLabel} is not configured on the server. Set ${providerInfo?.envHint ?? "its server API key"}.`,
         },
         { status: 501, headers: NO_STORE },
       );
@@ -171,18 +184,19 @@ export async function POST(request: Request): Promise<Response> {
 
     const buffer = await file.arrayBuffer();
     const safeExt = ext && ALLOWED_AUDIO_EXT.has(ext) ? ext : ".mp3";
+    const vadFilter = vadRaw !== "false" && vadRaw !== "0";
+    const qualityModel = rawQuality === "enhanced" ? "enhanced" : "standard";
 
-    if (resolvedProvider === "gemini") {
-      const result = await runGeminiAudioTranscribe({
-        mime: normalizeGeminiAudioMime(file.type, safeExt),
-        base64: Buffer.from(buffer).toString("base64"),
-        language: safeLanguage || "auto",
-        qualityModel: rawQuality === "enhanced" ? "enhanced" : "standard",
-      });
-      await quota?.commit();
-
-      return NextResponse.json(
-        {
+    const runTranscription = async () => {
+      if (resolvedProvider === "gemini") {
+        const result = await runGeminiAudioTranscribe({
+          mime: normalizeGeminiAudioMime(file.type, safeExt),
+          base64: Buffer.from(buffer).toString("base64"),
+          language: safeLanguage || "auto",
+          qualityModel,
+        });
+        await quota?.commit();
+        return {
           ok: true,
           provider: "gemini",
           model: result.model,
@@ -190,24 +204,20 @@ export async function POST(request: Request): Promise<Response> {
           language: result.language,
           duration: 0,
           segments: result.segments,
-        },
-        { status: 200, headers: NO_STORE },
-      );
-    }
+          elapsedMs: Date.now() - startedAt,
+        };
+      }
 
-    const result = await transcribeWithExternalProvider({
-      provider: resolvedProvider,
-      buffer,
-      filename: `upload${safeExt}`,
-      mimeType: file.type || "audio/mpeg",
-      language: safeLanguage,
-      vadFilter: vadRaw !== "false" && vadRaw !== "0",
-    });
-
-    await quota?.commit();
-
-    return NextResponse.json(
-      {
+      const result = await transcribeWithExternalProvider({
+        provider: resolvedProvider,
+        buffer,
+        filename: `upload${safeExt}`,
+        mimeType: file.type || "audio/mpeg",
+        language: safeLanguage,
+        vadFilter,
+      });
+      await quota?.commit();
+      return {
         ok: true,
         provider: result.provider,
         model: result.model,
@@ -215,9 +225,141 @@ export async function POST(request: Request): Promise<Response> {
         language: result.language,
         duration: result.duration,
         segments: result.segments,
+        elapsedMs: Date.now() - startedAt,
+      };
+    };
+
+    if (!wantsStream) {
+      const payload = await runTranscription();
+      return NextResponse.json(payload, { status: 200, headers: NO_STORE });
+    }
+
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        let closed = false;
+        let heartbeat: ReturnType<typeof setInterval> | null = null;
+
+        const send = (event: string, data: Record<string, unknown>) => {
+          if (closed) return;
+          try {
+            controller.enqueue(encoder.encode(encodeSse(event, data)));
+          } catch {
+            closed = true;
+          }
+        };
+
+        const cleanup = () => {
+          if (heartbeat) {
+            clearInterval(heartbeat);
+            heartbeat = null;
+          }
+          closed = true;
+        };
+
+        request.signal.addEventListener("abort", cleanup, { once: true });
+
+        try {
+          send("stage", {
+            stage: "connecting",
+            provider: resolvedProvider,
+            providerLabel,
+            message: `Connecting to ${providerLabel}…`,
+            elapsedMs: Date.now() - startedAt,
+          });
+
+          send("stage", {
+            stage: "transcribing",
+            provider: resolvedProvider,
+            providerLabel,
+            message:
+              resolvedProvider === "whisper"
+                ? `Transcribing with ${providerLabel} (CPU may take 30–50s on cold start)…`
+                : `Transcribing audio with ${providerLabel}…`,
+            elapsedMs: Date.now() - startedAt,
+          });
+
+          heartbeat = setInterval(() => {
+            if (closed || request.signal.aborted) {
+              cleanup();
+              return;
+            }
+            const elapsedMs = Date.now() - startedAt;
+            send("progress", {
+              stage: "transcribing",
+              provider: resolvedProvider,
+              providerLabel,
+              message:
+                resolvedProvider === "whisper" && elapsedMs > 8000
+                  ? `Processing speech on ${providerLabel}…`
+                  : `Transcribing audio with ${providerLabel}…`,
+              elapsedMs,
+            });
+          }, 1000);
+
+          const payload = await runTranscription();
+
+          if (heartbeat) {
+            clearInterval(heartbeat);
+            heartbeat = null;
+          }
+
+          send("stage", {
+            stage: "normalizing",
+            provider: resolvedProvider,
+            providerLabel,
+            message: "Syncing timestamps & building captions…",
+            elapsedMs: Date.now() - startedAt,
+          });
+
+          send("result", payload);
+        } catch (error) {
+          if (heartbeat) {
+            clearInterval(heartbeat);
+            heartbeat = null;
+          }
+          if (!request.signal.aborted) {
+            if (error instanceof CaptionProviderError) {
+              send("error", {
+                ok: false,
+                status: error.status,
+                code: error.code,
+                error: error.message,
+              });
+            } else {
+              const timedOut =
+                error instanceof Error &&
+                (error.name === "TimeoutError" || error.name === "AbortError");
+              send("error", {
+                ok: false,
+                status: timedOut ? 504 : 502,
+                error: timedOut
+                  ? "Transcription request timed out. Try trimming a shorter clip in Step 1."
+                  : "Could not complete transcription with the selected provider.",
+              });
+            }
+          }
+        } finally {
+          cleanup();
+          try {
+            controller.close();
+          } catch {
+            // Stream already closed by client abort.
+          }
+        }
       },
-      { status: 200, headers: NO_STORE },
-    );
+    });
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        ...NO_STORE,
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-store, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      },
+    });
   } catch (error) {
     if (error instanceof CaptionProviderError) {
       return NextResponse.json(
